@@ -16,14 +16,14 @@ stages:
       isexec: true
     - path: src/csnav/trajectory
       hash: md5
-      md5: 981ca607afd2cdb8921d88a2fdbea519.dir
-      size: 251783
+      md5: 5765d98bef50c372c853ce0cb56333b7.dir
+      size: 248849
       nfiles: 18
     - path: src/csnav/viz
       hash: md5
-      md5: 123c5e43e391cf806cf98954c5a34350.dir
-      size: 132936
-      nfiles: 11
+      md5: d0e6d9813193e0f5cf9bddfef17f62fb.dir
+      size: 196572
+      nfiles: 15
     params:
       params.yaml:
         manifest.scenario: configs/scenarios/san_jose_downtown.yaml
@@ -32,6 +32,275 @@ stages:
     outs:
     - path: out/viz
       hash: md5
-      md5: 7c811e92e1c6106850492d5e1f5fc1de.dir
-      size: 10335764
+      md5: 8df2c00f103e2031478aed2323ea8bbc.dir
+      size: 10335758
       nfiles: 13
+  fetch_imagery:
+    cmd: python scripts/fetch_historic_imagery.py --bbox -121.95 37.3 -121.85 
+      37.36 --output-dir data/raw/dpw_imagery --base-url 
+      https://geo.sanjoseca.gov/server/rest/services --name-contains DPW_Imagery
+      --coverage-sample-size 25 --levels-file params.yaml
+    deps:
+    - path: scripts/fetch_historic_imagery.py
+      hash: md5
+      md5: b5efc1ed9299bb59871aeb9db7862bf0
+      size: 14184
+    - path: src/csnav/data/arcgis
+      hash: md5
+      md5: 189c371739a12c43a5b0d2f800c0058a.dir
+      size: 102528
+      nfiles: 16
+    params:
+      params.yaml:
+        aoi.max_lat: 37.36
+        aoi.max_lon: -121.85
+        aoi.min_lat: 37.3
+        aoi.min_lon: -121.95
+        imagery.base_url: https://geo.sanjoseca.gov/server/rest/services
+        imagery.coverage_sample_size: 25
+        imagery.levels:
+          DPW_ImageryCached2001: 21
+          DPW_ImageryCached2006: 21
+          DPW_ImageryCached2011: 19
+          DPW_ImageryCached2016: 21
+          DPW_ImageryCached2017: 21
+          DPW_ImageryCached2018: 21
+          DPW_ImageryCached2019: 21
+          DPW_ImageryCached2020: 21
+          DPW_ImageryCached2021: 21
+          DPW_ImageryCached2022: 21
+          DPW_ImageryCached2023: 21
+          DPW_ImageryCached2024: 21
+          DPW_ImageryCached2025: 21
+        imagery.name_contains: DPW_Imagery
+        imagery.output_dir: data/raw/dpw_imagery
+    outs:
+    - path: data/raw/dpw_imagery
+      hash: md5
+      md5: 7b8bb57c2d9270ed51b38a2477de2701.dir
+      size: 595151804156
+      nfiles: 3106844
+  fetch_streets:
+    cmd: python scripts/fetch_csj_streets.py --bbox -121.95 37.3 -121.85 37.36 
+      --output data/raw/csj_streets/aoi.geojson --base-url 
+      https://geo.sanjoseca.gov/server/rest/services --root OPN 
+      --service-name-contains OpenDataService --layer-name-contains Streets 
+      --layer-url 
+      "https://geo.sanjoseca.gov/server/rest/services/OPN/OPN_OpenDataService/MapServer/60"
+      --where "FEATURECLASS='StreetCenterline'" --page-size 2000
+    deps:
+    - path: scripts/fetch_csj_streets.py
+      hash: md5
+      md5: c5c5a8594917876cd0583dc0f9ccbf59
+      size: 13123
+    - path: src/csnav/data/arcgis
+      hash: md5
+      md5: 189c371739a12c43a5b0d2f800c0058a.dir
+      size: 102528
+      nfiles: 16
+    params:
+      params.yaml:
+        aoi.max_lat: 37.36
+        aoi.max_lon: -121.85
+        aoi.min_lat: 37.3
+        aoi.min_lon: -121.95
+        streets.base_url: https://geo.sanjoseca.gov/server/rest/services
+        streets.layer_name_contains: Streets
+        streets.layer_url: 
+          https://geo.sanjoseca.gov/server/rest/services/OPN/OPN_OpenDataService/MapServer/60
+        streets.output: data/raw/csj_streets/aoi.geojson
+        streets.page_size: 2000
+        streets.root: OPN
+        streets.service_name_contains: OpenDataService
+        streets.where: FEATURECLASS='StreetCenterline'
+    outs:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 062258b12d399a9cb4585d247ffe7071
+      size: 6793776
+  fetch_lidar:
+    cmd: python scripts/fetch_lidar_elevation.py --bbox -121.95 37.3 -121.85 
+      37.36 --output data/raw/lidar/aoi_dem.tif --width 512 --height 512 
+      --pixel-type F32
+    deps:
+    - path: scripts/fetch_lidar_elevation.py
+      hash: md5
+      md5: 354cf25e74a5d61ee090673a44a4ab20
+      size: 3313
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 1876e2b682f2d67329459a0bf2a0882b
+      size: 1833
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: a4665244c705d700a4b777c24014ff1f
+      size: 7773
+    params:
+      params.yaml:
+        aoi.max_lat: 37.36
+        aoi.max_lon: -121.85
+        aoi.min_lat: 37.3
+        aoi.min_lon: -121.95
+        lidar.height: 512
+        lidar.output: data/raw/lidar/aoi_dem.tif
+        lidar.pixel_type: F32
+        lidar.width: 512
+    outs:
+    - path: data/raw/lidar/aoi_dem.tif
+      hash: md5
+      md5: 6408ea096e5ac7210f7180b596235b09
+      size: 1049710
+  build_manifests:
+    cmd: python scripts/build_manifests.py --scenario 
+      configs/scenarios/san_jose_downtown.yaml --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --tube-radius 250.0 --output 
+      data/manifests/san_jose_downtown.json --map 
+      data/manifests/san_jose_downtown_review.html
+    deps:
+    - path: configs/scenarios/san_jose_downtown.yaml
+      hash: md5
+      md5: 6b84878d2607477fe6b7962e38f6f698
+      size: 9001
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 062258b12d399a9cb4585d247ffe7071
+      size: 6793776
+    - path: scripts/build_manifests.py
+      hash: md5
+      md5: fd1e3c13e1237d864bd416b69ad380b7
+      size: 8358
+      isexec: true
+    - path: src/csnav/data/arcgis
+      hash: md5
+      md5: 189c371739a12c43a5b0d2f800c0058a.dir
+      size: 102528
+      nfiles: 16
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: a4665244c705d700a4b777c24014ff1f
+      size: 7773
+    - path: src/csnav/trajectory
+      hash: md5
+      md5: 5765d98bef50c372c853ce0cb56333b7.dir
+      size: 248849
+      nfiles: 18
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: bcec0e74239a69773db578e0d87ab969
+      size: 35761
+    params:
+      params.yaml:
+        manifest.map: data/manifests/san_jose_downtown_review.html
+        manifest.output: data/manifests/san_jose_downtown.json
+        manifest.scenario: configs/scenarios/san_jose_downtown.yaml
+        manifest.tube_radius_m: 250.0
+    outs:
+    - path: data/manifests/san_jose_downtown.json
+      hash: md5
+      md5: 246f2607ce68d5f04fc47a527f972c5d
+      size: 62634738
+    - path: data/manifests/san_jose_downtown_review.html
+      hash: md5
+      md5: b3528d7c3a93703ee0912ec681976560
+      size: 858335
+  build_ground_truth@current:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2025 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/current 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 062258b12d399a9cb4585d247ffe7071
+      size: 6793776
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2025
+      hash: md5
+      md5: a198f135d6c3b15ba3352444c398f9a4.dir
+      size: 49338042518
+      nfiles: 257544
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 7a2b78537afaaa1fadc8a3976f3e8cdd
+      size: 8658
+      isexec: true
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: c716afa3d52bf9a13149690bfdfa5eb9
+      size: 13791
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 691c63470977fe9e6100660177195d94.dir
+      size: 61575
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/current
+      hash: md5
+      md5: 3340ff0889b132e0f92898934232a0d1.dir
+      size: 131885170197
+      nfiles: 515088
+  check_ground_truth@current:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/current --report 
+      data/ground_truth/current_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/current
+      hash: md5
+      md5: 3340ff0889b132e0f92898934232a0d1.dir
+      size: 131885170197
+      nfiles: 515088
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 691c63470977fe9e6100660177195d94.dir
+      size: 61575
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/current_ground_truth_check_report.json
+      hash: md5
+      md5: 42e3b04e79911de628ade63a6f92f77e
+      size: 52840737
+  visualize_ground_truth@current:
+    cmd: python scripts/visualize_ground_truth.py --labels-dir 
+      data/ground_truth/current --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2025 --map 
+      out/viz_ground_truth/current_map.html --gallery-dir 
+      out/viz_ground_truth/current_gallery
+    deps:
+    - path: data/ground_truth/current
+      hash: md5
+      md5: 3340ff0889b132e0f92898934232a0d1.dir
+      size: 131885170197
+      nfiles: 515088
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2025
+      hash: md5
+      md5: a198f135d6c3b15ba3352444c398f9a4.dir
+      size: 49338042518
+      nfiles: 257544
+    - path: scripts/visualize_ground_truth.py
+      hash: md5
+      md5: 56cf797f1dfe69e65897e06f190cc154
+      size: 16068
+      isexec: true
+    - path: src/csnav/viz/ground_truth_gallery.py
+      hash: md5
+      md5: 8662e32879f3c0b053a5f954d261edac
+      size: 20999
+    - path: src/csnav/viz/ground_truth_view.py
+      hash: md5
+      md5: 064bb8861e50a92d8b40a13339b0643b
+      size: 10707
+    outs:
+    - path: out/viz_ground_truth/current_gallery
+      hash: md5
+      md5: dd0d162f05984ffbc3e9446ef4b3f2d0.dir
+      size: 36152896868
+      nfiles: 772634
+    - path: out/viz_ground_truth/current_map.html
+      hash: md5
+      md5: b48135bf68ba178a2bc840aa8cc01610
+      size: 718141642
