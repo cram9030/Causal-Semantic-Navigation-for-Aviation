@@ -85,16 +85,29 @@ uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
 ### Local development: a cheap, scoped-down run
 
 Don't develop or test against the full AOI/full historic archive - scope
-both down with `dvc exp run --set-param` (a one-off override; it never
-touches your committed `params.yaml`):
+both down with `dvc exp run --set-param --temp`:
 
 ```bash
-uv run dvc exp run fetch_imagery \
+uv run dvc exp run fetch_imagery --temp \
     --set-param aoi.min_lon=-121.895 --set-param aoi.min_lat=37.335 \
     --set-param aoi.max_lon=-121.885 --set-param aoi.max_lat=37.342 \
     --set-param imagery.name_contains=DPW_ImageryCached \
     --set-param imagery.coverage_sample_size=5
 ```
+
+**Use `--temp` - don't drop it.** Verified directly (not assumed): without
+`--temp`, `dvc exp run --set-param` runs for real *in your main workspace*
+and, on success, leaves `params.yaml`/`dvc.lock` sitting there modified to
+the overridden values - not reverted - so a later bare `dvc repro` sees no
+difference from that scoped state and simply skips the stage, silently
+inheriting the scoped AOI/vintage rather than your real committed config
+until you notice and `git checkout -- params.yaml dvc.lock` (at which point
+the *next* `dvc repro` reverts to the full scope and re-triggers the full
+fetch). `--temp` runs the same override in an isolated temp directory and
+touches nothing in your main workspace - not `params.yaml`, not `dvc.lock`,
+not the output files - leaving the scoped run retrievable only via
+`dvc exp show`/`dvc exp apply <name>` if you deliberately want it. A plain
+`dvc repro` afterward behaves exactly as if the experiment never happened.
 
 - A ~1km x 0.8km bbox instead of the full ~9km x 7km AOI cuts the tile count
   by roughly two orders of magnitude.
