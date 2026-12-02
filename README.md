@@ -60,6 +60,12 @@ uv run pytest
 
 ## Running the pipeline
 
+**`fetch_imagery` pulls San Jose's *entire* historic imagery archive for the
+full AOI by default - every vintage the live catalog currently serves, not
+just one year - which is hundreds of GB and can take hours. Don't run a
+bare `dvc repro` as your first command against this repo; see "Local
+development: a cheap, scoped-down run" immediately below first.**
+
 [DVC](https://dvc.org) (`dvc.yaml` + `params.yaml`) is the default way to
 run this project's data pipeline - every stage below wraps one of
 `scripts/*.py` as-is, with its inputs coming from `params.yaml` rather than
@@ -75,6 +81,52 @@ uv run dvc repro          # (re)run every stage whose script/deps/params changed
 uv run dvc dag             # show the pipeline graph
 uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
 ```
+
+### Local development: a cheap, scoped-down run
+
+Don't develop or test against the full AOI/full historic archive - scope
+both down with `dvc exp run --set-param` (a one-off override; it never
+touches your committed `params.yaml`):
+
+```bash
+uv run dvc exp run fetch_imagery \
+    --set-param aoi.min_lon=-121.895 --set-param aoi.min_lat=37.335 \
+    --set-param aoi.max_lon=-121.885 --set-param aoi.max_lat=37.342 \
+    --set-param imagery.name_contains=DPW_ImageryCached \
+    --set-param imagery.coverage_sample_size=5
+```
+
+- A ~1km x 0.8km bbox instead of the full ~9km x 7km AOI cuts the tile count
+  by roughly two orders of magnitude.
+- `imagery.name_contains=DPW_ImageryCached` matches only the *current*
+  cached basemap vintage(s) San Jose serves under that name, not the dated
+  historic `DPW_Imagery_YYYY` archive services that `DPW_Imagery` (the
+  committed default) also pulls in - substitute an exact service name (e.g.
+  `DPW_ImageryCached2026`, as printed by the stage's own log line "found N
+  imagery service(s): ...") to scope to exactly one vintage.
+- For an even smaller/faster smoke test outside DVC entirely (e.g. while
+  developing the fetch script itself), invoke it directly with an explicit
+  coarse `--level` and `--skip-coverage-check` - see
+  `docs/phase0_arcgis_tile_client.md`.
+
+**The gotcha that caused a real multi-hour incident, worth understanding
+before you rerun `fetch_imagery` on real data**: per "Why `dvc repro`
+doesn't go stale" below, DVC reconciles a stage's output directory to
+*exactly* what that run produced - every time. `fetch_imagery` treats
+`data/raw/dpw_imagery` as one output it fully owns; if a run discovers
+fewer vintages than a previous run did (a narrower `--name-contains`, a
+vintage the live catalog stopped serving, or simply killing the run before
+it reaches every vintage), the next time DVC checks out that stage's
+outputs, anything from the earlier, more complete run that this run didn't
+rewrite is removed - not merged with it. There is also, as of this writing,
+no committed `dvc.lock` entry for `fetch_imagery` in this repo (see below),
+so there is no record to recover a lost run from either. **Commit
+`dvc.lock` after any `fetch_imagery` run whose output you want to be able
+to get back to** (`git add dvc.lock && git commit`) - DVC's run-cache
+(`.dvc/cache/runs`) can sometimes substitute for this after the fact, but
+it only reliably works when nothing dvc.yaml declares as that stage's
+`deps`/`params` has changed since, which a committed `dvc.lock` doesn't
+require.
 
 ```
 fetch_imagery -+                                      fetch_lidar    visualize_trajectories
