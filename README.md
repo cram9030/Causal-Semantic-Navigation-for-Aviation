@@ -60,12 +60,6 @@ uv run pytest
 
 ## Running the pipeline
 
-**`fetch_imagery` pulls San Jose's *entire* historic imagery archive for the
-full AOI by default - every vintage the live catalog currently serves, not
-just one year - which is hundreds of GB and can take hours. Don't run a
-bare `dvc repro` as your first command against this repo; see "Local
-development: a cheap, scoped-down run" immediately below first.**
-
 [DVC](https://dvc.org) (`dvc.yaml` + `params.yaml`) is the default way to
 run this project's data pipeline - every stage below wraps one of
 `scripts/*.py` as-is, with its inputs coming from `params.yaml` rather than
@@ -82,67 +76,27 @@ uv run dvc dag             # show the pipeline graph
 uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
 ```
 
-### Local development: a cheap, scoped-down run
+**`params.yaml`'s committed `aoi.*`/`imagery.name_contains` are currently
+scoped to a small (~1km x 0.8km) downtown San Jose block, not the full
+pilot AOI** - cheap enough that a bare `dvc repro` is safe to run as your
+first command, pulling every historic imagery vintage for that small area
+in well under an hour rather than the hundreds-of-GB/hours-long full
+archive. See "Running the full pilot AOI" below for the deliberate,
+conscious step of switching to the real study area.
 
-Don't develop or test against the full AOI/full historic archive - scope
-both down and invoke the script directly, the same way every other phase
-doc already documents for a one-off run outside the pinned config:
+### Running the full pilot AOI
 
-```bash
-uv run python scripts/fetch_historic_imagery.py \
-    --bbox -121.895 37.335 -121.885 37.342 \
-    --output-dir data/raw/dpw_imagery \
-    --name-contains DPW_ImageryCached \
-    --coverage-sample-size 5
-```
-
-This writes straight into the real `data/raw/dpw_imagery/DPW_ImageryCachedYYYY/`
-path - exactly where `build_ground_truth.py` and everything else in this
-repo already expects imagery to live - as it downloads, with no DVC
-indirection at all. **Prefer this over `dvc exp run` for local development
-unless you specifically want the scoped run recorded as a trackable
-experiment** - an earlier version of this section recommended
-`dvc exp run fetch_imagery --temp --set-param ...` here, which is the wrong
-default for this: `--temp` runs the whole thing inside an isolated
-`.dvc/tmp/exps/.../` directory, so nothing lands in your real workspace
-until you separately run `dvc exp apply <name>` - a surprising extra step
-when what you actually want is just "the files, in the place everything
-else reads them from."
-
-- A ~1km x 0.8km bbox instead of the full ~9km x 7km AOI cuts the tile count
-  by roughly two orders of magnitude.
-- **`--name-contains` is a substring match, not a "current vintage"
-  filter - verify what it actually matches rather than assume.** San Jose
-  names *every* yearly cached vintage `DPW_ImageryCachedYYYY` (confirmed by
-  running the discovery call directly: `DPW_ImageryCached` alone matched 14
-  services, 2001-2026, not just the newest) - it is barely narrower than the
-  full default (`DPW_Imagery`), not a single-vintage filter. Match the
-  *exact* full service name (e.g. `--name-contains DPW_ImageryCached2026`,
-  as printed by the command's own log line "found N imagery service(s):
-  ...") to actually scope to one vintage.
-- `--coverage-sample-size` controls how many tile positions are sampled per
-  zoom level before a vintage is declared to have no coverage in your AOI
-  and skipped entirely (see the script's own docstring) - a very small
-  value against a very small AOI can occasionally miss real coverage, not
-  just detect its absence. Verified directly that with a ~1km bbox this
-  genuinely does pull every vintage that has real coverage there (14 of 14
-  services attempted, each one actually fetching tiles, not skipped) - so
-  don't assume a thin result means this heuristic failed before checking
-  the command's own per-service log lines first.
-
-If you *do* want the scoped run tracked as a comparable DVC experiment
-(e.g. to later `dvc exp apply` a specific scoped configuration into the
-real tree deliberately, or compare several side by side with
-`dvc exp show`), use `dvc exp run --set-param` - with `--temp` if you want
-it fully isolated until applied, or without it if you want the run to
-happen in your main workspace directly (in which case, per "Why `dvc repro`
-doesn't go stale" below, `params.yaml`/`dvc.lock` are left holding the
-scoped values afterward, not reverted - expected there, since that mode is
-the one that actually writes into your real tree).
-
+The real pilot AOI (full downtown San Jose, ~9km x 7km) is recorded as a
+comment directly above `aoi:` in `params.yaml` - swap it in (and comment
+out the dev-scoped values) when you actually want a production run, not as
+something `dvc repro` does by default. **This pulls San Jose's entire
+historic imagery archive for that full AOI - every vintage the live
+catalog currently serves, not just one year - which is hundreds of GB and
+can take hours.** Don't make that edit casually; it's a real resource
+commitment, not a config tweak.
 
 **The gotcha that caused a real multi-hour incident, worth understanding
-before you rerun `fetch_imagery` on real data**: per "Why `dvc repro`
+before you run `fetch_imagery` at that scale**: per "Why `dvc repro`
 doesn't go stale" below, DVC reconciles a stage's output directory to
 *exactly* what that run produced - every time. `fetch_imagery` treats
 `data/raw/dpw_imagery` as one output it fully owns; if a run discovers
