@@ -91,8 +91,8 @@ both down with `dvc exp run --set-param --temp`:
 uv run dvc exp run fetch_imagery --temp \
     --set-param aoi.min_lon=-121.895 --set-param aoi.min_lat=37.335 \
     --set-param aoi.max_lon=-121.885 --set-param aoi.max_lat=37.342 \
-    --set-param imagery.name_contains=DPW_ImageryCached \
-    --set-param imagery.coverage_sample_size=5
+    --set-param imagery.name_contains=DPW_ImageryCached2026 \
+    --set-param imagery.coverage_sample_size=25
 ```
 
 **Use `--temp` - don't drop it.** Verified directly (not assumed): without
@@ -111,12 +111,28 @@ not the output files - leaving the scoped run retrievable only via
 
 - A ~1km x 0.8km bbox instead of the full ~9km x 7km AOI cuts the tile count
   by roughly two orders of magnitude.
-- `imagery.name_contains=DPW_ImageryCached` matches only the *current*
-  cached basemap vintage(s) San Jose serves under that name, not the dated
-  historic `DPW_Imagery_YYYY` archive services that `DPW_Imagery` (the
-  committed default) also pulls in - substitute an exact service name (e.g.
-  `DPW_ImageryCached2026`, as printed by the stage's own log line "found N
-  imagery service(s): ...") to scope to exactly one vintage.
+- **`imagery.name_contains` is a substring match, not a "current vintage"
+  filter - verify what it actually matches rather than assume.** San Jose
+  names *every* yearly cached vintage `DPW_ImageryCachedYYYY` (confirmed by
+  running the discovery call directly: `DPW_ImageryCached` alone matched 14
+  services, 2001-2026, not just the newest) - it is barely narrower than the
+  committed default (`DPW_Imagery`), not a single-vintage filter. Match the
+  *exact* full service name (e.g. `DPW_ImageryCached2026`, as printed by the
+  stage's own log line "found N imagery service(s): ...") to actually scope
+  to one vintage, as the recipe above now does.
+- **A small `--coverage-sample-size` against a small AOI can make a vintage
+  that does have coverage look like it has none.** For each service, the
+  script probes from its finest cached level down to coarsest, sampling
+  only `coverage_sample_size` tile positions per level before concluding
+  "no cached tiles anywhere in this AOI at any level - skipping" and
+  fetching nothing for it - by design, to avoid grinding through a 404
+  storm on a level that was genuinely never cached (see the script's own
+  docstring). A handful of samples against a ~1km bbox is enough to
+  legitimately miss real coverage, not just detect its absence - if you
+  need to know whether an older vintage truly has nothing here versus
+  "the sample got unlucky," raise `coverage_sample_size` (still cheap: it
+  only ever samples, never fetches the whole grid, for a level it ends up
+  rejecting) before concluding a vintage has no data for your AOI.
 - For an even smaller/faster smoke test outside DVC entirely (e.g. while
   developing the fetch script itself), invoke it directly with an explicit
   coarse `--level` and `--skip-coverage-check` - see
