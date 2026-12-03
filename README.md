@@ -85,58 +85,61 @@ uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
 ### Local development: a cheap, scoped-down run
 
 Don't develop or test against the full AOI/full historic archive - scope
-both down with `dvc exp run --set-param --temp`:
+both down and invoke the script directly, the same way every other phase
+doc already documents for a one-off run outside the pinned config:
 
 ```bash
-uv run dvc exp run fetch_imagery --temp \
-    --set-param aoi.min_lon=-121.895 --set-param aoi.min_lat=37.335 \
-    --set-param aoi.max_lon=-121.885 --set-param aoi.max_lat=37.342 \
-    --set-param imagery.name_contains=DPW_ImageryCached2026 \
-    --set-param imagery.coverage_sample_size=25
+uv run python scripts/fetch_historic_imagery.py \
+    --bbox -121.895 37.335 -121.885 37.342 \
+    --output-dir data/raw/dpw_imagery \
+    --name-contains DPW_ImageryCached \
+    --coverage-sample-size 5
 ```
 
-**Use `--temp` - don't drop it.** Verified directly (not assumed): without
-`--temp`, `dvc exp run --set-param` runs for real *in your main workspace*
-and, on success, leaves `params.yaml`/`dvc.lock` sitting there modified to
-the overridden values - not reverted - so a later bare `dvc repro` sees no
-difference from that scoped state and simply skips the stage, silently
-inheriting the scoped AOI/vintage rather than your real committed config
-until you notice and `git checkout -- params.yaml dvc.lock` (at which point
-the *next* `dvc repro` reverts to the full scope and re-triggers the full
-fetch). `--temp` runs the same override in an isolated temp directory and
-touches nothing in your main workspace - not `params.yaml`, not `dvc.lock`,
-not the output files - leaving the scoped run retrievable only via
-`dvc exp show`/`dvc exp apply <name>` if you deliberately want it. A plain
-`dvc repro` afterward behaves exactly as if the experiment never happened.
+This writes straight into the real `data/raw/dpw_imagery/DPW_ImageryCachedYYYY/`
+path - exactly where `build_ground_truth.py` and everything else in this
+repo already expects imagery to live - as it downloads, with no DVC
+indirection at all. **Prefer this over `dvc exp run` for local development
+unless you specifically want the scoped run recorded as a trackable
+experiment** - an earlier version of this section recommended
+`dvc exp run fetch_imagery --temp --set-param ...` here, which is the wrong
+default for this: `--temp` runs the whole thing inside an isolated
+`.dvc/tmp/exps/.../` directory, so nothing lands in your real workspace
+until you separately run `dvc exp apply <name>` - a surprising extra step
+when what you actually want is just "the files, in the place everything
+else reads them from."
 
 - A ~1km x 0.8km bbox instead of the full ~9km x 7km AOI cuts the tile count
   by roughly two orders of magnitude.
-- **`imagery.name_contains` is a substring match, not a "current vintage"
+- **`--name-contains` is a substring match, not a "current vintage"
   filter - verify what it actually matches rather than assume.** San Jose
   names *every* yearly cached vintage `DPW_ImageryCachedYYYY` (confirmed by
   running the discovery call directly: `DPW_ImageryCached` alone matched 14
   services, 2001-2026, not just the newest) - it is barely narrower than the
-  committed default (`DPW_Imagery`), not a single-vintage filter. Match the
-  *exact* full service name (e.g. `DPW_ImageryCached2026`, as printed by the
-  stage's own log line "found N imagery service(s): ...") to actually scope
-  to one vintage, as the recipe above now does.
-- **A small `--coverage-sample-size` against a small AOI can make a vintage
-  that does have coverage look like it has none.** For each service, the
-  script probes from its finest cached level down to coarsest, sampling
-  only `coverage_sample_size` tile positions per level before concluding
-  "no cached tiles anywhere in this AOI at any level - skipping" and
-  fetching nothing for it - by design, to avoid grinding through a 404
-  storm on a level that was genuinely never cached (see the script's own
-  docstring). A handful of samples against a ~1km bbox is enough to
-  legitimately miss real coverage, not just detect its absence - if you
-  need to know whether an older vintage truly has nothing here versus
-  "the sample got unlucky," raise `coverage_sample_size` (still cheap: it
-  only ever samples, never fetches the whole grid, for a level it ends up
-  rejecting) before concluding a vintage has no data for your AOI.
-- For an even smaller/faster smoke test outside DVC entirely (e.g. while
-  developing the fetch script itself), invoke it directly with an explicit
-  coarse `--level` and `--skip-coverage-check` - see
-  `docs/phase0_arcgis_tile_client.md`.
+  full default (`DPW_Imagery`), not a single-vintage filter. Match the
+  *exact* full service name (e.g. `--name-contains DPW_ImageryCached2026`,
+  as printed by the command's own log line "found N imagery service(s):
+  ...") to actually scope to one vintage.
+- `--coverage-sample-size` controls how many tile positions are sampled per
+  zoom level before a vintage is declared to have no coverage in your AOI
+  and skipped entirely (see the script's own docstring) - a very small
+  value against a very small AOI can occasionally miss real coverage, not
+  just detect its absence. Verified directly that with a ~1km bbox this
+  genuinely does pull every vintage that has real coverage there (14 of 14
+  services attempted, each one actually fetching tiles, not skipped) - so
+  don't assume a thin result means this heuristic failed before checking
+  the command's own per-service log lines first.
+
+If you *do* want the scoped run tracked as a comparable DVC experiment
+(e.g. to later `dvc exp apply` a specific scoped configuration into the
+real tree deliberately, or compare several side by side with
+`dvc exp show`), use `dvc exp run --set-param` - with `--temp` if you want
+it fully isolated until applied, or without it if you want the run to
+happen in your main workspace directly (in which case, per "Why `dvc repro`
+doesn't go stale" below, `params.yaml`/`dvc.lock` are left holding the
+scoped values afterward, not reverted - expected there, since that mode is
+the one that actually writes into your real tree).
+
 
 **The gotcha that caused a real multi-hour incident, worth understanding
 before you rerun `fetch_imagery` on real data**: per "Why `dvc repro`
