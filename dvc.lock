@@ -35,3 +35,53 @@ stages:
       md5: 7c811e92e1c6106850492d5e1f5fc1de.dir
       size: 10335764
       nfiles: 13
+  fetch_imagery:
+    cmd: python scripts/fetch_historic_imagery.py --bbox -121.895 37.335 
+      -121.885 37.342 --output-dir data/raw/dpw_imagery --base-url 
+      https://geo.sanjoseca.gov/server/rest/services --name-contains 
+      DPW_ImageryCached --coverage-sample-size 25
+    deps:
+    - path: scripts/fetch_historic_imagery.py
+      hash: md5
+      md5: f1d4cf8bf6db0648e78f90c248b45761
+      size: 13125
+    - path: src/csnav/data/arcgis/catalog.py
+      hash: md5
+      md5: 38b270a43d7300cd374364b539541ec7
+      size: 10253
+    - path: src/csnav/data/arcgis/client.py
+      hash: md5
+      md5: 4be87ed4c2681fec8e67c903dc5c6e4f
+      size: 9921
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 1876e2b682f2d67329459a0bf2a0882b
+      size: 1833
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: 9df47fbdf1adeefbd44daab1a5cf27d1
+      size: 3367
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    params:
+      params.yaml:
+        aoi.max_lat: 37.342
+        aoi.max_lon: -121.885
+        aoi.min_lat: 37.335
+        aoi.min_lon: -121.895
+        imagery.base_url: https://geo.sanjoseca.gov/server/rest/services
+        imagery.coverage_sample_size: 25
+        imagery.name_contains: DPW_ImageryCached
+        imagery.output_dir: data/raw/dpw_imagery
+    outs:
+    - path: data/raw/dpw_imagery
+      hash: md5
+      md5: 6180d5c860a670e1298c293b2181c96c.dir
+      size: 7683445114
+      nfiles: 40108
