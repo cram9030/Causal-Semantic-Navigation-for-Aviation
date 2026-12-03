@@ -197,42 +197,37 @@ def _chain_runs(
     return runs
 
 
-def _add_to_cluster(
-    clusters: list[tuple[list[float], list[float], set[str]]],
-    east: float,
-    north: float,
-    ids: set[str],
-    snap: float,
-) -> None:
-    """Merge an ENU junction point into an existing cluster within ``snap`` meters, or start one.
-
-    Same clustering rule as `csnav.trajectory.manifest_builder._add_to_cluster`,
-    duplicated here rather than imported: that one operates over a
-    trajectory's `LocalFrame` and windowed candidate roads, this one over a
-    single tile's clipped centerlines - close enough in shape, different
-    enough in context, that sharing the one function wasn't worth coupling
-    the two modules over.
-    """
-    for easts, norths, cluster_ids in clusters:
-        centre_east = sum(easts) / len(easts)
-        centre_north = sum(norths) / len(norths)
-        if (east - centre_east) ** 2 + (north - centre_north) ** 2 <= snap**2:
-            easts.append(east)
-            norths.append(north)
-            cluster_ids.update(ids)
-            return
-    clusters.append(([east], [north], set(ids)))
-
-
 def _derive_intersections(
     lines_enu: Sequence[_LineGeom], segment_ids: Sequence[str], snap: float
 ) -> list[tuple[float, float, tuple[str, ...]]]:
-    """Junction points between clipped centerlines, snapped and de-duplicated, in ENU meters."""
+    """Junction points between centerlines, snapped and de-duplicated, in ENU meters.
+
+    Clustering is a proper transitive closure (union-find) over every raw
+    pairwise crossing point, not a greedy nearest-existing-cluster merge.
+    The latter compares a new point against each existing cluster's
+    *running average*, which is order-dependent and can split one real
+    junction into two: for three or more roads meeting at (nominally) one
+    point, each pairwise centerline crossing can land at a slightly
+    different spot - real, imperfectly-digitized geometry rarely has every
+    participant's centerline passing through one exact shared vertex. If an
+    early pair's average has already drifted by the time a later,
+    genuinely-related pair is checked, that later point can land just
+    outside ``snap`` of the drifted average even though it's within
+    ``snap`` of the raw points that formed it - producing two clusters,
+    each with only a subset of the true crossing roads, each flooring its
+    own radius (`_intersection_radius`) from only what it has. Confirmed
+    against real data as the cause of two different, both-too-small radii
+    appearing for what was really one intersection. Union-find instead
+    unions any two *raw* points within ``snap`` of each other directly, so
+    a chain of close pairwise points merges into one group regardless of
+    processing order, even if the first and last points in that chain are
+    themselves more than ``snap`` apart.
+    """
     if len(lines_enu) < 2:
         return []
 
     tree = STRtree(list(lines_enu))
-    clusters: list[tuple[list[float], list[float], set[str]]] = []
+    points: list[tuple[float, float, str, str]] = []
     for index, geometry in enumerate(lines_enu):
         for other_index in tree.query(geometry):
             other_index = int(other_index)
@@ -240,13 +235,44 @@ def _derive_intersections(
                 continue
             meeting = geometry.intersection(lines_enu[other_index])
             for point in shapes.point_parts(meeting):
-                ids = {segment_ids[index], segment_ids[other_index]}
-                _add_to_cluster(clusters, point.x, point.y, ids, snap)
+                points.append((point.x, point.y, segment_ids[index], segment_ids[other_index]))
 
-    return [
-        (sum(easts) / len(easts), sum(norths) / len(norths), tuple(sorted(ids)))
-        for easts, norths, ids in clusters
-    ]
+    if not points:
+        return []
+
+    parent = list(range(len(points)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        root_i, root_j = find(i), find(j)
+        if root_i != root_j:
+            parent[root_j] = root_i
+
+    snap_sq = snap**2
+    for i in range(len(points)):
+        for j in range(i + 1, len(points)):
+            if (points[i][0] - points[j][0]) ** 2 + (points[i][1] - points[j][1]) ** 2 <= snap_sq:
+                union(i, j)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(len(points)):
+        groups.setdefault(find(i), []).append(i)
+
+    results: list[tuple[float, float, tuple[str, ...]]] = []
+    for members in groups.values():
+        easts = [points[i][0] for i in members]
+        norths = [points[i][1] for i in members]
+        ids: set[str] = set()
+        for i in members:
+            ids.add(points[i][2])
+            ids.add(points[i][3])
+        results.append((sum(easts) / len(easts), sum(norths) / len(norths), tuple(sorted(ids))))
+    return results
 
 
 def _intersection_radius(ids: Sequence[str], width_by_id: dict[str, float], floor: float) -> float:

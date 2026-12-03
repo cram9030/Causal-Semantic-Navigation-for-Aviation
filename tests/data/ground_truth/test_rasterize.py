@@ -7,7 +7,12 @@ from shapely.geometry import LineString
 from csnav.data.arcgis.intersections import StreetIntersection
 from csnav.data.arcgis.streets import StreetSegment
 from csnav.data.ground_truth.labels import PanopticClass
-from csnav.data.ground_truth.rasterize import GroundTruthBuilder, _chain_runs, _intersection_radius
+from csnav.data.ground_truth.rasterize import (
+    GroundTruthBuilder,
+    _chain_runs,
+    _derive_intersections,
+    _intersection_radius,
+)
 from tests.data.ground_truth.conftest import ORIGIN_LAT, ORIGIN_LON, TILE_BOUNDS
 
 
@@ -313,6 +318,30 @@ def test_no_street_intersections_supplied_leaves_instances_unenriched(tile, tran
     intersection_segments = [s for s in label.segments if s.class_id == int(PanopticClass.INTERSECTION)]
     assert intersection_segments[0].name is None
     assert intersection_segments[0].attributes == {}
+
+
+# ----- _derive_intersections (transitive-closure junction clustering) -----
+
+
+def test_derive_intersections_merges_a_three_way_junction_via_transitive_closure():
+    # Three roads meeting near one point, but each pairwise centerline
+    # crossing lands at a slightly different spot - P1=(0,0) (A&B),
+    # P2=(1.5,0) (A&C), P3=(3,1) (B&C) - exactly what real, imperfectly
+    # vertex-aligned digitized geometry produces. P1 and P3 are more than
+    # `snap` apart directly (distance ~3.16), but each is within `snap` of
+    # P2 (1.5 and ~1.80 respectively) - a chain a correct transitive
+    # closure clusters as one group of all three roads; a centroid-based
+    # greedy merge can split it into two clusters instead, each missing a
+    # crossing road and so flooring too small a radius for either.
+    line_a = LineString([(-10, 0), (10, 0)])
+    line_b = LineString([(-15, -5), (15, 5)])
+    line_c = LineString([(-10, -7.666666666666667), (15, 9)])
+
+    junctions = _derive_intersections([line_a, line_b, line_c], ["A", "B", "C"], snap=2.0)
+
+    assert len(junctions) == 1
+    _, _, ids = junctions[0]
+    assert set(ids) == {"A", "B", "C"}
 
 
 # ----- _chain_runs (endpoint-adjacency grouping) -----

@@ -369,6 +369,41 @@ absent from a tile its circle plainly reached into, where the *other*
 crossing road's `OBJECTID` had no presence in that tile's `segments_info`
 at all - not merely occluded, never considered).
 
+### Junction clustering is a transitive closure, not a greedy nearest-cluster merge
+
+A third real-data case: the same physical junction showing two different,
+both-too-small radii, each missing some of the roads that actually meet
+there. `_derive_intersections` finds a pairwise centerline crossing for
+every pair of roads whose geometry touches, then clusters those raw points
+into one junction per real crossing. The previous clustering compared each
+new point against each existing cluster's *running average* and merged
+into the first one within `intersection_snap_m` - order-dependent, and
+wrong for a junction with three or more roads: real, imperfectly-digitized
+centerlines rarely pass through one exact shared vertex, so each pairwise
+crossing can land at a slightly different point. If an earlier pair's
+average has already drifted by the time a later, genuinely-related pair is
+checked, that pair can land just outside `snap` of the *drifted average*
+even though it's within `snap` of the *raw points* that produced it -
+splitting one junction into two clusters, each flooring
+(`_intersection_radius`) its own radius from only the roads it happened to
+keep. Replaced with a proper transitive closure (union-find) over every
+raw pairwise point: two points union whenever they're within `snap` of
+*each other* directly, so a chain of close pairwise points merges into one
+group regardless of processing order, even where the first and last point
+in that chain are themselves more than `snap` apart.
+
+One thing this does not solve, worth being honest about: a junction's
+locally-visible set of crossing roads - and so its radius - still comes
+from whatever candidates a given tile's query happens to return (see
+above); within-tile clustering being correct doesn't by itself guarantee
+every tile whose circle reaches the same physical junction computes from
+an *identical* set of roads. `CANDIDATE_QUERY_PAD_DEG`/`BUFFER_PAD_M` make
+that consistent for the common case (every participant well within both
+margins of every tile the junction's circle reaches), but a fully
+tile-independent guarantee would need computing each junction once,
+globally, rather than per tile - a bigger change than this fix, not taken
+on here.
+
 ### CSJ's `Street Intersections` layer: metadata enrichment, not a footprint
 
 San Jose separately publishes named street-intersection *locations* -
