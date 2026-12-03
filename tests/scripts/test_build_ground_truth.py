@@ -189,6 +189,55 @@ def test_build_ground_truth_enriches_intersection_from_street_intersections_geoj
     assert intersection_segments[0].attributes["INTERSECTIONTYPE"] == "4 Leg"
 
 
+def test_build_ground_truth_finds_a_junction_whose_other_road_misses_the_tiles_exact_bbox(
+    tmp_path, imagery_dir, monkeypatch
+):
+    # Real incident: a derived intersection was missing from a tile its
+    # circle plainly reached into, because scripts/build_ground_truth.py's
+    # own STRtree prefilter (tree.query(tile_box), the exact box) excluded
+    # one of the two crossing roads before GroundTruthBuilder.rasterize()
+    # ever got a chance to consider it - no amount of padding *inside*
+    # rasterize() can recover a candidate the caller never handed it.
+    center_lat = (BOUNDS[1] + BOUNDS[3]) / 2.0
+    past_edge_lon = BOUNDS[2] + 0.00004  # ~3.5 m past this tile's east edge
+    crossing_streets = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": "LineString", "coordinates": [[BOUNDS[0], center_lat], [past_edge_lon, center_lat]],
+                },
+                "properties": {"OBJECTID": 1, "WIDTH": 100.0},
+            },
+            {
+                "type": "Feature",
+                # Entirely east of this tile's own bbox - the old
+                # tile_box-only STRtree query would have dropped this
+                # before it ever reached rasterize().
+                "geometry": {
+                    "type": "LineString", "coordinates": [[past_edge_lon, BOUNDS[1]], [past_edge_lon, BOUNDS[3]]],
+                },
+                "properties": {"OBJECTID": 2, "WIDTH": 100.0},
+            },
+        ],
+    }
+    streets_path = tmp_path / "crossing_streets.geojson"
+    streets_path.write_text(json.dumps(crossing_streets))
+
+    output_dir = tmp_path / "out"
+    _run(
+        ["--imagery-dir", str(imagery_dir), "--streets-geojson", str(streets_path), "--output-dir", str(output_dir)],
+        monkeypatch,
+    )
+
+    label = PanopticLabel.load(output_dir / "18_100_200.tif")
+    intersection_segments = [s for s in label.segments if s.class_id == int(PanopticClass.INTERSECTION)]
+    assert len(intersection_segments) == 1
+    assert set(intersection_segments[0].intersection_segment_ids) == {"1", "2"}
+    assert np.count_nonzero(label.semantic == int(PanopticClass.INTERSECTION)) > 0
+
+
 def test_build_ground_truth_rejects_non_4326_imagery(tmp_path, streets_geojson, monkeypatch):
     imagery_dir = tmp_path / "imagery"
     imagery_dir.mkdir()

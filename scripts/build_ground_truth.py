@@ -92,14 +92,21 @@ _TILE_FILENAME = re.compile(r"^(\d+)_(\d+)_(\d+)\.tif$")
 #: produces the imagery GeoTIFFs this script reads.
 EXPECTED_CRS = "EPSG:4326"
 
-#: Degrees a tile's box is padded by before querying candidate Street
+#: Degrees a tile's box is padded by before querying candidate streets/Street
 #: Intersections points against it - roughly 100 m, deliberately coarser
-#: than any realistic --intersection-snap-m so a real point just outside the
-#: tile's own box is never missed by this prefilter. The exact match (ENU
-#: distance against intersection_snap_m) happens inside
-#: GroundTruthBuilder.rasterize() itself; this is only a cheap way to narrow
-#: which points are even worth handing it.
-INTERSECTION_QUERY_PAD_DEG = 0.001
+#: than `rasterize()`'s own internal `BUFFER_PAD_M` (50 m) margin, so a
+#: street or point just outside the tile's own box is never excluded here
+#: before `rasterize()` ever gets a chance to consider it. This is only a
+#: cheap prefilter; the exact clip/match happens inside `rasterize()`
+#: itself against the tile's exact box (roads/intersections) or
+#: `intersection_snap_m` (CSJ Street Intersections points). Without this,
+#: a street whose own geometry never crosses a tile's exact box - but
+#: which is still the far side of a junction whose circle reaches into
+#: that tile - would never even be handed to `rasterize()` to consider,
+#: no matter how its own internal candidacy is scoped; this was a real,
+#: confirmed cause of a derived intersection missing from a tile its own
+#: circle plainly reached into.
+CANDIDATE_QUERY_PAD_DEG = 0.001
 
 
 def _tiles_from_imagery_dir(imagery_dir: Path) -> list[TileRef]:
@@ -199,19 +206,14 @@ def main() -> None:
                 raise ValueError(f"{imagery_path} is {src.crs}, expected {EXPECTED_CRS}")
             width, height, transform = src.width, src.height, src.transform
 
-        tile_box = box(tile.bounds.xmin, tile.bounds.ymin, tile.bounds.xmax, tile.bounds.ymax)
-        candidates = [segments[i] for i in tree.query(tile_box)]
+        query_box = box(
+            tile.bounds.xmin - CANDIDATE_QUERY_PAD_DEG, tile.bounds.ymin - CANDIDATE_QUERY_PAD_DEG,
+            tile.bounds.xmax + CANDIDATE_QUERY_PAD_DEG, tile.bounds.ymax + CANDIDATE_QUERY_PAD_DEG,
+        )
+        candidates = [segments[i] for i in tree.query(query_box)]
 
         intersection_candidates = None
         if intersections_tree is not None:
-            # A generous fixed-degree pad (~100 m), not intersection_snap_m
-            # itself: this is only a coarse prefilter so a real point just
-            # outside the tile's own box isn't missed - rasterize() does the
-            # exact ENU-distance match against intersection_snap_m.
-            query_box = box(
-                tile.bounds.xmin - INTERSECTION_QUERY_PAD_DEG, tile.bounds.ymin - INTERSECTION_QUERY_PAD_DEG,
-                tile.bounds.xmax + INTERSECTION_QUERY_PAD_DEG, tile.bounds.ymax + INTERSECTION_QUERY_PAD_DEG,
-            )
             intersection_candidates = [street_intersections[i] for i in intersections_tree.query(query_box)]
 
         label = builder.rasterize(

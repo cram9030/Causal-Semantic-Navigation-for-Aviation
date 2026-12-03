@@ -354,6 +354,21 @@ instance id per tile it passes through, but the same
 way to see this without re-deriving it by hand from the crossing roads'
 widths, which is exactly what diagnosing this bug needed.
 
+**This padding has to start before `rasterize()` is ever called.**
+`rasterize()` only ever sees the candidate `StreetSegment`s its caller hands
+it - `scripts/build_ground_truth.py` narrows the full streets list down to
+one tile's candidates with its own `STRtree` query, and that query used the
+tile's *exact* box too (`CANDIDATE_QUERY_PAD_DEG`, a ~100 m degree pad, now
+widens it, shared with the same prefilter already used for CSJ Street
+Intersections points). Without this, a road whose own centerline never
+crosses a given tile's exact box - but which is still the far side of a
+junction whose circle does reach that tile - never reached `rasterize()`
+as a candidate at all, no matter how its *internal* candidacy was scoped:
+confirmed as a second, distinct real-world miss (a derived intersection
+absent from a tile its circle plainly reached into, where the *other*
+crossing road's `OBJECTID` had no presence in that tile's `segments_info`
+at all - not merely occluded, never considered).
+
 ### CSJ's `Street Intersections` layer: metadata enrichment, not a footprint
 
 San Jose separately publishes named street-intersection *locations* -
