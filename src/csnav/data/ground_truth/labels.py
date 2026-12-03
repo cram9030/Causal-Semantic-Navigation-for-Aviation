@@ -46,7 +46,12 @@ from csnav.trajectory.coverage import TileRef
 #: run (`csnav.data.ground_truth.rasterize`'s contiguous-segment merging), so
 #: a single ``segment_id`` string is no longer enough to say which CSJ rows
 #: produced it.
-LABEL_SCHEMA_VERSION = 2
+#:
+#: Bumped 2 -> 3 for `SegmentInfo.radius_m`: the radius a derived
+#: ``INTERSECTION`` instance was actually rasterized at - previously not
+#: recorded anywhere, which meant diagnosing an occlusion/sizing question
+#: needed re-deriving it by hand from the crossing roads' widths.
+LABEL_SCHEMA_VERSION = 3
 
 
 class PanopticClass(IntEnum):
@@ -95,6 +100,12 @@ class SegmentInfo:
     properties (leg count, traffic control type, ...), not the crossing
     roads' own attributes. Left at their defaults (``None``/``{}``) when no
     such layer was supplied or no point was close enough.
+
+    ``radius_m`` is the radius (meters) an ``INTERSECTION`` instance was
+    actually rasterized at - `csnav.data.ground_truth.rasterize._intersection_radius`'s
+    result, floored at `GroundTruthBuilder.intersection_radius_m` and grown
+    to half the widest intersecting road's rasterized width where that's
+    bigger. ``None`` for a ``ROAD`` instance.
     """
 
     instance_id: int
@@ -104,6 +115,7 @@ class SegmentInfo:
     intersection_segment_ids: tuple[str, ...] = ()
     name: str | None = None
     width_m: float | None = None
+    radius_m: float | None = None
     default_width_used: bool = False
     attributes: dict[str, Any] = field(default_factory=dict)
 
@@ -116,6 +128,7 @@ class SegmentInfo:
             "intersection_segment_ids": list(self.intersection_segment_ids),
             "name": self.name,
             "width_m": self.width_m,
+            "radius_m": self.radius_m,
             "default_width_used": self.default_width_used,
             "attributes": self.attributes,
         }
@@ -130,6 +143,7 @@ class SegmentInfo:
             intersection_segment_ids=tuple(raw.get("intersection_segment_ids", ())),
             name=raw.get("name"),
             width_m=raw.get("width_m"),
+            radius_m=raw.get("radius_m"),
             default_width_used=raw.get("default_width_used", False),
             attributes=raw.get("attributes") or {},
         )

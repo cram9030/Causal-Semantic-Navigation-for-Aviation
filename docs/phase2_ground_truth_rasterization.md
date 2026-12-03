@@ -297,6 +297,63 @@ road meeting there is narrower than that. `intersection_radius_m` is
 unchanged in meaning for two narrow streets crossing - it's a floor, not a
 value that stops being read once any road is wider.
 
+### A derived intersection's circle is rasterized in every tile it reaches, not only the one whose box contains its crossing point
+
+A real labeled set surfaced this: `check_ground_truth.py`'s "OBJECTID(s)
+never rasterized, occluded by an overlapping segment" warning fired for a
+road whose entire presence in one small tile fell inside a correctly-sized
+intersection circle - expected, once intersections scale with road width
+(above) - while the *same* intersection was entirely missing from an
+adjacent tile its circle plainly also reached into (confirmed from the real
+sidecar JSON: one tile derived the junction and listed all four crossing
+`OBJECTID`s, the geographically adjacent tile sharing that corner had no
+intersection instance at all, only an unrelated road).
+
+The cause: a junction is derived (`_derive_intersections`) from wherever two
+candidate centerlines' *own geometry* crosses, each tile working only from
+its own candidates. The previous code handed `_derive_intersections` each
+candidate clipped to the tile's exact box, and filtered which segments
+counted as candidates at all the same way - so a tile could only ever
+derive a junction whose literal crossing point fell inside its own box, and
+only when both crossing roads' centerlines each happened to reach into that
+same box. A circle's radius has nothing to do with either: a crossing point
+a few meters past a tile's edge, or a crossing road whose centerline never
+quite enters this tile but passes close enough that its *buffered width* or
+a wide intersection circle still does, both reached into tiles that had no
+way to know about them.
+
+The fix threads the same "operate on the padded neighborhood, clip to the
+tile's exact box only at the very end" pattern already used for road
+continuity through everything upstream of it, instead of only the road
+buffering step:
+
+1. **Candidacy** (which segments this tile even considers) now checks the
+   *padded* box (`pad_box_enu`, tile + `BUFFER_PAD_M`), not the tile's own
+   exact box - a segment whose centerline never crosses into this tile at
+   all can still be the far side of a junction whose circle does.
+2. **Junction detection** (`_derive_intersections`) now runs on those same
+   padded centerlines, not ones clipped to the exact tile box - so a
+   crossing point just outside the tile is still found.
+3. **Only the final circle** - built once a real junction and its radius
+   are known - is clipped to the tile's exact box before rasterizing,
+   mirroring road buffering exactly.
+
+A road or intersection candidate that turns out to contribute nothing real
+to this particular tile (its buffered-and-clipped polygon comes back empty)
+is silently skipped at that final step, same as before - broadening
+candidacy earlier doesn't risk inventing geometry a tile shouldn't have, it
+only stops excluding real geometry a tile's exact box alone couldn't see.
+Every tile a shared junction's circle geometrically overlaps now derives
+and rasterizes its own slice of that same intersection - each with its own
+local `instance_id`, same as a through-road already gets a different
+instance id per tile it passes through, but the same
+`intersection_segment_ids`.
+
+`SegmentInfo.radius_m` (label schema v3) now records the radius an
+`INTERSECTION` instance actually rasterized at - there was previously no
+way to see this without re-deriving it by hand from the crossing roads'
+widths, which is exactly what diagnosing this bug needed.
+
 ### CSJ's `Street Intersections` layer: metadata enrichment, not a footprint
 
 San Jose separately publishes named street-intersection *locations* -
@@ -627,10 +684,13 @@ reimplementing PNG id-packing or RLE encoding itself.
 `SegmentInfo.segment_ids` (schema version 2, up from 1) carries every CSJ
 `OBJECTID` rasterized into one `ROAD` instance - more than one where
 contiguous same-street segments were merged (see "Continuous rasterization"
-above), otherwise the same single id `segment_id` already names. A label set
-built under schema version 1 needs rebuilding, not just re-reading, to pick
-this up - `PanopticLabel.load` refuses a mismatched `schema_version` outright
-rather than guessing at a migration.
+above), otherwise the same single id `segment_id` already names.
+`SegmentInfo.radius_m` (schema version 3, up from 2) records the radius an
+`INTERSECTION` instance actually rasterized at (see "A derived
+intersection's circle is rasterized in every tile it reaches" above). A
+label set built under an older schema version needs rebuilding, not just
+re-reading, to pick these up - `PanopticLabel.load` refuses a mismatched
+`schema_version` outright rather than guessing at a migration.
 
 ## Visualization and QA: two views, plus automated checks
 

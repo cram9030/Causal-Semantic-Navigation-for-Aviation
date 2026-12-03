@@ -352,34 +352,29 @@ class GroundTruthBuilder:
             point_enu = frame.to_enu(street_intersection.lat, street_intersection.lon)
             intersection_candidates_enu.append((point_enu.east, point_enu.north, street_intersection))
 
-        clipped_enu: list[_LineGeom] = []
         padded_enu: list[_LineGeom] = []
         road_meta: list[_RoadMeta] = []
         for index, segment in enumerate(streets):
             geometry = segment_geometry(segment)
-            clipped = geometry.intersection(tile_box)
-            parts = shapes.line_parts(clipped)
-            if not parts:
-                continue
-            clipped_line: _LineGeom = (
-                LineString(parts[0]) if len(parts) == 1 else MultiLineString([list(p) for p in parts])
-            )
-            clipped_enu.append(shapes.to_enu(clipped_line, frame))
-
             geometry_enu = shapes.to_enu(geometry, frame)
+            # A candidate for this tile whenever it reaches the *padded* box,
+            # not only the tile's own exact box - a road whose centerline
+            # never crosses into this tile at all can still be the other
+            # half of a junction whose circle does (see this module's
+            # docstring): excluding it here would mean this tile could never
+            # derive that junction, regardless of how the resulting circle
+            # is clipped below. Buffering/clipping to the tile's exact box
+            # happens later, per road run and per intersection, so a
+            # candidate that turns out to contribute nothing real here is
+            # silently dropped there instead - never rasterized from this
+            # gate alone.
             padded_parts = shapes.line_parts(geometry_enu.intersection(pad_box_enu))
             if not padded_parts:
-                # Should not happen - the tile-clipped line above is already
-                # non-empty, and the padded box strictly contains the tile
-                # box - but fall back to the tile-clipped line itself rather
-                # than risk an IndexError over a boundary floating-point
-                # edge case.
-                padded_enu.append(clipped_enu[-1])
-            else:
-                padded_enu.append(
-                    LineString(padded_parts[0]) if len(padded_parts) == 1
-                    else MultiLineString([list(p) for p in padded_parts])
-                )
+                continue
+            padded_enu.append(
+                LineString(padded_parts[0]) if len(padded_parts) == 1
+                else MultiLineString([list(p) for p in padded_parts])
+            )
 
             raw_width = street_width_m(segment.attributes)
             default_used = raw_width is None or raw_width <= 0.0
@@ -458,13 +453,14 @@ class GroundTruthBuilder:
             for member_index in member_indices
         }
         junctions = _derive_intersections(
-            clipped_enu, [meta.segment_id for meta in road_meta], self.intersection_snap_m
+            padded_enu, [meta.segment_id for meta in road_meta], self.intersection_snap_m
         )
         for east, north, ids in junctions:
             if len({run_by_segment_id.get(segment_id) for segment_id in ids}) <= 1:
                 continue  # every road meeting here was merged into one instance - not a real junction
             radius = _intersection_radius(ids, width_by_id, self.intersection_radius_m)
-            buffered_wgs84 = shapes.to_wgs84(ShapelyPoint(east, north).buffer(radius), frame)
+            buffered_enu = ShapelyPoint(east, north).buffer(radius).intersection(tile_box_enu)
+            buffered_wgs84 = shapes.to_wgs84(buffered_enu, frame)
             polygons = shapes.polygon_parts(buffered_wgs84)
             if not polygons:
                 continue
@@ -479,6 +475,7 @@ class GroundTruthBuilder:
                     instance_id=instance_id,
                     class_id=int(PanopticClass.INTERSECTION),
                     intersection_segment_ids=ids,
+                    radius_m=radius,
                     name=intersection_name(matched.attributes) if matched is not None else None,
                     attributes=dict(matched.attributes) if matched is not None else {},
                 )

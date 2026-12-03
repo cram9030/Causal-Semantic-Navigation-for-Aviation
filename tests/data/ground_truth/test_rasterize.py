@@ -139,6 +139,40 @@ def test_intersection_pixel_footprint_grows_with_the_widest_crossing_road(tile, 
     assert wide_px > narrow_px
 
 
+def test_intersection_reaches_into_a_tile_whose_own_box_misses_the_crossing_point(tile, transform):
+    # Real incident: a junction's own crossing point fell inside one tile,
+    # but its circle (radius scales with the widest crossing road - here
+    # 100 ft => 15.24 m) geometrically reached into a neighboring tile whose
+    # own exact box contains neither the crossing point nor this second
+    # road's centerline at all. That neighbor must still derive and
+    # rasterize its slice of the same intersection, not stay oblivious to
+    # it just because the crossing point itself isn't its own.
+    past_edge_lon = TILE_BOUNDS.xmax + 0.00004  # ~3.5 m east of this tile's own edge
+    streets = [
+        StreetSegment(
+            object_id=1,
+            parts=(((TILE_BOUNDS.xmin, ORIGIN_LAT), (past_edge_lon, ORIGIN_LAT)),),
+            attributes={"WIDTH": 100.0},
+        ),
+        StreetSegment(
+            object_id=2,
+            # Centerline sits entirely east of this tile's own box - the old
+            # tile_box-only candidate gate would have dropped this segment
+            # before junction detection ever saw it.
+            parts=(((past_edge_lon, TILE_BOUNDS.ymin), (past_edge_lon, TILE_BOUNDS.ymax)),),
+            attributes={"WIDTH": 100.0},
+        ),
+    ]
+    builder = GroundTruthBuilder()
+    label = builder.rasterize(streets, tile, 64, 64, transform)
+
+    intersection_segments = [s for s in label.segments if s.class_id == int(PanopticClass.INTERSECTION)]
+    assert len(intersection_segments) == 1
+    assert set(intersection_segments[0].intersection_segment_ids) == {"1", "2"}
+    assert intersection_segments[0].radius_m == pytest.approx(15.24)
+    assert np.count_nonzero(label.semantic == int(PanopticClass.INTERSECTION)) > 0
+
+
 # ----- contiguous same-street segments rasterize as one continuous ribbon (fix 2) -----
 
 
