@@ -24,7 +24,13 @@ import requests
 
 from .models import OUTPUT_WKID, Extent
 
-__all__ = ["OUTPUT_WKID", "fetch_layer_metadata", "first_present", "query_layer_geojson"]
+__all__ = [
+    "OUTPUT_WKID",
+    "ArcGISFeatureLayerClient",
+    "fetch_layer_metadata",
+    "first_present",
+    "query_layer_geojson",
+]
 
 
 def first_present(attributes: dict[str, Any], candidates: tuple[str, ...]) -> Any:
@@ -134,3 +140,54 @@ def query_layer_geojson(
         offset += len(page)
 
     return features
+
+
+class ArcGISFeatureLayerClient:
+    """Shared ``__init__``/``get_metadata``/paginated-query plumbing for one ArcGIS feature layer.
+
+    `csnav.data.arcgis.streets.CSJStreetsClient` and
+    `csnav.data.arcgis.intersections.CSJIntersectionsClient` mirrored each
+    other's constructor and ``get_metadata``/``query`` bodies exactly - this
+    is that shared shape, pulled up into a base class instead of two
+    hand-kept-in-sync copies. A subclass sets ``error_cls`` (its own
+    ``CSJStreetsError``/``CSJIntersectionsError``-style exception, so each
+    layer keeps its own error identity) and implements its own ``query()``,
+    which should call :meth:`_query_geojson` and parse the raw features into
+    its own feature type (``StreetSegment``, ``StreetIntersection``, ...) -
+    that parsing is genuinely dataset-specific and does not belong here.
+    """
+
+    #: Overridden by each subclass with its own exception type.
+    error_cls: type[Exception] = RuntimeError
+
+    def __init__(
+        self,
+        layer_url: str,
+        session: requests.Session | None = None,
+        timeout: float = 60.0,
+        page_size: int = 2000,
+    ) -> None:
+        self.layer_url = layer_url.rstrip("/")
+        self.session = session or requests.Session()
+        self.timeout = timeout
+        self.page_size = page_size
+
+    def get_metadata(self) -> dict[str, Any]:
+        """Raw layer metadata (fields, geometryType, name, ...) as returned by ArcGIS."""
+        return fetch_layer_metadata(self.session, self.layer_url, self.timeout, self.error_cls)
+
+    def _query_geojson(
+        self,
+        *,
+        where: str,
+        out_fields: str,
+        bbox: Extent | None,
+        extra_params: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Every raw GeoJSON feature from this layer's ``/query`` endpoint, paginated. See :func:`query_layer_geojson`."""
+        return query_layer_geojson(
+            self.session, self.layer_url,
+            where=where, out_fields=out_fields, bbox=bbox,
+            timeout=self.timeout, page_size=self.page_size,
+            error_cls=self.error_cls, extra_params=extra_params,
+        )

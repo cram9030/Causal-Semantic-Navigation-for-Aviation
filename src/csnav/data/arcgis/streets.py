@@ -17,11 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import requests
 from shapely.geometry import LineString, MultiLineString
 
 from .models import Extent
-from .query import OUTPUT_WKID, fetch_layer_metadata, first_present, query_layer_geojson
+from .query import OUTPUT_WKID, ArcGISFeatureLayerClient, first_present
 
 #: Field names the CSJ Streets schema has used for roadway width, tried in
 #: order. The live schema owns these names, so this is a lookup list rather
@@ -152,7 +151,7 @@ def _segment_from_geojson_feature(feature: dict[str, Any]) -> StreetSegment:
     return StreetSegment(object_id=object_id, parts=parts, attributes=attributes)
 
 
-class CSJStreetsClient:
+class CSJStreetsClient(ArcGISFeatureLayerClient):
     """Query one street-centerline layer's ``/query`` endpoint, paginated.
 
     ``layer_url`` must point at a specific layer (e.g.
@@ -163,21 +162,7 @@ class CSJStreetsClient:
     independently of this client.
     """
 
-    def __init__(
-        self,
-        layer_url: str,
-        session: requests.Session | None = None,
-        timeout: float = 60.0,
-        page_size: int = 2000,
-    ) -> None:
-        self.layer_url = layer_url.rstrip("/")
-        self.session = session or requests.Session()
-        self.timeout = timeout
-        self.page_size = page_size
-
-    def get_metadata(self) -> dict[str, Any]:
-        """Raw layer metadata (fields, geometryType, name, ...) as returned by ArcGIS."""
-        return fetch_layer_metadata(self.session, self.layer_url, self.timeout, CSJStreetsError)
+    error_cls = CSJStreetsError
 
     def query_distinct_values(
         self, field: str, where: str = "1=1", bbox: Extent | None = None
@@ -252,12 +237,7 @@ class CSJStreetsClient:
         doesn't. See ``docs/phase2_ground_truth_rasterization.md``.
         """
         extra_params = {"historicMoment": historic_moment} if historic_moment is not None else None
-        features = query_layer_geojson(
-            self.session, self.layer_url,
-            where=where, out_fields=out_fields, bbox=bbox,
-            timeout=self.timeout, page_size=self.page_size,
-            error_cls=CSJStreetsError, extra_params=extra_params,
-        )
+        features = self._query_geojson(where=where, out_fields=out_fields, bbox=bbox, extra_params=extra_params)
         return [_segment_from_geojson_feature(f) for f in features]
 
 

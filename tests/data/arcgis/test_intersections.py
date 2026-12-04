@@ -12,8 +12,14 @@ from csnav.data.arcgis.intersections import (
     intersections_from_geojson,
 )
 from csnav.data.arcgis.models import Extent
+from csnav.data.arcgis.query import ArcGISFeatureLayerClient
 
 LAYER_URL = "https://example.test/server/rest/services/OPN/OPN_OpenDataService/MapServer/276"
+
+
+def test_csj_intersections_client_shares_the_arcgis_feature_layer_client_base():
+    assert issubclass(CSJIntersectionsClient, ArcGISFeatureLayerClient)
+    assert CSJIntersectionsClient.error_cls is CSJIntersectionsError
 
 
 def _feature(object_id: int, lon: float, lat: float, **props):

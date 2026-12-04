@@ -2,6 +2,7 @@ import pytest
 import responses
 
 from csnav.data.arcgis.models import Extent
+from csnav.data.arcgis.query import ArcGISFeatureLayerClient
 from csnav.data.arcgis.streets import (
     CSJStreetsClient,
     CSJStreetsError,
@@ -13,6 +14,11 @@ from csnav.data.arcgis.streets import (
 )
 
 LAYER_URL = "https://example.test/server/rest/services/OPN/OPN_OpenDataService/MapServer/60"
+
+
+def test_csj_streets_client_shares_the_arcgis_feature_layer_client_base():
+    assert issubclass(CSJStreetsClient, ArcGISFeatureLayerClient)
+    assert CSJStreetsClient.error_cls is CSJStreetsError
 
 
 def _feature(object_id: int, coords, **props):

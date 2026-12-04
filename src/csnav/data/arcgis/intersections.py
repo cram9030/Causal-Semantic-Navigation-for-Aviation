@@ -41,7 +41,7 @@ import requests
 from shapely.geometry import Point
 
 from .models import Extent
-from .query import fetch_layer_metadata, first_present, query_layer_geojson
+from .query import ArcGISFeatureLayerClient, first_present
 
 #: The confirmed CSJ Street Intersections layer - see this module's
 #: docstring. Pinned by URL (not resolved by name at import time) for the
@@ -129,16 +129,19 @@ def _intersection_from_geojson_feature(feature: dict[str, Any]) -> StreetInterse
     return StreetIntersection(object_id=object_id, lon=coordinates[0], lat=coordinates[1], attributes=attributes)
 
 
-class CSJIntersectionsClient:
+class CSJIntersectionsClient(ArcGISFeatureLayerClient):
     """Query the CSJ Street Intersections layer's ``/query`` endpoint, paginated.
 
-    Structurally mirrors `csnav.data.arcgis.streets.CSJStreetsClient` (same
-    pagination/bbox/error-handling shape against the same kind of ArcGIS
-    ``/query`` endpoint) but parses point, not line, geometry - kept as a
-    separate class rather than a shared base since the two layers' geometry
-    parsing genuinely differs and neither reuses the other's query logic
-    elsewhere in this codebase.
+    Shares its constructor and ``get_metadata``/paginated-query plumbing
+    with `csnav.data.arcgis.streets.CSJStreetsClient` via
+    `csnav.data.arcgis.query.ArcGISFeatureLayerClient` - the two layers hit
+    the same kind of ArcGIS ``/query`` endpoint the same way. What's kept
+    local here is only what genuinely differs: this layer's own default
+    URL/where-clause, and parsing point (not line) geometry into this
+    module's own :class:`StreetIntersection`.
     """
+
+    error_cls = CSJIntersectionsError
 
     def __init__(
         self,
@@ -147,14 +150,7 @@ class CSJIntersectionsClient:
         timeout: float = 60.0,
         page_size: int = 2000,
     ) -> None:
-        self.layer_url = layer_url.rstrip("/")
-        self.session = session or requests.Session()
-        self.timeout = timeout
-        self.page_size = page_size
-
-    def get_metadata(self) -> dict[str, Any]:
-        """Raw layer metadata (fields, geometryType, name, ...) as returned by ArcGIS."""
-        return fetch_layer_metadata(self.session, self.layer_url, self.timeout, CSJIntersectionsError)
+        super().__init__(layer_url, session=session, timeout=timeout, page_size=page_size)
 
     def query(
         self, bbox: Extent | None = None, where: str = DEFAULT_WHERE, out_fields: str = "*"
@@ -165,12 +161,7 @@ class CSJIntersectionsClient:
         ``resultOffset``/``resultRecordCount`` until the service reports no
         more results, matching `csnav.data.arcgis.streets.CSJStreetsClient.query`.
         """
-        features = query_layer_geojson(
-            self.session, self.layer_url,
-            where=where, out_fields=out_fields, bbox=bbox,
-            timeout=self.timeout, page_size=self.page_size,
-            error_cls=CSJIntersectionsError,
-        )
+        features = self._query_geojson(where=where, out_fields=out_fields, bbox=bbox)
         return [_intersection_from_geojson_feature(f) for f in features]
 
 
