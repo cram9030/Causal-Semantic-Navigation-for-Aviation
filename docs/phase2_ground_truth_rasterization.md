@@ -358,9 +358,14 @@ widths, which is exactly what diagnosing this bug needed.
 `rasterize()` only ever sees the candidate `StreetSegment`s its caller hands
 it - `scripts/build_ground_truth.py` narrows the full streets list down to
 one tile's candidates with its own `STRtree` query, and that query used the
-tile's *exact* box too (`CANDIDATE_QUERY_PAD_DEG`, a ~100 m degree pad, now
-widens it, shared with the same prefilter already used for CSJ Street
-Intersections points). Without this, a road whose own centerline never
+tile's *exact* box too (`_query_pad_degrees` now widens it, shared with the
+same prefilter already used for CSJ Street Intersections points). The pad
+is derived from `rasterize.BUFFER_PAD_M * QUERY_PAD_SAFETY_FACTOR`
+(computed in meters via a `LocalFrame` anchored at the tile's own center,
+then converted back to degrees) rather than a hand-picked degrees literal
+- an earlier fixed-degrees constant here had already needed one manual
+bump to stay ahead of `BUFFER_PAD_M`, which is exactly the kind of drift
+tying the two together removes. Without this pad, a road whose own centerline never
 crosses a given tile's exact box - but which is still the far side of a
 junction whose circle does reach that tile - never reached `rasterize()`
 as a candidate at all, no matter how its *internal* candidacy was scoped:
@@ -397,7 +402,7 @@ locally-visible set of crossing roads - and so its radius - still comes
 from whatever candidates a given tile's query happens to return (see
 above); within-tile clustering being correct doesn't by itself guarantee
 every tile whose circle reaches the same physical junction computes from
-an *identical* set of roads. `CANDIDATE_QUERY_PAD_DEG`/`BUFFER_PAD_M` make
+an *identical* set of roads. The query pad/`BUFFER_PAD_M` pairing makes
 that consistent for the common case (every participant well within both
 margins of every tile the junction's circle reaches), but a fully
 tile-independent guarantee would need computing each junction once,

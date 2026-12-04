@@ -74,11 +74,13 @@ from csnav.data.arcgis.models import Extent  # noqa: E402
 from csnav.data.arcgis.streets import segment_geometry, segments_from_geojson  # noqa: E402
 from csnav.data.ground_truth.labels import PanopticLabel  # noqa: E402
 from csnav.data.ground_truth.rasterize import (  # noqa: E402
+    BUFFER_PAD_M,
     DEFAULT_INTERSECTION_RADIUS_M,
     DEFAULT_INTERSECTION_SNAP_M,
     DEFAULT_WIDTH_M,
     GroundTruthBuilder,
 )
+from csnav.geometry.local_frame import LocalFrame  # noqa: E402
 from csnav.trajectory.coverage import TileRef  # noqa: E402
 from csnav.trajectory.manifest import ManifestBundle  # noqa: E402
 
@@ -92,21 +94,39 @@ _TILE_FILENAME = re.compile(r"^(\d+)_(\d+)_(\d+)\.tif$")
 #: produces the imagery GeoTIFFs this script reads.
 EXPECTED_CRS = "EPSG:4326"
 
-#: Degrees a tile's box is padded by before querying candidate streets/Street
-#: Intersections points against it - roughly 100 m, deliberately coarser
-#: than `rasterize()`'s own internal `BUFFER_PAD_M` (50 m) margin, so a
-#: street or point just outside the tile's own box is never excluded here
-#: before `rasterize()` ever gets a chance to consider it. This is only a
-#: cheap prefilter; the exact clip/match happens inside `rasterize()`
-#: itself against the tile's exact box (roads/intersections) or
-#: `intersection_snap_m` (CSJ Street Intersections points). Without this,
-#: a street whose own geometry never crosses a tile's exact box - but
-#: which is still the far side of a junction whose circle reaches into
-#: that tile - would never even be handed to `rasterize()` to consider,
-#: no matter how its own internal candidacy is scoped; this was a real,
-#: confirmed cause of a derived intersection missing from a tile its own
-#: circle plainly reached into.
-CANDIDATE_QUERY_PAD_DEG = 0.001
+#: Safety factor applied to `rasterize.BUFFER_PAD_M` when deriving this
+#: script's own candidate-query pad (`_query_pad_degrees` below). The
+#: query is only a cheap STRtree prefilter; the exact clip/match happens
+#: inside `rasterize()` itself against the tile's exact box (roads/
+#: intersections) or `intersection_snap_m` (CSJ Street Intersections
+#: points). Without a pad here, a street whose own geometry never crosses
+#: a tile's exact box - but which is still the far side of a junction
+#: whose circle reaches into that tile - would never even be handed to
+#: `rasterize()` to consider, no matter how its own internal candidacy is
+#: scoped; this was a real, confirmed cause of a derived intersection
+#: missing from a tile its own circle plainly reached into. The pad is
+#: derived from `BUFFER_PAD_M` (the actual meter margin `rasterize()` uses
+#: internally) rather than a hand-picked degrees literal, so the two
+#: margins can't silently drift back out of sync - a fixed-degrees
+#: constant here had to be bumped once already for exactly that reason.
+QUERY_PAD_SAFETY_FACTOR = 2.0
+
+
+def _query_pad_degrees(tile: TileRef) -> float:
+    """Degrees to pad ``tile``'s box by before the candidate STRtree query.
+
+    Degrees-per-meter varies with latitude, so per `CLAUDE.md`'s WGS84/ENU
+    rule this is computed via a `LocalFrame` anchored at the tile's own
+    center, in meters (``BUFFER_PAD_M * QUERY_PAD_SAFETY_FACTOR``), and
+    converted back to degrees - never a flat degrees constant guessed once
+    and left to go stale as `BUFFER_PAD_M` or the AOI's latitude changes.
+    """
+    center_lat = (tile.bounds.ymin + tile.bounds.ymax) / 2.0
+    center_lon = (tile.bounds.xmin + tile.bounds.xmax) / 2.0
+    frame = LocalFrame(center_lat, center_lon)
+    pad_m = BUFFER_PAD_M * QUERY_PAD_SAFETY_FACTOR
+    corner = frame.to_wgs84(pad_m, pad_m)
+    return max(abs(corner.lat - center_lat), abs(corner.lon - center_lon))
 
 
 def _tiles_from_imagery_dir(imagery_dir: Path) -> list[TileRef]:
@@ -206,9 +226,10 @@ def main() -> None:
                 raise ValueError(f"{imagery_path} is {src.crs}, expected {EXPECTED_CRS}")
             width, height, transform = src.width, src.height, src.transform
 
+        pad_deg = _query_pad_degrees(tile)
         query_box = box(
-            tile.bounds.xmin - CANDIDATE_QUERY_PAD_DEG, tile.bounds.ymin - CANDIDATE_QUERY_PAD_DEG,
-            tile.bounds.xmax + CANDIDATE_QUERY_PAD_DEG, tile.bounds.ymax + CANDIDATE_QUERY_PAD_DEG,
+            tile.bounds.xmin - pad_deg, tile.bounds.ymin - pad_deg,
+            tile.bounds.xmax + pad_deg, tile.bounds.ymax + pad_deg,
         )
         candidates = [segments[i] for i in tree.query(query_box)]
 

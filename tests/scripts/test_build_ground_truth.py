@@ -257,3 +257,30 @@ def test_build_ground_truth_rejects_non_4326_imagery(tmp_path, streets_geojson, 
             ],
             monkeypatch,
         )
+
+
+def test_query_pad_degrees_tracks_buffer_pad_m_instead_of_a_fixed_literal(monkeypatch):
+    # PR #8 review comment: a hand-picked CANDIDATE_QUERY_PAD_DEG literal had
+    # already needed a manual bump once to stay ahead of rasterize.BUFFER_PAD_M.
+    # The pad is now derived from BUFFER_PAD_M itself, so doubling that margin
+    # must double the resulting degree pad - not require a second hand edit here.
+    tile = TileRef(level=18, row=1, col=1, bounds=Extent(xmin=BOUNDS[0], ymin=BOUNDS[1], xmax=BOUNDS[2], ymax=BOUNDS[3]))
+    baseline = bgt._query_pad_degrees(tile)
+
+    monkeypatch.setattr(bgt, "BUFFER_PAD_M", bgt.BUFFER_PAD_M * 2.0)
+    doubled = bgt._query_pad_degrees(tile)
+
+    # Not exactly 2x: the WGS84 ellipsoid projection isn't perfectly linear
+    # over tens of meters, but it must track BUFFER_PAD_M, not stay fixed.
+    assert doubled == pytest.approx(baseline * 2.0, rel=1e-3)
+
+
+def test_query_pad_degrees_is_latitude_aware(monkeypatch):
+    # A flat degrees constant is wrong at every latitude except the one it was
+    # tuned for - a meter margin covers fewer degrees of longitude near the
+    # equator than it does near a pole, so the same BUFFER_PAD_M must produce
+    # a smaller longitude pad at low latitude than at high latitude.
+    low_lat_tile = TileRef(level=18, row=1, col=1, bounds=Extent(xmin=-121.9008, ymin=0.0, xmax=-121.8992, ymax=0.0016))
+    high_lat_tile = TileRef(level=18, row=1, col=1, bounds=Extent(xmin=-121.9008, ymin=79.0, xmax=-121.8992, ymax=79.0016))
+
+    assert bgt._query_pad_degrees(high_lat_tile) > bgt._query_pad_degrees(low_lat_tile)
