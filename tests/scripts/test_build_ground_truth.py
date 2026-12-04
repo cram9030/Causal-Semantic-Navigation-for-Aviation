@@ -15,15 +15,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import build_ground_truth as bgt  # noqa: E402
+import build_ground_truth as bgt
+from shapely.geometry import box
 
-from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel  # noqa: E402
-from csnav.trajectory.manifest import ManifestBundle  # noqa: E402
-from csnav.trajectory.trajectory import TrajectoryWindow  # noqa: E402
-from csnav.trajectory.manifest import LandmarkManifest  # noqa: E402
-from csnav.data.arcgis.models import Extent  # noqa: E402
-from csnav.trajectory.coverage import TileRef  # noqa: E402
-from shapely.geometry import box  # noqa: E402
+from csnav.data.arcgis.models import Extent
+from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
+from csnav.trajectory.coverage import TileRef
+from csnav.trajectory.manifest import (
+    LandmarkManifest,
+    ManifestBundle,
+)
+from csnav.trajectory.trajectory import TrajectoryWindow
 
 
 def _run(argv, monkeypatch):

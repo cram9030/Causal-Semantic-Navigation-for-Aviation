@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+#: Coordinates are always requested/returned/stored in this spatial
+#: reference - matches the "WGS84 for all storage/interop" rule in
+#: CLAUDE.md. Single source of truth for every ArcGIS feature-layer client
+#: in this package (`csnav.data.arcgis.streets`, `.intersections`) and
+#: `csnav.data.lidar` - each used to define its own identical ``4326``
+#: literal.
+OUTPUT_WKID = 4326
+
 
 @dataclass(frozen=True)
 class ServiceRef:
@@ -53,7 +61,7 @@ class Extent:
     ymin: float
     xmax: float
     ymax: float
-    wkid: int = 4326
+    wkid: int = OUTPUT_WKID
 
 
 @dataclass(frozen=True)

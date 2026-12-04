@@ -55,6 +55,7 @@ stages:
       - scripts/fetch_csj_streets.py
       - src/csnav/data/arcgis/catalog.py
       - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/query.py
       - src/csnav/data/arcgis/streets.py
     params:
       - aoi.min_lon
@@ -115,6 +116,7 @@ stages:
       - src/csnav/trajectory
       - src/csnav/data/arcgis/catalog.py
       - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/query.py
       - src/csnav/data/arcgis/streets.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/lidar.py
@@ -174,8 +176,10 @@ stages:
         - scripts/build_ground_truth.py
         - src/csnav/data/ground_truth
         - src/csnav/data/arcgis/models.py
+        - src/csnav/data/arcgis/query.py
         - src/csnav/data/arcgis/streets.py
         - src/csnav/data/arcgis/intersections.py
+        - src/csnav/geometry/local_frame.py
         - ${item.imagery_dir}
         - ${item.streets_geojson}
       outs:

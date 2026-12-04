@@ -64,25 +64,29 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from shapely.geometry import box  # noqa: E402
-from shapely.strtree import STRtree  # noqa: E402
+import rasterio
+from shapely.geometry import box
+from shapely.strtree import STRtree
 
-import rasterio  # noqa: E402
-
-from csnav.data.arcgis.intersections import intersection_point, intersections_from_geojson  # noqa: E402
-from csnav.data.arcgis.models import Extent  # noqa: E402
-from csnav.data.arcgis.streets import segment_geometry, segments_from_geojson  # noqa: E402
-from csnav.data.ground_truth.labels import PanopticLabel  # noqa: E402
-from csnav.data.ground_truth.rasterize import (  # noqa: E402
+from csnav.data.arcgis.intersections import (
+    intersection_point,
+    intersections_from_geojson,
+)
+from csnav.data.arcgis.models import Extent
+from csnav.data.arcgis.streets import (
+    segment_geometry,
+    segments_from_geojson,
+)
+from csnav.data.ground_truth.rasterize import (
     BUFFER_PAD_M,
     DEFAULT_INTERSECTION_RADIUS_M,
     DEFAULT_INTERSECTION_SNAP_M,
     DEFAULT_WIDTH_M,
     GroundTruthBuilder,
 )
-from csnav.geometry.local_frame import LocalFrame  # noqa: E402
-from csnav.trajectory.coverage import TileRef  # noqa: E402
-from csnav.trajectory.manifest import ManifestBundle  # noqa: E402
+from csnav.geometry.local_frame import LocalFrame
+from csnav.trajectory.coverage import TileRef
+from csnav.trajectory.manifest import ManifestBundle
 
 logger = logging.getLogger("build_ground_truth")
 
