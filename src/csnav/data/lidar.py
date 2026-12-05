@@ -41,14 +41,13 @@ import requests
 from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 
-from .arcgis.models import Extent
+from .arcgis.models import OUTPUT_WKID, Extent
 from .arcgis.reproject import ReprojectedTile
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SERVICE_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
 
-OUTPUT_WKID = 4326
 OUTPUT_CRS = f"EPSG:{OUTPUT_WKID}"
 
 

@@ -17,14 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import requests
 from shapely.geometry import LineString, MultiLineString
 
 from .models import Extent
-
-#: Coordinates are always requested/returned in this spatial reference -
-#: matches the "WGS84 for all storage/interop" rule in CLAUDE.md.
-OUTPUT_WKID = 4326
+from .query import OUTPUT_WKID, ArcGISFeatureLayerClient, first_present
 
 #: Field names the CSJ Streets schema has used for roadway width, tried in
 #: order. The live schema owns these names, so this is a lookup list rather
@@ -101,14 +97,6 @@ def segment_geometry(segment: StreetSegment) -> LineString | MultiLineString:
     return MultiLineString([list(part) for part in segment.parts])
 
 
-def _first_present(attributes: dict[str, Any], candidates: tuple[str, ...]) -> Any:
-    for key in candidates:
-        value = attributes.get(key)
-        if value not in (None, ""):
-            return value
-    return None
-
-
 def street_width_m(attributes: dict[str, Any]) -> float | None:
     """Roadway width in meters from the CSJ attributes, or ``None`` if not published.
 
@@ -116,7 +104,7 @@ def street_width_m(attributes: dict[str, Any]) -> float | None:
     everything downstream (manifest offsets, ground-truth buffers) is metric,
     matching the ENU frame used for that math.
     """
-    raw = _first_present(attributes, WIDTH_FIELD_CANDIDATES)
+    raw = first_present(attributes, WIDTH_FIELD_CANDIDATES)
     if raw is None:
         return None
     try:
@@ -127,7 +115,7 @@ def street_width_m(attributes: dict[str, Any]) -> float | None:
 
 def street_name(attributes: dict[str, Any]) -> str | None:
     """Human-readable street name from the CSJ attributes, or ``None`` if not published."""
-    return _first_present(attributes, NAME_FIELD_CANDIDATES)
+    return first_present(attributes, NAME_FIELD_CANDIDATES)
 
 
 def street_master_id(attributes: dict[str, Any]) -> str | None:
@@ -136,7 +124,7 @@ def street_master_id(attributes: dict[str, Any]) -> str | None:
     Returned as a string (CSJ publishes it as an integer) since it is only
     ever used as an opaque grouping key, never arithmetic.
     """
-    raw = _first_present(attributes, MASTER_ID_FIELD_CANDIDATES)
+    raw = first_present(attributes, MASTER_ID_FIELD_CANDIDATES)
     if raw is None:
         return None
     return str(raw)
@@ -163,7 +151,7 @@ def _segment_from_geojson_feature(feature: dict[str, Any]) -> StreetSegment:
     return StreetSegment(object_id=object_id, parts=parts, attributes=attributes)
 
 
-class CSJStreetsClient:
+class CSJStreetsClient(ArcGISFeatureLayerClient):
     """Query one street-centerline layer's ``/query`` endpoint, paginated.
 
     ``layer_url`` must point at a specific layer (e.g.
@@ -174,26 +162,7 @@ class CSJStreetsClient:
     independently of this client.
     """
 
-    def __init__(
-        self,
-        layer_url: str,
-        session: requests.Session | None = None,
-        timeout: float = 60.0,
-        page_size: int = 2000,
-    ) -> None:
-        self.layer_url = layer_url.rstrip("/")
-        self.session = session or requests.Session()
-        self.timeout = timeout
-        self.page_size = page_size
-
-    def get_metadata(self) -> dict[str, Any]:
-        """Raw layer metadata (fields, geometryType, name, ...) as returned by ArcGIS."""
-        resp = self.session.get(self.layer_url, params={"f": "json"}, timeout=self.timeout)
-        resp.raise_for_status()
-        data = resp.json()
-        if isinstance(data, dict) and data.get("error"):
-            raise CSJStreetsError(f"ArcGIS error for {self.layer_url}: {data['error']}")
-        return data
+    error_cls = CSJStreetsError
 
     def query_distinct_values(
         self, field: str, where: str = "1=1", bbox: Extent | None = None
@@ -267,53 +236,9 @@ class CSJStreetsClient:
         to have no effect (current-moment data returned unchanged) if it
         doesn't. See ``docs/phase2_ground_truth_rasterization.md``.
         """
-        if bbox is not None and bbox.wkid != OUTPUT_WKID:
-            raise ValueError(f"bbox must be EPSG:{OUTPUT_WKID}, got wkid={bbox.wkid}")
-
-        segments: list[StreetSegment] = []
-        offset = 0
-        while True:
-            params: dict[str, Any] = {
-                "f": "geojson",
-                "where": where,
-                "outFields": out_fields,
-                "outSR": OUTPUT_WKID,
-                "returnGeometry": "true",
-                "resultOffset": offset,
-                "resultRecordCount": self.page_size,
-            }
-            if historic_moment is not None:
-                params["historicMoment"] = historic_moment
-            if bbox is not None:
-                params.update(
-                    {
-                        "geometry": f"{bbox.xmin},{bbox.ymin},{bbox.xmax},{bbox.ymax}",
-                        "geometryType": "esriGeometryEnvelope",
-                        "inSR": OUTPUT_WKID,
-                        "spatialRel": "esriSpatialRelIntersects",
-                    }
-                )
-
-            resp = self.session.get(f"{self.layer_url}/query", params=params, timeout=self.timeout)
-            resp.raise_for_status()
-            try:
-                data = resp.json()
-            except ValueError as exc:
-                raise CSJStreetsError(f"non-JSON response from {self.layer_url}/query") from exc
-            if isinstance(data, dict) and data.get("error"):
-                raise CSJStreetsError(f"ArcGIS error querying {self.layer_url}: {data['error']}")
-
-            features = data.get("features") or []
-            segments.extend(_segment_from_geojson_feature(f) for f in features)
-
-            more = data.get("exceededTransferLimit")
-            if more is None:
-                more = len(features) >= self.page_size
-            if not more or not features:
-                break
-            offset += len(features)
-
-        return segments
+        extra_params = {"historicMoment": historic_moment} if historic_moment is not None else None
+        features = self._query_geojson(where=where, out_fields=out_fields, bbox=bbox, extra_params=extra_params)
+        return [_segment_from_geojson_feature(f) for f in features]
 
 
 def segments_from_geojson(data: dict[str, Any]) -> list[StreetSegment]:

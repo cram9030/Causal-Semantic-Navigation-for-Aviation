@@ -154,6 +154,15 @@ package instead, since it isn't an ArcGIS client at all - it still reuses
 duplicating those small shared types. See `docs/INTEGRATION_PLAN.md` §6 for
 how this maps onto the originally-sketched module layout.
 
+**Later (Phase 2):** the pagination/bbox/error-handling plumbing described
+below for `CSJStreetsClient.query()` moved into a shared
+`arcgis.query.ArcGISFeatureLayerClient` base once a second feature-layer
+client (`CSJIntersectionsClient`, `arcgis/intersections.py`) made the
+duplication between the two concrete rather than hypothetical - see
+`docs/phase2_ground_truth_rasterization.md`'s "CSJ's `Street Intersections`
+layer: metadata enrichment, not a footprint" section. The behavior described
+here is unchanged; only where it lives moved.
+
 ## `CSJStreetsClient`
 
 - `query(bbox=None, where="1=1", out_fields="*")` - paginates via
