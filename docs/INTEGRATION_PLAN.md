@@ -180,7 +180,7 @@ share:
 ```
 src/csnav/data/
 ├── arcgis/
-│   ├── models.py        # ServiceRef, TileInfo, LevelOfDetail, Extent, ServiceMetadata
+│   ├── models.py        # ServiceRef, TileInfo, LevelOfDetail, Extent, ServiceMetadata, OUTPUT_WKID
 │   ├── projections.py   # EPSG:4326 <-> EPSG:3857 helpers (pyproj)
 │   ├── catalog.py       # ArcGISCatalog: recursive service discovery (+ find_layer() for
 │   │                     # datasets published as a sublayer of a shared, generically-named
@@ -188,14 +188,25 @@ src/csnav/data/
 │   ├── tiles.py         # ArcGIS tileInfo-based tile bounds / row-col-for-extent math
 │   ├── client.py         # ArcGISTileClient: imagery via WMTS / /tile / /export
 │   ├── reproject.py       # warp fetched imagery tiles from EPSG:3857 to EPSG:4326 (rasterio)
-│   └── streets.py          # CSJStreetsClient: paginated /query against the Streets layer, GeoJSON in EPSG:4326
+│   ├── query.py            # ArcGISFeatureLayerClient + paginated /query mechanics shared by
+│   │                       # every CSJ feature-layer client below (not San Jose-specific itself -
+│   │                       # the HTTP/pagination/bbox/error-handling shape is standard ArcGIS
+│   │                       # Server behavior; what's dataset-specific stays on each subclass)
+│   ├── streets.py          # CSJStreetsClient(ArcGISFeatureLayerClient): Streets layer, GeoJSON in EPSG:4326
+│   └── intersections.py    # CSJIntersectionsClient(ArcGISFeatureLayerClient): Street Intersections
+│                           # point layer (name/leg-count/traffic-control metadata only)
 └── lidar.py                  # LidarElevationClient: live queries against USGS 3DEP's ImageServer
                                 # (read_window/identify), EPSG:4326 - no local cache, no discovery
 ```
 
 See `docs/phase0_arcgis_tile_client.md` and `docs/phase0_csj_streets_lidar.md`
 for the rationale behind this layout, the discovery-over-hardcoding approach
-the ArcGIS clients take, and why the LIDAR client doesn't.
+the ArcGIS clients take, and why the LIDAR client doesn't. `query.py`'s
+`ArcGISFeatureLayerClient` base (constructor, `get_metadata()`, paginated
+`/query` fetch) was extracted later, once `intersections.py` made the
+duplication between two feature-layer clients concrete - see
+`docs/phase2_ground_truth_rasterization.md`'s "CSJ's `Street Intersections`
+layer: metadata enrichment, not a footprint" section.
 
 **Implementation note (Phase 1):** the trajectory set, tube model, and offline
 manifest builder land under `src/csnav/` for the same reason, alongside a
@@ -311,9 +322,15 @@ class ArcGISTileClient {
   +fetch_tile(level, row, col) bytes
   +best_transport() TileTransport
 }
+class ArcGISFeatureLayerClient {
+  +get_metadata() dict
+}
 class CSJStreetsClient {
   +query(bbox, where) List~StreetSegment~
   +query_distinct_values(field, where, bbox) List
+}
+class CSJIntersectionsClient {
+  +query(bbox, where) List~StreetIntersection~
 }
 class LidarElevationClient {
   +read_window(bbox, width, height) ReprojectedTile
@@ -396,6 +413,8 @@ class MetricsComparator {
 }
 TrajectorySet "1" *-- "*" Trajectory
 Trajectory "1" *-- "*" Waypoint
+ArcGISFeatureLayerClient <|-- CSJStreetsClient
+ArcGISFeatureLayerClient <|-- CSJIntersectionsClient
 ManifestBuilder ..> CSJStreetsClient : uses
 ManifestBuilder ..> LocalFrame : uses
 ManifestBuilder ..> TubeModel : uses
