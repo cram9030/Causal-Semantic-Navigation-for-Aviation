@@ -261,11 +261,19 @@ def _derive_intersections(
         if root_i != root_j:
             parent[root_j] = root_i
 
+    # Vectorized pairwise-distance check (the O(n^2) comparison count is
+    # unavoidable for an exhaustive snap check, but the distance arithmetic
+    # itself doesn't need a Python-level double loop): one N×N squared-
+    # distance matrix via numpy broadcasting, then only the upper triangle's
+    # within-snap pairs are iterated to actually union them - union() itself
+    # is a sequential pointer-chasing operation, not something numpy
+    # vectorizes.
+    coords = np.array([(p[0], p[1]) for p in points])
+    deltas = coords[:, np.newaxis, :] - coords[np.newaxis, :, :]
+    dist_sq = np.sum(deltas**2, axis=-1)
     snap_sq = snap**2
-    for i in range(len(points)):
-        for j in range(i + 1, len(points)):
-            if (points[i][0] - points[j][0]) ** 2 + (points[i][1] - points[j][1]) ** 2 <= snap_sq:
-                union(i, j)
+    for i, j in np.argwhere(np.triu(dist_sq <= snap_sq, k=1)):
+        union(int(i), int(j))
 
     groups: dict[int, list[int]] = {}
     for i in range(len(points)):
