@@ -166,6 +166,14 @@ def _chain_runs(
     than being merged incorrectly. Returns one ``(member_indices, merged_line)``
     tuple per chain, including length-1 chains for anything that didn't
     adjoin another member.
+
+    O(n^2) worst case in ``len(items)`` - deliberately not indexed by
+    endpoint, since ``items`` is only ever one ``by_key`` group of candidates
+    from one imagery tile's own small padded box (`GroundTruthBuilder.rasterize`),
+    bounded by local street density (CSJ splits a street at every
+    cross-street) rather than by AOI size or imagery-vintage count: more
+    tiles/vintages call this more *times*, not with a larger ``items`` each
+    time. Revisit only with real profiling evidence this bound doesn't hold.
     """
     remaining = list(items)
     runs: list[tuple[list[int], LineString]] = []
