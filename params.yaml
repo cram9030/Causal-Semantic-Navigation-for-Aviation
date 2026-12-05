@@ -11,16 +11,34 @@
 # imagery, streets, and LIDAR pulls stay aligned to the same envelope.
 # Bbox coordinates are EPSG:4326 (lon/lat degrees) - see
 # docs/INTEGRATION_PLAN.md ss1/ss2 on the WGS84-for-storage convention.
+#
+# Scoped to a small (~1km x 0.8km) downtown San Jose block for local
+# development - cheap enough that `dvc repro`/`fetch_imagery` pulls every
+# historic imagery vintage (14 as of this writing) in well under an hour,
+# not the hundreds-of-GB/hours-long full pilot AOI. Swap in the real pilot
+# AOI below (uncomment it, comment out the dev one) for an actual
+# production run - that's a deliberate, conscious edit, not something to
+# do by accident:
+#   min_lon: -121.95
+#   min_lat: 37.30
+#   max_lon: -121.85
+#   max_lat: 37.36
 aoi:
-  min_lon: -121.95
-  min_lat: 37.30
-  max_lon: -121.85
-  max_lat: 37.36
+  min_lon: -121.895
+  min_lat: 37.335
+  max_lon: -121.885
+  max_lat: 37.342
 
 imagery:
   output_dir: data/raw/dpw_imagery
   base_url: https://geo.sanjoseca.gov/server/rest/services
-  name_contains: DPW_Imagery
+  # DPW_ImageryCached matches every yearly vintage San Jose caches under
+  # that name (confirmed via direct discovery: 14 services, 2001-2026) -
+  # not a single-vintage filter, but narrower/more precise than the bare
+  # `DPW_Imagery` substring this used to be pinned to (whose exact matched
+  # set was never directly confirmed). Match an exact full service name
+  # (e.g. DPW_ImageryCached2026) instead if only one vintage is wanted.
+  name_contains: DPW_ImageryCached
   coverage_sample_size: 25
   # Per-vintage pinned tile LOD, keyed by service name (matches each
   # vintage's output subfolder, <output_dir>/<service-name>/) - each
@@ -143,7 +161,11 @@ ground_truth:
   # CSJ's own width fields - CLAUDE.md's "config lives in versioned config
   # files" convention, not a constant in csnav.data.ground_truth.rasterize.
   default_width_m: 6.0
-  # Radius (meters) a derived road-road intersection is rasterized as.
+  # Floor (meters) a derived road-road intersection's radius is rasterized
+  # at - the actual radius also grows to half the widest intersecting road's
+  # rasterized width where that's bigger than this floor, so a wide arterial
+  # never pinches down to fit a fixed-size intersection circle. See
+  # docs/phase2_ground_truth_rasterization.md.
   intersection_radius_m: 3.0
   # Clustering tolerance (meters) for merging nearby computed junction points
   # into one intersection instance.

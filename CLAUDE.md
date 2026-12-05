@@ -134,6 +134,37 @@ Given where the risk actually is (per the integration plan's open-items list):
    with a generator that would raise if consumed more than once, or a synthetic set large enough
    (thousands, not tens) to make an accidental full-materialization show up in timing/memory.
 
+## Data pipeline (DVC): scope changes and failure modes already hit
+
+These are not hypothetical — each one cost real time/bandwidth/disk before
+being written down here.
+
+- **To run the pipeline at a different scope (smaller AOI, a different
+  imagery vintage, a different CONOPS parameter), edit `params.yaml`
+  directly and run `uv run dvc repro`.** That is the default, first-choice
+  action, full stop. Do not reach for `dvc exp run --set-param`, `--temp`,
+  or a direct `scripts/*.py` invocation that bypasses DVC as a way to avoid
+  touching a committed config value — those add real indirection (isolated
+  temp directories, workspace-mutation surprises, separate recoverability
+  rules) that is only worth it when explicitly asked for a side-by-side
+  comparison or a disposable, non-committed test. If unsure whether a
+  config value is meant to stay fixed, ask; don't route around it with
+  machinery the person didn't ask for.
+- **Commit `dvc.lock` after any real `fetch_imagery`/`fetch_streets`/
+  `fetch_lidar` run whose output matters.** This repo went a long stretch
+  with no committed `dvc.lock` entry for these stages at all, so a run that
+  later got reconciled away (see `dvc.yaml`'s `fetch_imagery` stage and the
+  README's "Why `dvc repro` doesn't go stale") had no record anywhere to
+  recover from - not git, not a `.dvc` file, nothing.
+- **A `dvc.yaml` stage's `deps:` must name the specific files a script
+  actually imports, never a whole directory** like `src/csnav/data/arcgis`.
+  DVC hashes a directory dependency by hashing everything inside it, so an
+  unrelated file added anywhere in that directory marks every stage
+  depending on it stale - this once forced a real, unnecessary
+  multi-hundred-GB re-fetch of live imagery over an edit that had nothing
+  to do with imagery. Verify the real dep list against the script's own
+  `import` statements; don't guess or copy a sibling stage's list.
+
 ## What not to do
 
 - Don't reintroduce a live/global spatial query in the runtime path — possible-roads lookups

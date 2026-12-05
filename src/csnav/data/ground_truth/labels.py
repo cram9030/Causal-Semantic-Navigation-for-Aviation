@@ -40,7 +40,18 @@ from csnav.trajectory.coverage import TileRef
 #: Label schema version, bumped when the on-disk format changes so an older
 #: pinned label set isn't silently misread - same convention as
 #: `csnav.trajectory.manifest.MANIFEST_SCHEMA_VERSION`.
-LABEL_SCHEMA_VERSION = 1
+#:
+#: Bumped 1 -> 2 for `SegmentInfo.segment_ids`: a ``ROAD`` instance can now be
+#: rasterized from more than one CSJ ``OBJECTID`` merged into one continuous
+#: run (`csnav.data.ground_truth.rasterize`'s contiguous-segment merging), so
+#: a single ``segment_id`` string is no longer enough to say which CSJ rows
+#: produced it.
+#:
+#: Bumped 2 -> 3 for `SegmentInfo.radius_m`: the radius a derived
+#: ``INTERSECTION`` instance was actually rasterized at - previously not
+#: recorded anywhere, which meant diagnosing an occlusion/sizing question
+#: needed re-deriving it by hand from the crossing roads' widths.
+LABEL_SCHEMA_VERSION = 3
 
 
 class PanopticClass(IntEnum):
@@ -57,10 +68,17 @@ class SegmentInfo:
 
     ``segment_id`` is the source `csnav.data.arcgis.streets.StreetSegment`'s
     id (its CSJ ``OBJECTID``, where the feature published one) for a
-    ``ROAD`` instance; ``intersection_segment_ids`` are the segment ids
-    meeting there for an ``INTERSECTION`` instance (mirrors
+    ``ROAD`` instance - specifically, the lowest ``OBJECTID`` among every CSJ
+    row rasterized into this one instance. ``segment_ids`` carries all of
+    them: a ``ROAD`` instance can be a single CSJ row, or several contiguous
+    rows of the same logical street merged into one continuous buffer so a
+    street that CSJ splits at every cross-street doesn't rasterize with a
+    rounded notch at each split (see `csnav.data.ground_truth.rasterize`).
+    ``intersection_segment_ids`` are the segment ids meeting there for an
+    ``INTERSECTION`` instance (mirrors
     `csnav.trajectory.manifest.ManifestIntersection.segment_ids`). Exactly one
-    of the two is populated, matching ``class_id``.
+    of ``(segment_id, segment_ids)`` / ``intersection_segment_ids`` is
+    populated, matching ``class_id``.
 
     ``attributes`` is the source segment's raw CSJ feature properties (its
     entire ``StreetSegment.attributes`` dict) for a ``ROAD`` instance -
@@ -72,14 +90,32 @@ class SegmentInfo:
     properties alongside that guess is what lets a reviewer confirm or
     correct it by looking at exactly what CSJ actually published for that
     ``OBJECTID``, rather than only this module's interpretation of it.
+
+    ``name``/``attributes`` are populated for an ``INTERSECTION`` instance
+    too, but only when `csnav.data.ground_truth.rasterize.GroundTruthBuilder.rasterize`
+    was given CSJ's separate ``Street Intersections`` point layer
+    (`csnav.data.arcgis.intersections`) and this junction matched one of its
+    points within ``intersection_snap_m`` - ``name`` is that intersection's
+    real name (e.g. ``"N 5th St & E Julian St"``) and ``attributes`` its raw
+    properties (leg count, traffic control type, ...), not the crossing
+    roads' own attributes. Left at their defaults (``None``/``{}``) when no
+    such layer was supplied or no point was close enough.
+
+    ``radius_m`` is the radius (meters) an ``INTERSECTION`` instance was
+    actually rasterized at - `csnav.data.ground_truth.rasterize._intersection_radius`'s
+    result, floored at `GroundTruthBuilder.intersection_radius_m` and grown
+    to half the widest intersecting road's rasterized width where that's
+    bigger. ``None`` for a ``ROAD`` instance.
     """
 
     instance_id: int
     class_id: int
     segment_id: str | None = None
+    segment_ids: tuple[str, ...] = ()
     intersection_segment_ids: tuple[str, ...] = ()
     name: str | None = None
     width_m: float | None = None
+    radius_m: float | None = None
     default_width_used: bool = False
     attributes: dict[str, Any] = field(default_factory=dict)
 
@@ -88,9 +124,11 @@ class SegmentInfo:
             "instance_id": self.instance_id,
             "class_id": self.class_id,
             "segment_id": self.segment_id,
+            "segment_ids": list(self.segment_ids),
             "intersection_segment_ids": list(self.intersection_segment_ids),
             "name": self.name,
             "width_m": self.width_m,
+            "radius_m": self.radius_m,
             "default_width_used": self.default_width_used,
             "attributes": self.attributes,
         }
@@ -101,9 +139,11 @@ class SegmentInfo:
             instance_id=raw["instance_id"],
             class_id=raw["class_id"],
             segment_id=raw.get("segment_id"),
+            segment_ids=tuple(raw.get("segment_ids", ())),
             intersection_segment_ids=tuple(raw.get("intersection_segment_ids", ())),
             name=raw.get("name"),
             width_m=raw.get("width_m"),
+            radius_m=raw.get("radius_m"),
             default_width_used=raw.get("default_width_used", False),
             attributes=raw.get("attributes") or {},
         )
