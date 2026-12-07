@@ -153,10 +153,75 @@ viz:
 # stage below is a `foreach` over this map, so each entry gets its own run and
 # its own output directory automatically.
 ground_truth:
+  # Every vintage below is labelled from the *current* CSJ Streets pull -
+  # CSJ's archiving support is unconfirmed (see "Pairing imagery vintages"
+  # in docs/phase2_ground_truth_rasterization.md), so an older vintage's
+  # labels can be wrong wherever a road has since changed. Point an entry's
+  # `streets_geojson` at a historic snapshot once one exists. `year` is the
+  # capture year the segmentation stages report and hold out by (see
+  # `segmentation:` below); the ground-truth stages ignore it.
+  #
+  # `current` keeps its original key (2025) so its existing dvc.lock entry
+  # stays valid. v2026 needs its imagery fetched first: re-run
+  # scripts/discover_imagery_levels.py (it refreshes imagery.levels above to
+  # include DPW_ImageryCached2026), then `uv run dvc repro`.
   vintages:
     current:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
       streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2025
+    v2001:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2001
+    v2006:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2006
+    v2011:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2011
+    v2016:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2016
+    v2017:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2017
+    v2018:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2018
+    v2019:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2019
+    v2020:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2020
+    v2021:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2021
+    v2022:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2022
+    v2023:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2023
+    v2024:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2024
+    v2026:
+      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      year: 2026
   # Fallback roadway width (meters) when a street segment carries none of
   # CSJ's own width fields - CLAUDE.md's "config lives in versioned config
   # files" convention, not a constant in csnav.data.ground_truth.rasterize.
@@ -176,3 +241,82 @@ ground_truth:
   # stage, and rejects another stage's output living inside it.
   viz_output_dir: out/viz_ground_truth
   check_report: ground_truth_check_report.json
+
+# Phase 2, step 2 (csnav.segmentation) - fine-tune Mask2Former and turn its
+# held-out errors into the exogenous noise priors Phase 3's DoWhy-GCM
+# mechanisms consume. See docs/phase2_segmentation.md for the design and
+# docs/INTEGRATION_PLAN.md §5. Edit values here and `uv run dvc repro`;
+# every stage below reads this block, nothing is hardcoded in the scripts.
+segmentation:
+  # Vintage roles - keys from ground_truth.vintages. Hold-out vintages are
+  # never trained or validated on: they measure "new capture" generalisation
+  # and are where the noise priors come from. 2026 (newest) + 2016 (oldest
+  # full-resolution) per the plan; a vintage in neither list is excluded -
+  # v2011 by default, since its imagery only reaches level 19 (a coarser
+  # scale regime; add it to train_vintages as an explicit ablation).
+  train_vintages: [v2001, v2006, v2017, v2018, v2019, v2020, v2021, v2022, v2023, v2024, current]
+  holdout_vintages: [v2026, v2016]
+
+  # Spatial block split on the canonical level-21 grid (~15 m cells): whole
+  # blocks go to train/val/test by a seeded hash; train tiles within
+  # buffer_tiles cells of a val/test block are dropped. Same location ->
+  # same split in every vintage, and growing the AOI never moves a tile.
+  # min_intersections gates every evaluation stratum (make_splits fails
+  # below it - change block_tiles/seed rather than lowering it casually).
+  split:
+    block_tiles: 8
+    buffer_tiles: 1
+    fractions: [0.7, 0.15, 0.15]
+    seed: 0
+    canonical_level: 21
+    min_intersections: 10
+
+  model:
+    hf_id: facebook/mask2former-swin-tiny-coco-panoptic
+    # Pin to a commit hash from the model's Hugging Face page for an exactly
+    # reproducible starting point; "main" follows the latest upload.
+    revision: main
+    input_size: 512  # pixels; native 256 px tiles are upsampled to this
+
+  train:
+    epochs: 30
+    batch_size: 8
+    lr: 0.0001
+    backbone_lr_mult: 0.1
+    weight_decay: 0.05
+    grad_clip: 1.0
+    patience: 8
+    num_workers: 4
+    seed: 0
+    val_max_tiles: 2000
+    canary_tiles: 8
+    canary_every: 2
+    vintage_balanced: true
+    vintage_weights: {}
+    augment: true
+
+  eval:
+    score_thresh: 0.5
+    mask_thresh: 0.5
+    overlap_thresh: 0.8
+    iou_thresh: 0.5
+    edge_ignore_px: 3  # edge-tolerant variant ignores this many native px around label boundaries
+    batch_size: 8
+
+  bootstrap:
+    n: 1000
+    seed: 0
+    ci: 0.9
+
+  # Nominal native GSD (m/px) and the scale stratum the priors are tagged
+  # with - native tiles, not a flight-altitude camera (see the docs).
+  gsd_m: 0.06
+  stratum: native_6cm
+  priors_from: holdout_strict
+
+  output:
+    manifest: data/segmentation/splits.jsonl
+    split_stats: data/segmentation/split_stats.json
+    priors: data/segmentation/noise_priors.json
+    models_dir: models/mask2former
+    out_dir: out/segmentation

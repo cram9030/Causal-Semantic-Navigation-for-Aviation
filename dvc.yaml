@@ -238,3 +238,213 @@ stages:
       outs:
         - ${ground_truth.viz_output_dir}/${key}_map.html
         - ${ground_truth.viz_output_dir}/${key}_gallery
+
+  # ---------------------------------------------------------------------------
+  # Phase 2, step 2 (csnav.segmentation): fine-tune Mask2Former and build the
+  # confusion matrix -> exogenous noise priors. See docs/phase2_segmentation.md.
+  #
+  # Not `foreach` stages: training spans every train vintage at once, and the
+  # evaluation reports per vintage itself. Every value comes from params.yaml's
+  # `segmentation:` block (the scripts read it via --params, and each stage's
+  # `params:` list makes DVC re-run exactly the stages a change affects).
+  #
+  # `deps:` name the specific source files that determine each stage's output
+  # (CLAUDE.md's DVC rule), verified against each script's own import graph.
+  # Deliberately left out: package __init__ re-exports pulled in only via
+  # csnav.trajectory.coverage.TileRef (they don't change any output), and -
+  # for train_segmentation - the viz module that only draws its preview and
+  # TensorBoard canaries. Editing a plot colour must never re-trigger a
+  # multi-hour training run. The labels/imagery directories are data deps:
+  # rebuilding any vintage's labels or refetching imagery invalidates the
+  # split and everything after it, which is correct.
+  # ---------------------------------------------------------------------------
+
+  # Spatial x vintage split manifest + gates. Fails (non-zero exit) if any
+  # evaluation stratum lacks `split.min_intersections` intersections.
+  make_splits:
+    cmd: >-
+      python scripts/make_splits.py --params params.yaml
+      --manifest ${segmentation.output.manifest}
+      --stats ${segmentation.output.split_stats}
+      --metrics ${segmentation.output.out_dir}/split_metrics.json
+    deps:
+      - scripts/make_splits.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/splits.py
+      - ${ground_truth.output_dir}
+      - ${imagery.output_dir}
+    params:
+      - ground_truth.vintages
+      - ground_truth.output_dir
+      - segmentation.train_vintages
+      - segmentation.holdout_vintages
+      - segmentation.split
+    outs:
+      - ${segmentation.output.manifest}
+      - ${segmentation.output.split_stats}
+    metrics:
+      - ${segmentation.output.out_dir}/split_metrics.json:
+          cache: false
+
+  # The only step that needs network access (the pretrained weights download)
+  # and the only one that needs a GPU to be practical. `persist: true` on the
+  # checkpoint directory and TensorBoard logs so an interrupted run resumes
+  # from last.pt instead of DVC deleting it first (same reasoning as
+  # fetch_imagery above). Resuming is guarded: a last.pt written under a
+  # different model/train config or split manifest is discarded, never
+  # continued (csnav.segmentation.train.run_fingerprint).
+  train_segmentation:
+    cmd: >-
+      python scripts/train_mask2former.py --params params.yaml
+      --manifest ${segmentation.output.manifest}
+      --checkpoint-dir ${segmentation.output.models_dir}
+      --out-dir ${segmentation.output.out_dir}/train
+      --tensorboard-dir ${segmentation.output.out_dir}/tb
+      --preview ${segmentation.output.out_dir}/train/dataset_preview.png
+    deps:
+      - scripts/train_mask2former.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/train.py
+      - src/csnav/segmentation/evaluate.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/viz/ground_truth_gallery.py
+      - ${segmentation.output.manifest}
+      - ${ground_truth.output_dir}
+      - ${imagery.output_dir}
+    params:
+      - segmentation.model
+      - segmentation.train
+      - segmentation.eval
+    outs:
+      - ${segmentation.output.models_dir}:
+          persist: true
+      - ${segmentation.output.out_dir}/tb:
+          persist: true
+          cache: false
+      - ${segmentation.output.out_dir}/train/dataset_preview.png:
+          cache: false
+    metrics:
+      - ${segmentation.output.out_dir}/train/train_metrics.json:
+          cache: false
+    plots:
+      - ${segmentation.output.out_dir}/train/train_log.csv:
+          cache: false
+          x: epoch
+
+  # Scores val / test / hold-out tiles once, streaming; per-block confusion
+  # counts per (strict|edge, stratum) feed build_noise_priors.
+  evaluate_segmentation:
+    cmd: >-
+      python scripts/evaluate_segmentation.py --params params.yaml
+      --manifest ${segmentation.output.manifest}
+      --checkpoint ${segmentation.output.models_dir}/best.pt
+      --out-dir ${segmentation.output.out_dir}/eval
+    deps:
+      - scripts/evaluate_segmentation.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/evaluate.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/viz/ground_truth_gallery.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/shapes.py
+      - ${segmentation.output.models_dir}/best.pt
+      - ${segmentation.output.manifest}
+      - ${ground_truth.output_dir}
+      - ${imagery.output_dir}
+    params:
+      - segmentation.eval
+    outs:
+      - ${segmentation.output.out_dir}/eval/eval_metrics.json:
+          cache: false
+      - ${segmentation.output.out_dir}/eval/per_tile.csv
+      - ${segmentation.output.out_dir}/eval/confusion
+    metrics:
+      - ${segmentation.output.out_dir}/eval/eval_summary.json:
+          cache: false
+
+  # The step-2 deliverable: data/segmentation/noise_priors.json, the
+  # exogenous noise distributions Phase 3 consumes.
+  build_noise_priors:
+    cmd: >-
+      python scripts/build_noise_priors.py --params params.yaml
+      --confusion-dir ${segmentation.output.out_dir}/eval/confusion
+      --checkpoint ${segmentation.output.models_dir}/best.pt
+      --output ${segmentation.output.priors}
+    deps:
+      - scripts/build_noise_priors.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/noise_priors.py
+      - ${segmentation.output.out_dir}/eval/confusion
+      - ${segmentation.output.models_dir}/best.pt
+    params:
+      - segmentation.bootstrap
+      - segmentation.priors_from
+      - segmentation.stratum
+      - segmentation.gsd_m
+      - segmentation.train_vintages
+      - segmentation.holdout_vintages
+    outs:
+      - ${segmentation.output.priors}
+
+  # Spot-check views: split map, block IoU map, bounded prediction gallery,
+  # and the one-page run report (open out/segmentation/viz/report.html).
+  visualize_segmentation:
+    cmd: >-
+      python scripts/visualize_segmentation.py --params params.yaml
+      --manifest ${segmentation.output.manifest}
+      --split-stats ${segmentation.output.split_stats}
+      --train-dir ${segmentation.output.out_dir}/train
+      --eval-dir ${segmentation.output.out_dir}/eval
+      --checkpoint ${segmentation.output.models_dir}/best.pt
+      --priors ${segmentation.output.priors}
+      --out-dir ${segmentation.output.out_dir}/viz
+    deps:
+      - scripts/visualize_segmentation.py
+      - src/csnav/viz/segmentation_view.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/viz/ground_truth_gallery.py
+      - ${segmentation.output.manifest}
+      - ${segmentation.output.split_stats}
+      - ${segmentation.output.out_dir}/train/train_metrics.json
+      - ${segmentation.output.out_dir}/eval/eval_metrics.json
+      - ${segmentation.output.out_dir}/eval/per_tile.csv
+      - ${segmentation.output.out_dir}/eval/confusion
+      - ${segmentation.output.models_dir}/best.pt
+      - ${segmentation.output.priors}
+      - ${ground_truth.output_dir}
+      - ${imagery.output_dir}
+    outs:
+      - ${segmentation.output.out_dir}/viz
+
+# Top-level plot definitions (`uv run dvc plots show` / `dvc plots diff`):
+# the per-epoch training curves, split into two single-axis views - loss is
+# on its own scale, never on a shared axis with the 0-1 quality scores.
+plots:
+  - Training loss:
+      template: linear
+      x: epoch
+      y:
+        out/segmentation/train/train_log.csv: train_loss
+  - Validation quality (0-1):
+      template: linear
+      x: epoch
+      y:
+        out/segmentation/train/train_log.csv: [val_pq_things, val_pq_road, val_pq_intersection, val_miou]

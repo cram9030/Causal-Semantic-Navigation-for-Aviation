@@ -45,6 +45,10 @@ ml = [
     "torchvision>=0.19",
     "transformers>=4.44",
     "scikit-learn>=1.4",
+    # Live training curves and canary-tile prediction overlays for the
+    # Mask2Former fine-tuning loop (csnav.segmentation.train); DVC metrics/
+    # plots carry the durable per-epoch record alongside it.
+    "tensorboard>=2.16",
 ]
 # Data/pipeline version control (see docs/ data-VCS comparison) for
 # dvc.yaml + params.yaml: acquisition pipeline reproducibility and, later,

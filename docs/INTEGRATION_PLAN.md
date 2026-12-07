@@ -118,6 +118,10 @@ These manifests are consumed both by the ground-truth builder (to scope which im
 **Phase 2 — Segmentation baseline**
 - Rasterize ground-truth panoptic labels using CSJ street geometry/widths over San Jose imagery tiles
 - Fine-tune Mask2Former; build the confusion matrix → exogenous noise priors
+  (implemented as `csnav.segmentation` - see the Phase 2 segmentation
+  implementation note in §6 and `docs/phase2_segmentation.md`. Trained across
+  imagery vintages with **whole vintages held out** (2026 + 2016) and a spatial
+  block split; priors are fitted on hold-out-vintage x spatial-test tiles.)
 
 **Phase 3 — Slice-local SCM**
 - Encode the per-slice DAG (§3.4) in DoWhy-GCM; fit mechanisms for Predict/Possible-roads/Match/Posterior
@@ -263,9 +267,9 @@ reach across a window rather than from the cone angle alone. The margin
 defaults to zero, so the first proof of concept behaves as if the aircraft were
 level.
 
-`segmentation/`, `scene_graph/`, `causal_model/`, `baseline_slam/` and
-`eval/` remain unimplemented (Phase 2+, beyond the ground-truth builder
-below). See `docs/phase1_trajectory_manifests.md`.
+`scene_graph/`, `causal_model/`, `baseline_slam/` and `eval/` remain
+unimplemented (Phase 3+); `segmentation/` is the Phase 2 note further below.
+See `docs/phase1_trajectory_manifests.md`.
 
 **Implementation note (Phase 2, ground truth only):** the rasterizer lands
 under `src/csnav/` too, as `csnav.data.ground_truth`, for the same reason as
@@ -301,6 +305,50 @@ narrower regional-sensitivity check). See
 `docs/phase2_ground_truth_rasterization.md` for the rest, including the
 open question on pairing a historic imagery vintage with a matching
 historic street-network snapshot.
+
+**Implementation note (Phase 2, segmentation):** Mask2Former fine-tuning,
+evaluation and the confusion-matrix -> noise-prior step land as
+`csnav.segmentation` (the §6 `segmentation/` role), driven by five DVC stages
+(`make_splits` -> `train_segmentation` -> `evaluate_segmentation` ->
+`build_noise_priors` -> `visualize_segmentation`) and `params.yaml`'s
+`segmentation:` block:
+
+```
+src/csnav/segmentation/
+├── config.py            # typed view of params.yaml (vintage roles, split, model, train, eval, bootstrap)
+├── splits.py            # spatial block split on a canonical level-21 grid x vintage roles; split manifest + gates
+├── dataset.py           # lazy per-tile dataset; PanopticLabel -> Mask2Former targets on the fly
+├── model.py             # Mask2FormerModel, PanopticResult (Hugging Face wrapper; offline checkpoints)
+├── metrics.py           # segment matching, Panoptic Quality, pixel confusion
+├── confusion_matrix.py  # ConfusionMatrix: per-block instance/pixel counts, block bootstrap
+├── noise_priors.py      # NoisePriors (Beta/Dirichlet/Gamma posteriors) + DetectionKernel sampler
+├── evaluate.py          # single-pass stratified evaluation
+└── train.py             # resumable, fingerprinted fine-tuning loop
+src/csnav/viz/segmentation_view.py   # split map, block IoU map, dataset preview, prediction gallery, report
+```
+
+Three decisions worth recording here, with the rationale in
+`docs/phase2_segmentation.md`:
+
+- **Held out on two axes.** Spatial blocks (adjacent tiles share context, so a
+  per-tile split leaks) *and* whole imagery vintages (a flight sees a capture
+  the model never trained on). Blocks live on a canonical level-21 grid derived
+  from each tile's WGS84 bounds, so every vintage of a place - including
+  level-19 2011 - shares one split, and the assignment is a pure function of
+  location (growing the AOI never moves a tile). Default hold-outs: 2026 and
+  2016. The noise priors come from hold-out vintage x spatial-test tiles
+  (`holdout_strict`), the deployment-like condition.
+- **Instance-level confusion is the prior; pixel confusion is a diagnostic.**
+  §3.4's match step compares *instances* with manifest landmarks, so the
+  priors are per true class: P(detect), P(class | detected) (road <->
+  intersection swaps), false positives per km^2, and IoU/score histograms -
+  stored as posteriors with counts and spatial block-bootstrap intervals, so
+  uncertainty about the noise propagates into integrity risk.
+- **The priors are tagged with their scale and caveats.** They are measured
+  at native tile scale (~6 cm/px) against CSJ-derived proxy labels (current
+  streets for every vintage) - not yet flight-altitude priors. Altitude-band
+  strata from a mosaic/resample-to-flight-GSD follow-up slot into the same
+  schema.
 
 ---
 
@@ -373,6 +421,10 @@ class LandmarkManifest {
   +List candidate_roads
   +query(fov) List
 }
+class SplitManifest {
+  +spatial_split_for_bounds(bounds, cfg) str
+  +eval_strata(record) List
+}
 class Mask2FormerModel {
   +train(labels)
   +infer(image) PanopticResult
@@ -384,6 +436,11 @@ class PanopticResult {
 class ConfusionMatrix {
   +from_validation(preds, truth)
   +noise_prior(class_name) Distribution
+  +bootstrap(n) Intervals
+}
+class NoisePriors {
+  +str scale_stratum
+  +kernel(class_name, stratum) DetectionKernel
 }
 class SliceBuilder {
   +predict(x_prev, trajectory) State
@@ -423,8 +480,10 @@ GroundTruthBuilder ..> LocalFrame : uses
 ArcGISCatalog ..> ArcGISTileClient : resolves service URL for
 ArcGISCatalog ..> CSJStreetsClient : resolves layer URL for
 Mask2FormerModel ..> GroundTruthBuilder : trained on
+Mask2FormerModel ..> SplitManifest : train/val/hold-out tiles
 Mask2FormerModel --> PanopticResult : produces
 Mask2FormerModel --> ConfusionMatrix : produces
+ConfusionMatrix --> NoisePriors : posteriors + CIs
 SliceBuilder ..> LandmarkManifest : queries
 SliceBuilder ..> Mask2FormerModel : infers via
 SliceBuilder ..> LocalFrame : uses
@@ -433,7 +492,7 @@ FilterLoop ..> SliceBuilder : orchestrates
 FilterLoop ..> GCMFitter : MAP query per slice
 FilterLoop --> PosteriorState : produces sequence
 GCMFitter ..> SliceDAGSpec : fits mechanisms
-GCMFitter ..> ConfusionMatrix : noise priors
+GCMFitter ..> NoisePriors : exogenous noise
 MetricsComparator ..> FilterLoop : consumes
 MetricsComparator ..> SlamBaseline : consumes
 ```
@@ -453,6 +512,9 @@ If viewing in a renderer without Mermaid support, paste the code block into the
 - **Slice window granularity:** a sensitivity study is planned (per the original methodology's sensitivity-study step) but not expected to be a significant risk.
 - **Predict x(t) mechanism:** deterministic, not fitted — initially a constant-velocity waypoint-fitting function along the active trajectory/transition path. Implement as a custom deterministic mechanism in DoWhy-GCM's framework rather than a statistically fit one; swapping in a more expressive kinematics model later only touches this one node.
 
+- **Segmentation hold-out protocol (Phase 2):** Mask2Former is trained across imagery vintages with whole vintages held out (2026 + 2016 by default) *and* a spatial block split shared by every vintage; the noise priors are fitted on hold-out-vintage x spatial-test tiles. See `docs/phase2_segmentation.md`.
+
 **Still worth tracking as the implementation proceeds:**
 - The tube radius itself is intentionally left unfixed — it will be explored as a function of concept of operations, altitude, and similar factors, rather than pinned to a single value now. The architecture should treat it as a **configurable input** to the manifest builder and containment check (a parameter passed in per trajectory/CONOPS, not a constant baked into the pipeline), so that sweeping different radii later — including a future sensitivity study on integrity risk vs. tube radius — doesn't require touching the manifest-building or DAG logic, only the parameter value supplied to it.
 - Whether the transition-corridor tube (between trajectories, or back to `x_0`) should share whatever radius is chosen for the primary trajectory or be treated as its own case once that logic is implemented.
+- The Phase 2 noise priors are measured at native imagery-tile scale (~6 cm/px) and against CSJ-derived proxy labels paired with *current* streets for every vintage. Before Phase 3 relies on them as final: add altitude/GSD strata (mosaic + resample to flight GSD), and resolve historic street snapshots for older vintages (or restrict training to recent ones) - see `docs/phase2_segmentation.md`'s "Risks and open items".

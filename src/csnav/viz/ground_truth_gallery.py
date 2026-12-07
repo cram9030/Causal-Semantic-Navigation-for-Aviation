@@ -47,8 +47,12 @@ THUMBNAIL_SIZE = 220
 THUMBNAIL_LABEL_ALPHA = 140
 
 
-def _read_imagery_rgb(imagery_path: Path) -> np.ndarray:
-    """The first up-to-3 bands of an imagery GeoTIFF as an (H, W, 3) uint8 array."""
+def read_imagery_rgb(imagery_path: Path) -> np.ndarray:
+    """The first up-to-3 bands of an imagery GeoTIFF as an (H, W, 3) uint8 array.
+
+    Public because `csnav.segmentation.dataset` reads training imagery through
+    this same function, so the model sees exactly what the QA gallery shows.
+    """
     with rasterio.open(imagery_path) as src:
         band_count = min(src.count, 3)
         data = src.read(list(range(1, band_count + 1)))
@@ -60,6 +64,10 @@ def _read_imagery_rgb(imagery_path: Path) -> np.ndarray:
         peak = float(data.max()) or 1.0
         data = (data.astype(np.float64) / peak * 255).astype(np.uint8)
     return np.moveaxis(data, 0, -1)
+
+
+#: Backwards-compatible private alias.
+_read_imagery_rgb = read_imagery_rgb
 
 
 def _label_rgba(label: PanopticLabel, alpha: int = 255) -> np.ndarray:

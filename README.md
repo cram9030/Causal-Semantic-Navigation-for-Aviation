@@ -24,8 +24,8 @@ This creates `.venv` and installs the project into it editable, matching
 or prefix commands with `uv run` (e.g. `uv run pytest`) to skip activation.
 `--extra viz` is folium/Plotly for the review maps and QA gallery;
 `--extra dvc` is DVC itself, for the pipeline below; add `--extra ml`
-(torch, torchvision, transformers, scikit-learn) for Phase 2's Mask2Former
-fine-tuning, or `--all-extras` for everything.
+(torch, torchvision, transformers, scikit-learn, tensorboard) for Phase 2's
+Mask2Former fine-tuning, or `--all-extras` for everything.
 
 Don't have `uv` installed? See the
 [installation docs](https://docs.astral.sh/uv/getting-started/installation/)
@@ -254,8 +254,30 @@ See [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md)
 ### Phase 2: ground-truth panoptic label rasterization
 
 Rasterizes CSJ street geometry/widths into panoptic ground-truth labels
-over imagery tiles - the training data Mask2Former fine-tuning (the rest of
-Phase 2, not yet built) will need - plus the tooling to actually trust a
-large label set: automated structural checks, a geographic review map, and
-a static QA gallery for paging through tiles by eye. See
+over imagery tiles - the training data for Mask2Former fine-tuning below -
+plus the tooling to actually trust a large label set: automated structural
+checks, a geographic review map, and a static QA gallery for paging through
+tiles by eye. See
 [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md).
+
+### Phase 2: Mask2Former fine-tuning and exogenous noise priors
+
+Fine-tunes Mask2Former (Swin-T, panoptic: road and intersection instances)
+across imagery vintages with whole vintages (2026, 2016) and spatial blocks
+held out, then turns its held-out errors into the noise priors Phase 3's
+causal model consumes (`data/segmentation/noise_priors.json`). Five DVC
+stages after `build_ground_truth`; training needs a GPU and a one-time
+pretrained-weights download:
+
+```bash
+uv sync --extra dev --extra viz --extra ml --extra dvc
+uv run dvc repro visualize_segmentation   # splits -> train -> evaluate -> priors -> report
+uv run dvc metrics show                   # split / train / eval headline numbers
+uv run dvc plots show                     # per-epoch training curves
+uv run tensorboard --logdir out/segmentation/tb   # live curves + canary-tile predictions
+```
+
+Open `out/segmentation/viz/report.html` for the one-page run summary and
+`out/segmentation/viz/gallery/index.html` for flaggable prediction spot
+checks. See [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) -
+including its "Status" section for the run order on a GPU machine.
