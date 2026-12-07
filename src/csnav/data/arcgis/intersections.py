@@ -41,10 +41,7 @@ import requests
 from shapely.geometry import Point
 
 from .models import Extent
-
-#: Coordinates are always requested/returned in this spatial reference -
-#: matches the "WGS84 for all storage/interop" rule in CLAUDE.md.
-OUTPUT_WKID = 4326
+from .query import ArcGISFeatureLayerClient, first_present
 
 #: The confirmed CSJ Street Intersections layer - see this module's
 #: docstring. Pinned by URL (not resolved by name at import time) for the
@@ -106,27 +103,19 @@ def intersection_point(intersection: StreetIntersection) -> Point:
     return Point(intersection.lon, intersection.lat)
 
 
-def _first_present(attributes: dict[str, Any], candidates: tuple[str, ...]) -> Any:
-    for key in candidates:
-        value = attributes.get(key)
-        if value not in (None, ""):
-            return value
-    return None
-
-
 def intersection_name(attributes: dict[str, Any]) -> str | None:
     """Human-readable intersection name from the CSJ attributes, or ``None`` if not published."""
-    return _first_present(attributes, NAME_FIELD_CANDIDATES)
+    return first_present(attributes, NAME_FIELD_CANDIDATES)
 
 
 def intersection_leg_count(attributes: dict[str, Any]) -> str | None:
     """The leg-count classification (e.g. ``"4 Leg"``) from the CSJ attributes, or ``None``."""
-    return _first_present(attributes, LEG_COUNT_FIELD_CANDIDATES)
+    return first_present(attributes, LEG_COUNT_FIELD_CANDIDATES)
 
 
 def intersection_traffic_control(attributes: dict[str, Any]) -> str | None:
     """The traffic-control classification (e.g. ``"Signal"``) from the CSJ attributes, or ``None``."""
-    return _first_present(attributes, TRAFFIC_CONTROL_FIELD_CANDIDATES)
+    return first_present(attributes, TRAFFIC_CONTROL_FIELD_CANDIDATES)
 
 
 def _intersection_from_geojson_feature(feature: dict[str, Any]) -> StreetIntersection:
@@ -140,16 +129,19 @@ def _intersection_from_geojson_feature(feature: dict[str, Any]) -> StreetInterse
     return StreetIntersection(object_id=object_id, lon=coordinates[0], lat=coordinates[1], attributes=attributes)
 
 
-class CSJIntersectionsClient:
+class CSJIntersectionsClient(ArcGISFeatureLayerClient):
     """Query the CSJ Street Intersections layer's ``/query`` endpoint, paginated.
 
-    Structurally mirrors `csnav.data.arcgis.streets.CSJStreetsClient` (same
-    pagination/bbox/error-handling shape against the same kind of ArcGIS
-    ``/query`` endpoint) but parses point, not line, geometry - kept as a
-    separate class rather than a shared base since the two layers' geometry
-    parsing genuinely differs and neither reuses the other's query logic
-    elsewhere in this codebase.
+    Shares its constructor and ``get_metadata``/paginated-query plumbing
+    with `csnav.data.arcgis.streets.CSJStreetsClient` via
+    `csnav.data.arcgis.query.ArcGISFeatureLayerClient` - the two layers hit
+    the same kind of ArcGIS ``/query`` endpoint the same way. What's kept
+    local here is only what genuinely differs: this layer's own default
+    URL/where-clause, and parsing point (not line) geometry into this
+    module's own :class:`StreetIntersection`.
     """
+
+    error_cls = CSJIntersectionsError
 
     def __init__(
         self,
@@ -158,19 +150,7 @@ class CSJIntersectionsClient:
         timeout: float = 60.0,
         page_size: int = 2000,
     ) -> None:
-        self.layer_url = layer_url.rstrip("/")
-        self.session = session or requests.Session()
-        self.timeout = timeout
-        self.page_size = page_size
-
-    def get_metadata(self) -> dict[str, Any]:
-        """Raw layer metadata (fields, geometryType, name, ...) as returned by ArcGIS."""
-        resp = self.session.get(self.layer_url, params={"f": "json"}, timeout=self.timeout)
-        resp.raise_for_status()
-        data = resp.json()
-        if isinstance(data, dict) and data.get("error"):
-            raise CSJIntersectionsError(f"ArcGIS error for {self.layer_url}: {data['error']}")
-        return data
+        super().__init__(layer_url, session=session, timeout=timeout, page_size=page_size)
 
     def query(
         self, bbox: Extent | None = None, where: str = DEFAULT_WHERE, out_fields: str = "*"
@@ -181,51 +161,8 @@ class CSJIntersectionsClient:
         ``resultOffset``/``resultRecordCount`` until the service reports no
         more results, matching `csnav.data.arcgis.streets.CSJStreetsClient.query`.
         """
-        if bbox is not None and bbox.wkid != OUTPUT_WKID:
-            raise ValueError(f"bbox must be EPSG:{OUTPUT_WKID}, got wkid={bbox.wkid}")
-
-        intersections: list[StreetIntersection] = []
-        offset = 0
-        while True:
-            params: dict[str, Any] = {
-                "f": "geojson",
-                "where": where,
-                "outFields": out_fields,
-                "outSR": OUTPUT_WKID,
-                "returnGeometry": "true",
-                "resultOffset": offset,
-                "resultRecordCount": self.page_size,
-            }
-            if bbox is not None:
-                params.update(
-                    {
-                        "geometry": f"{bbox.xmin},{bbox.ymin},{bbox.xmax},{bbox.ymax}",
-                        "geometryType": "esriGeometryEnvelope",
-                        "inSR": OUTPUT_WKID,
-                        "spatialRel": "esriSpatialRelIntersects",
-                    }
-                )
-
-            resp = self.session.get(f"{self.layer_url}/query", params=params, timeout=self.timeout)
-            resp.raise_for_status()
-            try:
-                data = resp.json()
-            except ValueError as exc:
-                raise CSJIntersectionsError(f"non-JSON response from {self.layer_url}/query") from exc
-            if isinstance(data, dict) and data.get("error"):
-                raise CSJIntersectionsError(f"ArcGIS error querying {self.layer_url}: {data['error']}")
-
-            features = data.get("features") or []
-            intersections.extend(_intersection_from_geojson_feature(f) for f in features)
-
-            more = data.get("exceededTransferLimit")
-            if more is None:
-                more = len(features) >= self.page_size
-            if not more or not features:
-                break
-            offset += len(features)
-
-        return intersections
+        features = self._query_geojson(where=where, out_fields=out_fields, bbox=bbox)
+        return [_intersection_from_geojson_feature(f) for f in features]
 
 
 def intersections_from_geojson(data: dict[str, Any]) -> list[StreetIntersection]:

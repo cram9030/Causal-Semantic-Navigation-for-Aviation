@@ -413,7 +413,13 @@ on here.
 
 San Jose separately publishes named street-intersection *locations* -
 `csnav.data.arcgis.intersections`, fetched by `scripts/fetch_csj_intersections.py`
-- distinct from the `Streets` centerline layer above. Its schema was
+- distinct from the `Streets` centerline layer above. `CSJIntersectionsClient`
+mirrors `CSJStreetsClient`'s constructor and paginated-`/query`/`get_metadata`
+plumbing exactly, so that shared shape now lives once, in
+`arcgis.query.ArcGISFeatureLayerClient`, rather than being copy-pasted
+between the two clients; each still owns its own `query()` (parsing point,
+not line, geometry into its own feature type) and its own error type
+(`CSJIntersectionsError` vs. `CSJStreetsError`). Its schema was
 initially unconfirmed (this project's own network access can't reach San
 Jose's ArcGIS REST endpoints, and CLAUDE.md's convention is not to guess at
 an external service's schema); confirmed by running discovery
