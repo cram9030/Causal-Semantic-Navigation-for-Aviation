@@ -27,6 +27,7 @@ import json
 import logging
 import math
 import random
+import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -43,6 +44,40 @@ from csnav.segmentation.model import Mask2FormerModel
 from csnav.segmentation.splits import TileRecord, stable_fraction
 
 log = logging.getLogger(__name__)
+
+#: DataLoader workers each keep this many batches in flight (PyTorch's default ``prefetch_factor``).
+PREFETCH_FACTOR = 2
+SHM_PATH = "/dev/shm"
+
+
+def effective_num_workers(requested: int, batch_bytes: int, shm_path: str = SHM_PATH) -> int:
+    """DataLoader worker count that the shared-memory filesystem can actually carry.
+
+    Worker processes hand every batch to the main process through ``/dev/shm``.
+    Docker gives a container only 64 MB there by default, which a handful of
+    512 px batches overflow - the run then dies mid-epoch with "unable to
+    allocate shared memory ... No space left on device". If ``shm_path`` is
+    smaller than ``requested x PREFETCH_FACTOR x batch_bytes x 2`` (2x safety),
+    this logs a warning and returns 0 (load in the main process: slower, but
+    it runs). ``batch_bytes`` is an estimate of one collated batch in bytes.
+    Where ``shm_path`` does not exist (non-Linux) the request is returned as is.
+    """
+    if requested <= 0:
+        return 0
+    try:
+        available = shutil.disk_usage(shm_path).total
+    except OSError:
+        return requested
+    needed = requested * PREFETCH_FACTOR * batch_bytes * 2
+    if available >= needed:
+        return requested
+    log.warning(
+        "%s is only %d MB but %d DataLoader workers need ~%d MB; falling back to num_workers=0. "
+        "Enlarge it (devcontainer runArgs --shm-size=8g) - see docs/phase2_segmentation.md 'Troubleshooting'.",
+        shm_path, available // 2**20, requested, needed // 2**20,
+    )
+    return 0
+
 
 LOG_FIELDS = ("epoch", "train_loss", "val_pq_things", "val_pq_road", "val_pq_intersection", "val_miou", "lr", "steps")
 
@@ -165,11 +200,14 @@ def train(
     if len(dataset) == 0:
         raise ValueError("no training tiles")
     generator = torch.Generator().manual_seed(cfg.seed)
+    # float32 pixels + one byte-ish mask per class per pixel, per tile; generous on purpose.
+    batch_bytes = cfg.batch_size * model.input_size**2 * (3 * 4 + 8)
+    num_workers = effective_num_workers(cfg.num_workers, batch_bytes)
     if cfg.vintage_balanced:
         sampler = WeightedRandomSampler(dataset.balanced_weights(cfg.vintage_weights), num_samples=len(dataset), replacement=True, generator=generator)
-        loader = DataLoader(dataset, batch_size=cfg.batch_size, sampler=sampler, num_workers=cfg.num_workers, collate_fn=collate)
+        loader = DataLoader(dataset, batch_size=cfg.batch_size, sampler=sampler, num_workers=num_workers, collate_fn=collate)
     else:
-        loader = DataLoader(dataset, batch_size=cfg.batch_size, shuffle=True, generator=generator, num_workers=cfg.num_workers, collate_fn=collate)
+        loader = DataLoader(dataset, batch_size=cfg.batch_size, shuffle=True, generator=generator, num_workers=num_workers, collate_fn=collate)
 
     steps_per_epoch = len(loader) if max_steps_per_epoch is None else min(len(loader), max_steps_per_epoch)
     total_steps = max(1, steps_per_epoch * cfg.epochs)

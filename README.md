@@ -51,6 +51,10 @@ or run `devcontainer up` from the [Dev Containers CLI](https://github.com/devcon
 On first build, `.devcontainer/post-create.sh` installs the project
 (`uv sync --extra dev --extra viz --extra ml --extra dvc`, from `uv.lock`)
 and prints whether a GPU is visible.
+It also raises `/dev/shm` to 8 GB (`runArgs: --shm-size=8g`): Docker's 64 MB
+default is too small for PyTorch DataLoader workers and crashes training with
+"unable to allocate shared memory" (see `docs/phase2_segmentation.md`,
+"Troubleshooting"). An existing container needs a rebuild to pick this up.
 
 ### Tests
 

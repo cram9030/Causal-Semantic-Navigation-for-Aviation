@@ -443,6 +443,24 @@ full pilot AOI if that becomes tight.
 - **2026 coverage** in the dev AOI is unconfirmed until M0 step 3.
 - **2011** (level 19) is excluded by default; including it is an ablation.
 
+## Troubleshooting
+
+**`RuntimeError: unable to allocate shared memory(shm) ... No space left on device (28)`**
+(raised from `torch/multiprocessing/reductions.py`, usually right after the first epoch's
+validation). This is not GPU or host RAM running out: DataLoader worker processes
+(`segmentation.train.num_workers`) hand each batch to the trainer through `/dev/shm`, and
+Docker caps that at 64 MB per container by default - far less than a few in-flight 512 px
+batches. Check with `df -h /dev/shm`.
+
+- **Fix:** `.devcontainer/devcontainer.json` sets `"runArgs": ["--shm-size=8g"]`; rebuild the
+  container (VS Code: *Dev Containers: Rebuild Container*) for it to apply. Outside the dev
+  container, pass `--shm-size=8g` (or `--ipc=host`) to `docker run`.
+- **Guard:** `csnav.segmentation.train.effective_num_workers` checks `/dev/shm` before building
+  the DataLoader and, if it is too small, logs a warning and falls back to `num_workers=0`
+  (single-process loading: slower, but the run completes instead of crashing).
+- **Stopgap:** set `segmentation.train.num_workers: 0` in `params.yaml`. `num_workers` is not
+  part of the run fingerprint, so this does not discard a resumable checkpoint.
+
 ## Tests
 
 ```bash

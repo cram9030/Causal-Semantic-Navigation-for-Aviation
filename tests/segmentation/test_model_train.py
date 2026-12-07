@@ -171,3 +171,27 @@ def test_vintage_weight_multipliers(synthetic_project):
     for r, x in zip(records, w.tolist()):
         totals[r.vintage] = totals.get(r.vintage, 0) + x
     assert totals["v2024"] == pytest.approx(0.5) and totals["v2025"] == pytest.approx(1.0)
+
+
+def test_effective_num_workers_falls_back_when_shm_is_small(monkeypatch, caplog):
+    import shutil
+    from collections import namedtuple
+
+    from csnav.segmentation import train as train_mod
+
+    usage = namedtuple("usage", "total used free")
+    batch = 40 * 2**20  # ~40 MB per batch
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: usage(64 * 2**20, 0, 64 * 2**20))
+    with caplog.at_level("WARNING"):
+        assert train_mod.effective_num_workers(4, batch) == 0
+    assert "num_workers=0" in caplog.text
+
+    monkeypatch.setattr(shutil, "disk_usage", lambda _p: usage(8 * 2**30, 0, 8 * 2**30))
+    assert train_mod.effective_num_workers(4, batch) == 4
+    assert train_mod.effective_num_workers(0, batch) == 0
+
+    def missing(_p):
+        raise FileNotFoundError(_p)
+
+    monkeypatch.setattr(shutil, "disk_usage", missing)
+    assert train_mod.effective_num_workers(2, batch) == 2
