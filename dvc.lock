@@ -350,3 +350,1130 @@ stages:
       hash: md5
       md5: aa235f62beda1c20a8cc9119dbe8652a
       size: 20933719
+  build_ground_truth@v2001:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2001 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2001 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2001
+      hash: md5
+      md5: 17657eafd183ccb48fd9e29cbffcc054.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2001
+      hash: md5
+      md5: fe5445d7d2f8e3d4e6f4191c1a3691e3.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2006:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2006 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2006 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2006
+      hash: md5
+      md5: b21d6e9d51dc241238191781e82b3ee7.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2006
+      hash: md5
+      md5: 58ceb3516f30af3949d5c4809f8efb64.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2011:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2011 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2011 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2011
+      hash: md5
+      md5: 07549716b7e72bbdee67d769981526f8.dir
+      size: 42907872
+      nfiles: 224
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2011
+      hash: md5
+      md5: 405692388b3af7269cf6768a976bb097.dir
+      size: 115275676
+      nfiles: 448
+  build_ground_truth@v2016:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2016 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2016 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2016
+      hash: md5
+      md5: 4d27be09fe63222aa4d6dabd68c8a22f.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2016
+      hash: md5
+      md5: 90faa7a86fa3abbf589f8c50528646f4.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2017:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2017 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2017 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2017
+      hash: md5
+      md5: e83f3b98717b5653dd5874885c8b4d06.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2017
+      hash: md5
+      md5: 32cd76ebfa7f5abe6e3890fda5232544.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2018:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2018 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2018 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2018
+      hash: md5
+      md5: dc95cb8a0abd69ccfbbcc7c9bb121d9a.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2018
+      hash: md5
+      md5: b08e5caf52fc51daf465d132bbbf9b4b.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2019:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2019 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2019 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2019
+      hash: md5
+      md5: cbbb2242be9ded6773549f5c5badd709.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2019
+      hash: md5
+      md5: 972c7e9da0bd61bc05b02611631a7f3f.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2020:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2020 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2020 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2020
+      hash: md5
+      md5: 92b676657e49599433a09a6287713167.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2020
+      hash: md5
+      md5: 5283642e659c7121b2fe5fcacd8e1926.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2021:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2021 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2021 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2021
+      hash: md5
+      md5: 66140abb93952748c1186549a6fc9faf.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2021
+      hash: md5
+      md5: 3fc3710ddc4dc3c8fe74f754eb24c06e.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2022:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2022 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2022 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2022
+      hash: md5
+      md5: bd810d92f711d32da79399a2488be9d4.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2022
+      hash: md5
+      md5: 282d7e797719f36b8f485020d8e57ec7.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2023:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2023 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2023 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2023
+      hash: md5
+      md5: 1f780f17a88ca0c9e8c217b50104a8a1.dir
+      size: 587684604
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2023
+      hash: md5
+      md5: 57091754931d3f0b1a84df3e007183aa.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2024:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2024 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2024 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2024
+      hash: md5
+      md5: 339cde226e1c2ebaaf9b722f8a3a435c.dir
+      size: 587748343
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2024
+      hash: md5
+      md5: b205220624db1099c978d9eb805ed794.dir
+      size: 1572816602
+      nfiles: 6136
+  build_ground_truth@v2026:
+    cmd: python scripts/build_ground_truth.py --imagery-dir 
+      data/raw/dpw_imagery/DPW_ImageryCached2026 --streets-geojson 
+      data/raw/csj_streets/aoi.geojson --output-dir data/ground_truth/v2026 
+      --default-width-m 6.0 --intersection-radius-m 3.0 --intersection-snap-m 
+      2.0
+    deps:
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2026
+      hash: md5
+      md5: 04fc2b1c2331ea18b8840401369fe357.dir
+      size: 587684604
+      nfiles: 3068
+    - path: scripts/build_ground_truth.py
+      hash: md5
+      md5: 93c61c9c7f4c96649734181df88153cc
+      size: 12151
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    outs:
+    - path: data/ground_truth/v2026
+      hash: md5
+      md5: f6552012b2ed2728cbcfb62d794ab97e.dir
+      size: 1572816602
+      nfiles: 6136
+  check_ground_truth@v2001:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2001 --report 
+      data/ground_truth/v2001_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2001
+      hash: md5
+      md5: fe5445d7d2f8e3d4e6f4191c1a3691e3.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2001_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2006:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2006 --report 
+      data/ground_truth/v2006_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2006
+      hash: md5
+      md5: 58ceb3516f30af3949d5c4809f8efb64.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2006_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2011:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2011 --report 
+      data/ground_truth/v2011_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2011
+      hash: md5
+      md5: 405692388b3af7269cf6768a976bb097.dir
+      size: 115275676
+      nfiles: 448
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2011_ground_truth_check_report.json
+      hash: md5
+      md5: 48ef9d7af3591897187ba79abda152cb
+      size: 52670
+  check_ground_truth@v2016:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2016 --report 
+      data/ground_truth/v2016_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2016
+      hash: md5
+      md5: 90faa7a86fa3abbf589f8c50528646f4.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2016_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2017:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2017 --report 
+      data/ground_truth/v2017_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2017
+      hash: md5
+      md5: 32cd76ebfa7f5abe6e3890fda5232544.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2017_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2018:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2018 --report 
+      data/ground_truth/v2018_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2018
+      hash: md5
+      md5: b08e5caf52fc51daf465d132bbbf9b4b.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2018_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2019:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2019 --report 
+      data/ground_truth/v2019_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2019
+      hash: md5
+      md5: 972c7e9da0bd61bc05b02611631a7f3f.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2019_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2020:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2020 --report 
+      data/ground_truth/v2020_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2020
+      hash: md5
+      md5: 5283642e659c7121b2fe5fcacd8e1926.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2020_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2021:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2021 --report 
+      data/ground_truth/v2021_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2021
+      hash: md5
+      md5: 3fc3710ddc4dc3c8fe74f754eb24c06e.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2021_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2022:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2022 --report 
+      data/ground_truth/v2022_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2022
+      hash: md5
+      md5: 282d7e797719f36b8f485020d8e57ec7.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2022_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2023:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2023 --report 
+      data/ground_truth/v2023_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2023
+      hash: md5
+      md5: 57091754931d3f0b1a84df3e007183aa.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2023_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2024:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2024 --report 
+      data/ground_truth/v2024_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2024
+      hash: md5
+      md5: b205220624db1099c978d9eb805ed794.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2024_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  check_ground_truth@v2026:
+    cmd: python scripts/check_ground_truth.py --labels-dir 
+      data/ground_truth/v2026 --report 
+      data/ground_truth/v2026_ground_truth_check_report.json
+    deps:
+    - path: data/ground_truth/v2026
+      hash: md5
+      md5: f6552012b2ed2728cbcfb62d794ab97e.dir
+      size: 1572816602
+      nfiles: 6136
+    - path: scripts/check_ground_truth.py
+      hash: md5
+      md5: 3c19ec4557fff248c02e3d92e97c903a
+      size: 4697
+      isexec: true
+    - path: src/csnav/data/ground_truth
+      hash: md5
+      md5: 71790b232d179853ac9f3e4b0e336582.dir
+      size: 92563
+      nfiles: 8
+    outs:
+    - path: data/ground_truth/v2026_ground_truth_check_report.json
+      hash: md5
+      md5: 7205f4c1069cfdb16dd98eefef0fe571
+      size: 659575
+  make_splits:
+    cmd: python scripts/make_splits.py --params params.yaml --manifest 
+      data/segmentation/splits.jsonl --stats data/segmentation/split_stats.json 
+      --metrics out/segmentation/split_metrics.json
+    deps:
+    - path: data/ground_truth
+      hash: md5
+      md5: c7ac86863f510a6aadce5e72129eacd3.dir
+      size: 20570518647
+      nfiles: 80230
+    - path: data/raw/dpw_imagery
+      hash: md5
+      md5: 6180d5c860a670e1298c293b2181c96c.dir
+      size: 7683445114
+      nfiles: 40108
+    - path: scripts/make_splits.py
+      hash: md5
+      md5: cda58ff554988bfd17ff8614cf084ba6
+      size: 3531
+      isexec: true
+    - path: src/csnav/segmentation/config.py
+      hash: md5
+      md5: 9bbd6421e64d43f5fc034ed050b39b6d
+      size: 9424
+    - path: src/csnav/segmentation/splits.py
+      hash: md5
+      md5: 694aa5869982372e80d4a0e0f459135e
+      size: 20087
+    params:
+      params.yaml:
+        ground_truth.output_dir: data/ground_truth
+        ground_truth.vintages:
+          current:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2025
+          v2001:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2001
+          v2006:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2006
+          v2011:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2011
+          v2016:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2016
+          v2017:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2017
+          v2018:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2018
+          v2019:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2019
+          v2020:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2020
+          v2021:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2021
+          v2022:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2022
+          v2023:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2023
+          v2024:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2024
+          v2026:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2026
+        segmentation.holdout_vintages:
+        - v2026
+        - v2016
+        segmentation.split:
+          block_tiles: 8
+          buffer_tiles: 1
+          fractions:
+          - 0.7
+          - 0.15
+          - 0.15
+          seed: 0
+          canonical_level: 21
+          min_intersections: 10
+        segmentation.train_vintages:
+        - v2001
+        - v2006
+        - v2017
+        - v2018
+        - v2019
+        - v2020
+        - v2021
+        - v2022
+        - v2023
+        - v2024
+        - current
+    outs:
+    - path: data/segmentation/split_stats.json
+      hash: md5
+      md5: 07da825d61c68c9c99b320dd3ac5461d
+      size: 18213
+    - path: data/segmentation/splits.jsonl
+      hash: md5
+      md5: 17fc0c8499645fad85fde04fd1803b73
+      size: 12278080
+    - path: out/segmentation/split_metrics.json
+      hash: md5
+      md5: 56f64eaa2b7f1ba9db9587abcdc7aecc
+      size: 626
