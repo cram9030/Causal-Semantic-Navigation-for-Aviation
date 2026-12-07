@@ -2,16 +2,23 @@ import pytest
 import responses
 
 from csnav.data.arcgis.models import Extent
+from csnav.data.arcgis.query import ArcGISFeatureLayerClient
 from csnav.data.arcgis.streets import (
     CSJStreetsClient,
     CSJStreetsError,
     StreetSegment,
     segment_geometry,
+    street_master_id,
     street_name,
     street_width_m,
 )
 
 LAYER_URL = "https://example.test/server/rest/services/OPN/OPN_OpenDataService/MapServer/60"
+
+
+def test_csj_streets_client_shares_the_arcgis_feature_layer_client_base():
+    assert issubclass(CSJStreetsClient, ArcGISFeatureLayerClient)
+    assert CSJStreetsClient.error_cls is CSJStreetsError
 
 
 def _feature(object_id: int, coords, **props):
@@ -186,6 +193,14 @@ def test_street_width_m_none_when_absent():
 def test_street_name_tries_candidates_in_order():
     assert street_name({"FULLNAME": "Main St"}) == "Main St"
     assert street_name({}) is None
+
+
+def test_street_master_id_reads_the_confirmed_csj_field():
+    assert street_master_id({"STREETMASTERID": 6996}) == "6996"
+
+
+def test_street_master_id_none_when_absent():
+    assert street_master_id({}) is None
 
 
 def test_segment_geometry_linestring_and_multilinestring():

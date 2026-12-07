@@ -76,6 +76,44 @@ uv run dvc dag             # show the pipeline graph
 uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
 ```
 
+**`params.yaml`'s committed `aoi.*`/`imagery.name_contains` are currently
+scoped to a small (~1km x 0.8km) downtown San Jose block, not the full
+pilot AOI** - cheap enough that a bare `dvc repro` is safe to run as your
+first command, pulling every historic imagery vintage for that small area
+in well under an hour rather than the hundreds-of-GB/hours-long full
+archive. See "Running the full pilot AOI" below for the deliberate,
+conscious step of switching to the real study area.
+
+### Running the full pilot AOI
+
+The real pilot AOI (full downtown San Jose, ~9km x 7km) is recorded as a
+comment directly above `aoi:` in `params.yaml` - swap it in (and comment
+out the dev-scoped values) when you actually want a production run, not as
+something `dvc repro` does by default. **This pulls San Jose's entire
+historic imagery archive for that full AOI - every vintage the live
+catalog currently serves, not just one year - which is hundreds of GB and
+can take hours.** Don't make that edit casually; it's a real resource
+commitment, not a config tweak.
+
+**The gotcha that caused a real multi-hour incident, worth understanding
+before you run `fetch_imagery` at that scale**: per "Why `dvc repro`
+doesn't go stale" below, DVC reconciles a stage's output directory to
+*exactly* what that run produced - every time. `fetch_imagery` treats
+`data/raw/dpw_imagery` as one output it fully owns; if a run discovers
+fewer vintages than a previous run did (a narrower `--name-contains`, a
+vintage the live catalog stopped serving, or simply killing the run before
+it reaches every vintage), the next time DVC checks out that stage's
+outputs, anything from the earlier, more complete run that this run didn't
+rewrite is removed - not merged with it. There is also, as of this writing,
+no committed `dvc.lock` entry for `fetch_imagery` in this repo (see below),
+so there is no record to recover a lost run from either. **Commit
+`dvc.lock` after any `fetch_imagery` run whose output you want to be able
+to get back to** (`git add dvc.lock && git commit`) - DVC's run-cache
+(`.dvc/cache/runs`) can sometimes substitute for this after the fact, but
+it only reliably works when nothing dvc.yaml declares as that stage's
+`deps`/`params` has changed since, which a committed `dvc.lock` doesn't
+require.
+
 ```
 fetch_imagery -+                                      fetch_lidar    visualize_trajectories
                 +-> build_ground_truth@<vintage> -+

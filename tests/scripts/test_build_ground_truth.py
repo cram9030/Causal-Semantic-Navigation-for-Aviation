@@ -15,15 +15,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import build_ground_truth as bgt  # noqa: E402
+import build_ground_truth as bgt
+from shapely.geometry import box
 
-from csnav.data.ground_truth.labels import PanopticLabel  # noqa: E402
-from csnav.trajectory.manifest import ManifestBundle  # noqa: E402
-from csnav.trajectory.trajectory import TrajectoryWindow  # noqa: E402
-from csnav.trajectory.manifest import LandmarkManifest  # noqa: E402
-from csnav.data.arcgis.models import Extent  # noqa: E402
-from csnav.trajectory.coverage import TileRef  # noqa: E402
-from shapely.geometry import box  # noqa: E402
+from csnav.data.arcgis.models import Extent
+from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
+from csnav.trajectory.coverage import TileRef
+from csnav.trajectory.manifest import (
+    LandmarkManifest,
+    ManifestBundle,
+)
+from csnav.trajectory.trajectory import TrajectoryWindow
 
 
 def _run(argv, monkeypatch):
@@ -139,6 +141,105 @@ def test_build_ground_truth_restricts_to_manifest_tiles(tmp_path, streets_geojso
     assert not (output_dir / "18_999_999.tif").exists()
 
 
+def test_build_ground_truth_enriches_intersection_from_street_intersections_geojson(tmp_path, imagery_dir, monkeypatch):
+    center_lon = (BOUNDS[0] + BOUNDS[2]) / 2.0
+    center_lat = (BOUNDS[1] + BOUNDS[3]) / 2.0
+    crossing_streets = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {"type": "LineString", "coordinates": [[BOUNDS[0], center_lat], [BOUNDS[2], center_lat]]},
+                "properties": {"OBJECTID": 1, "WIDTH": 40.0},
+            },
+            {
+                "type": "Feature",
+                "geometry": {"type": "LineString", "coordinates": [[center_lon, BOUNDS[1]], [center_lon, BOUNDS[3]]]},
+                "properties": {"OBJECTID": 2, "WIDTH": 40.0},
+            },
+        ],
+    }
+    streets_path = tmp_path / "crossing_streets.geojson"
+    streets_path.write_text(json.dumps(crossing_streets))
+
+    intersections = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [center_lon, center_lat]},
+                "properties": {"OBJECTID": 1, "INTNAME": "Test St & Cross St", "INTERSECTIONTYPE": "4 Leg"},
+            },
+        ],
+    }
+    intersections_path = tmp_path / "intersections.geojson"
+    intersections_path.write_text(json.dumps(intersections))
+
+    output_dir = tmp_path / "out"
+    _run(
+        [
+            "--imagery-dir", str(imagery_dir), "--streets-geojson", str(streets_path),
+            "--street-intersections-geojson", str(intersections_path), "--output-dir", str(output_dir),
+        ],
+        monkeypatch,
+    )
+
+    label = PanopticLabel.load(output_dir / "18_100_200.tif")
+    intersection_segments = [s for s in label.segments if s.class_id == int(PanopticClass.INTERSECTION)]
+    assert len(intersection_segments) == 1
+    assert intersection_segments[0].name == "Test St & Cross St"
+    assert intersection_segments[0].attributes["INTERSECTIONTYPE"] == "4 Leg"
+
+
+def test_build_ground_truth_finds_a_junction_whose_other_road_misses_the_tiles_exact_bbox(
+    tmp_path, imagery_dir, monkeypatch
+):
+    # Real incident: a derived intersection was missing from a tile its
+    # circle plainly reached into, because scripts/build_ground_truth.py's
+    # own STRtree prefilter (tree.query(tile_box), the exact box) excluded
+    # one of the two crossing roads before GroundTruthBuilder.rasterize()
+    # ever got a chance to consider it - no amount of padding *inside*
+    # rasterize() can recover a candidate the caller never handed it.
+    center_lat = (BOUNDS[1] + BOUNDS[3]) / 2.0
+    past_edge_lon = BOUNDS[2] + 0.00004  # ~3.5 m past this tile's east edge
+    crossing_streets = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": "LineString", "coordinates": [[BOUNDS[0], center_lat], [past_edge_lon, center_lat]],
+                },
+                "properties": {"OBJECTID": 1, "WIDTH": 100.0},
+            },
+            {
+                "type": "Feature",
+                # Entirely east of this tile's own bbox - the old
+                # tile_box-only STRtree query would have dropped this
+                # before it ever reached rasterize().
+                "geometry": {
+                    "type": "LineString", "coordinates": [[past_edge_lon, BOUNDS[1]], [past_edge_lon, BOUNDS[3]]],
+                },
+                "properties": {"OBJECTID": 2, "WIDTH": 100.0},
+            },
+        ],
+    }
+    streets_path = tmp_path / "crossing_streets.geojson"
+    streets_path.write_text(json.dumps(crossing_streets))
+
+    output_dir = tmp_path / "out"
+    _run(
+        ["--imagery-dir", str(imagery_dir), "--streets-geojson", str(streets_path), "--output-dir", str(output_dir)],
+        monkeypatch,
+    )
+
+    label = PanopticLabel.load(output_dir / "18_100_200.tif")
+    intersection_segments = [s for s in label.segments if s.class_id == int(PanopticClass.INTERSECTION)]
+    assert len(intersection_segments) == 1
+    assert set(intersection_segments[0].intersection_segment_ids) == {"1", "2"}
+    assert np.count_nonzero(label.semantic == int(PanopticClass.INTERSECTION)) > 0
+
+
 def test_build_ground_truth_rejects_non_4326_imagery(tmp_path, streets_geojson, monkeypatch):
     imagery_dir = tmp_path / "imagery"
     imagery_dir.mkdir()
@@ -158,3 +259,30 @@ def test_build_ground_truth_rejects_non_4326_imagery(tmp_path, streets_geojson, 
             ],
             monkeypatch,
         )
+
+
+def test_query_pad_degrees_tracks_buffer_pad_m_instead_of_a_fixed_literal(monkeypatch):
+    # PR #8 review comment: a hand-picked CANDIDATE_QUERY_PAD_DEG literal had
+    # already needed a manual bump once to stay ahead of rasterize.BUFFER_PAD_M.
+    # The pad is now derived from BUFFER_PAD_M itself, so doubling that margin
+    # must double the resulting degree pad - not require a second hand edit here.
+    tile = TileRef(level=18, row=1, col=1, bounds=Extent(xmin=BOUNDS[0], ymin=BOUNDS[1], xmax=BOUNDS[2], ymax=BOUNDS[3]))
+    baseline = bgt._query_pad_degrees(tile)
+
+    monkeypatch.setattr(bgt, "BUFFER_PAD_M", bgt.BUFFER_PAD_M * 2.0)
+    doubled = bgt._query_pad_degrees(tile)
+
+    # Not exactly 2x: the WGS84 ellipsoid projection isn't perfectly linear
+    # over tens of meters, but it must track BUFFER_PAD_M, not stay fixed.
+    assert doubled == pytest.approx(baseline * 2.0, rel=1e-3)
+
+
+def test_query_pad_degrees_is_latitude_aware(monkeypatch):
+    # A flat degrees constant is wrong at every latitude except the one it was
+    # tuned for - a meter margin covers fewer degrees of longitude near the
+    # equator than it does near a pole, so the same BUFFER_PAD_M must produce
+    # a smaller longitude pad at low latitude than at high latitude.
+    low_lat_tile = TileRef(level=18, row=1, col=1, bounds=Extent(xmin=-121.9008, ymin=0.0, xmax=-121.8992, ymax=0.0016))
+    high_lat_tile = TileRef(level=18, row=1, col=1, bounds=Extent(xmin=-121.9008, ymin=79.0, xmax=-121.8992, ymax=79.0016))
+
+    assert bgt._query_pad_degrees(high_lat_tile) > bgt._query_pad_degrees(low_lat_tile)
