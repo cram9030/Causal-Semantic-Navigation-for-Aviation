@@ -413,6 +413,7 @@ stages:
     deps:
       - scripts/visualize_segmentation.py
       - src/csnav/viz/segmentation_view.py
+      - src/csnav/viz/map_view.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/splits.py
       - src/csnav/segmentation/dataset.py

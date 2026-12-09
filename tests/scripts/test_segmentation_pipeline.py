@@ -89,6 +89,11 @@ def test_visual_outputs(pipeline):
     viz = pipeline / "viz"
     for name in ("split_map.html", "block_iou_map.html", "report.html", "gallery/index.html"):
         assert (viz / name).stat().st_size > 0, name
+    for name in ("split_map.html", "block_iou_map.html"):
+        page = (viz / name).read_text()
+        # Keyless basemap (CARTO now answers "API KEY REQUIRED"), and the view starts on the data, not a guess.
+        assert "cartocdn" not in page.lower() and "arcgisonline.com" in page, name
+        assert "fitBounds" in page, name
     images = list((viz / "gallery" / "images").glob("*.png"))
     assert 1 <= len(images) <= 3 + 2 + 3  # bounded selection, de-duplicated
     report = (viz / "report.html").read_text()

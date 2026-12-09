@@ -192,6 +192,23 @@ def _bounds_polygon(bounds) -> list[list[float]]:
     return [[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax], [xmin, ymin]]
 
 
+def _base_map(lons: Iterable[float], lats: Iterable[float]):
+    """A `csnav.viz.map_view.base_map` (Esri World Imagery, optional OSM and San Jose DPW layers) fitted to
+    the WGS84 extent of ``lons``/``lats`` (degrees).
+
+    Uses the project's shared basemaps rather than a third-party style: CARTO's basemaps now require an API
+    key and render an "API KEY REQUIRED" placeholder, which made the maps unreadable. Imagery underneath also
+    lets a reviewer see *what* fell into each split (roads, intersections), not just where the blocks are.
+    """
+    from csnav.viz.map_view import base_map
+
+    lons, lats = list(lons), list(lats)
+    xmin, xmax, ymin, ymax = min(lons), max(lons), min(lats), max(lats)
+    fmap = base_map(((ymin + ymax) / 2, (xmin + xmax) / 2), zoom=16, include_imagery=True)
+    fmap.fit_bounds([[ymin, xmin], [ymax, xmax]])
+    return fmap
+
+
 def _legend_html(title: str, items: Mapping[str, str]) -> str:
     rows = "".join(
         f'<div><span style="display:inline-block;width:12px;height:12px;background:{c};'
@@ -209,38 +226,32 @@ def split_map(records: Iterable, block_tiles: int, canonical_level: int, vintage
 
     ``records`` is a streaming iterable of `TileRecord`s; only one vintage is
     drawn (``vintage``, default: the first seen) since every vintage shares the
-    same geometry. Buffer tiles are drawn individually up to ``max_tiles``.
+    same geometry. Buffer tiles (up to ``max_tiles`` of them) are dissolved into one
+    band. Drawn over Esri World Imagery, with the San Jose DPW cache as an optional layer.
     """
     folium = _folium()
+    from shapely.geometry import box, mapping
+    from shapely.ops import unary_union
+
     blocks: dict[tuple[int, int], dict[str, Any]] = {}
-    buffer_features: list[dict] = []
-    lat_sum = lon_sum = 0.0
-    n = 0
+    buffer_boxes: list = []
+    n_buffer = 0
     for r in records:
         if vintage is None:
             vintage = r.vintage
         if r.vintage != vintage:
             continue
-        lon_sum += (r.bounds[0] + r.bounds[2]) / 2
-        lat_sum += (r.bounds[1] + r.bounds[3]) / 2
-        n += 1
         if r.spatial == "buffer":
-            if len(buffer_features) < max_tiles:
-                buffer_features.append(
-                    {
-                        "type": "Feature",
-                        "geometry": {"type": "Polygon", "coordinates": [_bounds_polygon(r.bounds)]},
-                        "properties": {"tile": r.stem, "split": "buffer"},
-                    }
-                )
+            n_buffer += 1
+            if len(buffer_boxes) < max_tiles:
+                buffer_boxes.append(box(*r.bounds))
             continue
         entry = blocks.setdefault(r.block, {"split": r.spatial, "tiles": 0, "intersections": 0})
         entry["tiles"] += 1
         entry["intersections"] += r.intersection_instances
-    if n == 0:
+    if not blocks and not buffer_boxes:
         raise ValueError("no records to map")
 
-    fmap = folium.Map(location=[lat_sum / n, lon_sum / n], zoom_start=16, tiles="CartoDB positron")
     block_features = [
         {
             "type": "Feature",
@@ -249,26 +260,40 @@ def split_map(records: Iterable, block_tiles: int, canonical_level: int, vintage
         }
         for b, v in blocks.items()
     ]
-    folium.GeoJson(
-        {"type": "FeatureCollection", "features": block_features},
-        name=f"blocks ({vintage})",
-        style_function=lambda f: {
-            "color": "#ffffff",
-            "weight": 2,
-            "fillColor": SPLIT_COLORS[f["properties"]["split"]],
-            "fillOpacity": 0.45,
-        },
-        tooltip=folium.GeoJsonTooltip(fields=["block", "split", "tiles", "intersections"]),
-    ).add_to(fmap)
-    if buffer_features:
+    lons = [pt[0] for f in block_features for pt in f["geometry"]["coordinates"][0]]
+    lats = [pt[1] for f in block_features for pt in f["geometry"]["coordinates"][0]]
+    for b in buffer_boxes:
+        lons += [b.bounds[0], b.bounds[2]]
+        lats += [b.bounds[1], b.bounds[3]]
+    fmap = _base_map(lons, lats)
+
+    for split in ("train", "val", "test"):
+        features = [f for f in block_features if f["properties"]["split"] == split]
+        if not features:
+            continue
         folium.GeoJson(
-            {"type": "FeatureCollection", "features": buffer_features},
-            name="buffer tiles",
-            style_function=lambda f: {"color": NEUTRAL, "weight": 1, "fillColor": NEUTRAL, "fillOpacity": 0.6},
-            tooltip=folium.GeoJsonTooltip(fields=["tile", "split"]),
+            {"type": "FeatureCollection", "features": features},
+            name=f"{split} blocks ({len(features)})",
+            style_function=lambda f: {
+                "color": SPLIT_COLORS[f["properties"]["split"]],
+                "weight": 2,
+                "fillColor": SPLIT_COLORS[f["properties"]["split"]],
+                "fillOpacity": 0.3,
+            },
+            highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.1},
+            tooltip=folium.GeoJsonTooltip(fields=["block", "split", "tiles", "intersections"]),
         ).add_to(fmap)
-    folium.LayerControl().add_to(fmap)
-    fmap.get_root().html.add_child(folium.Element(_legend_html("spatial split", SPLIT_COLORS)))
+    if buffer_boxes:
+        # One dissolved shape instead of one polygon per buffer tile: a clean band around val/test blocks.
+        dissolved = unary_union(buffer_boxes)
+        folium.GeoJson(
+            {"type": "Feature", "geometry": mapping(dissolved), "properties": {"split": "buffer", "tiles": n_buffer}},
+            name=f"buffer tiles ({n_buffer})",
+            style_function=lambda f: {"color": NEUTRAL, "weight": 1, "fillColor": NEUTRAL, "fillOpacity": 0.55},
+            tooltip=folium.GeoJsonTooltip(fields=["split", "tiles"]),
+        ).add_to(fmap)
+    folium.LayerControl(collapsed=False).add_to(fmap)
+    fmap.get_root().html.add_child(folium.Element(_legend_html(f"spatial split ({vintage})", SPLIT_COLORS)))
     return fmap
 
 
@@ -292,8 +317,8 @@ def block_iou_map(per_tile_csv: str | Path, stratum: str, block_tiles: int, cano
     for key, (total, count) in sums.items():
         br, bc = (int(v) for v in key.split("_"))
         poly = _block_polygon((br, bc), block_tiles, canonical_level)
-        lons.append(poly[0][0])
-        lats.append(poly[0][1])
+        lons += [pt[0] for pt in poly]
+        lats += [pt[1] for pt in poly]
         mean = total / count
         step = SEQUENTIAL_BLUE[min(int(mean * len(SEQUENTIAL_BLUE)), len(SEQUENTIAL_BLUE) - 1)]
         features.append(
@@ -303,13 +328,15 @@ def block_iou_map(per_tile_csv: str | Path, stratum: str, block_tiles: int, cano
                 "properties": {"block": key, "mean_iou": round(mean, 3), "tiles": int(count), "fill": step},
             }
         )
-    fmap = folium.Map(location=[float(np.mean(lats)), float(np.mean(lons))], zoom_start=16, tiles="CartoDB positron")
+    fmap = _base_map(lons, lats)
     folium.GeoJson(
         {"type": "FeatureCollection", "features": features},
         name=f"mean IoU - {stratum}",
-        style_function=lambda f: {"color": "#ffffff", "weight": 2, "fillColor": f["properties"]["fill"], "fillOpacity": 0.75},
+        style_function=lambda f: {"color": f["properties"]["fill"], "weight": 2, "fillColor": f["properties"]["fill"], "fillOpacity": 0.6},
+        highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.15},
         tooltip=folium.GeoJsonTooltip(fields=["block", "mean_iou", "tiles"]),
     ).add_to(fmap)
+    folium.LayerControl(collapsed=False).add_to(fmap)
     legend = {f"IoU {i / len(SEQUENTIAL_BLUE):.2f}-{(i + 1) / len(SEQUENTIAL_BLUE):.2f}": c for i, c in enumerate(SEQUENTIAL_BLUE)}
     fmap.get_root().html.add_child(folium.Element(_legend_html(f"mean foreground IoU ({stratum})", legend)))
     return fmap
@@ -452,7 +479,8 @@ def training_curve_figures(train_log_csv: str | Path) -> list:
     """Two single-axis line charts from ``train_log.csv``: training loss, and validation PQ/mIoU."""
     import plotly.graph_objects as go
 
-    rows = list(csv.DictReader(Path(train_log_csv).open(encoding="utf-8")))  # one row per epoch - bounded
+    with Path(train_log_csv).open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))  # one row per epoch - bounded
     epochs = [int(r["epoch"]) for r in rows]
     loss = go.Figure(go.Scatter(x=epochs, y=[float(r["train_loss"]) for r in rows], mode="lines+markers",
                                 name="train loss", line={"color": BLUE, "width": 2}, marker={"size": 8}))

@@ -574,8 +574,8 @@ Two things address this, with one caveat:
 fetched vintage (2001-2026, `current` = 2025 keeping its original key), each
 with a `year:` the segmentation stages use to hold whole vintages out of
 training (see [`phase2_segmentation.md`](phase2_segmentation.md)). Every entry
-is still labelled from the *current* streets pull - the archiving check above
-is milestone M0 of that work, and until it is resolved an older vintage's
+is still labelled from the *current* streets pull. Until the archiving check
+above shows a historic street network can be fetched, an older vintage's
 labels can be wrong wherever a road has since changed. The segmentation
 evaluation therefore reports every metric per vintage, so this shows up as a
 vintage-dependent gap rather than hiding in an average.
