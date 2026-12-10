@@ -2380,13 +2380,17 @@ stages:
       hash: md5
       md5: 552fa1f27a99265a1034939aa4ae8fdf
       size: 21503
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: bcec0e74239a69773db578e0d87ab969
+      size: 35761
     - path: src/csnav/viz/segmentation_view.py
       hash: md5
-      md5: 7f88c30dd58c0881e0e66b918bc4ce84
-      size: 30967
+      md5: 173defa012d82d4bd14de6fb4e90d30a
+      size: 32537
     outs:
     - path: out/segmentation/viz
       hash: md5
-      md5: 8e16cd421e17d4de6e5775127354ce93.dir
-      size: 13618262
+      md5: febf1ec6df1653542db4cfd0d9677fe0.dir
+      size: 13576372
       nfiles: 58
