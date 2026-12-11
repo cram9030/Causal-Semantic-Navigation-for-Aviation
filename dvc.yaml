@@ -218,8 +218,11 @@ stages:
       outs:
         - ${ground_truth.output_dir}/${key}_${ground_truth.check_report}
 
-  # Visual QA: the geographic review map plus the paged HTML gallery for
-  # exhaustively eyeballing a whole label set, tile by tile.
+  # Visual QA: the geographic review map plus the paged HTML gallery over a
+  # bounded, evenly spaced sample of each label set (ground_truth.viz_sample)
+  # - a spot check, not exhaustive review; check_ground_truth above is the
+  # every-tile gate. Unbounded, this stage's output scales with the AOI
+  # (~35 GB/vintage at the full pilot AOI).
   visualize_ground_truth:
     foreach: ${ground_truth.vintages}
     do:
@@ -229,6 +232,7 @@ stages:
         --imagery-dir ${item.imagery_dir}
         --map ${ground_truth.viz_output_dir}/${key}_map.html
         --gallery-dir ${ground_truth.viz_output_dir}/${key}_gallery
+        --sample ${ground_truth.viz_sample}
       deps:
         - scripts/visualize_ground_truth.py
         - src/csnav/viz/ground_truth_view.py

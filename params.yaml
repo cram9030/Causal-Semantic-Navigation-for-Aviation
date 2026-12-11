@@ -240,6 +240,17 @@ ground_truth:
   # out/viz as one tracked directory owned by the visualize_trajectories
   # stage, and rejects another stage's output living inside it.
   viz_output_dir: out/viz_ground_truth
+  # How many tiles (evenly spaced across each vintage's sorted label set)
+  # the visualize_ground_truth stage renders into its review map + gallery.
+  # The gallery writes 3 PNGs per tile and the map embeds every tile in one
+  # HTML page, so an unbounded run grows with the AOI: ~35 GB and ~770k
+  # files per vintage at the full pilot AOI, which no browser or reviewer
+  # can use. Exhaustive per-tile QA is check_ground_truth's job (it checks
+  # every tile); this is a spot-check view. Raise it (e.g. above the tile
+  # count to cover everything in a small dev AOI), or run
+  # scripts/visualize_ground_truth.py by hand with --limit/--sample for a
+  # one-off larger look.
+  viz_sample: 500
   check_report: ground_truth_check_report.json
 
 # Phase 2, step 2 (csnav.segmentation) - fine-tune Mask2Former and turn its

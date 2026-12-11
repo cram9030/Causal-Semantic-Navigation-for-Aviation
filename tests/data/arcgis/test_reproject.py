@@ -55,3 +55,51 @@ def test_reproject_tile_to_geotiff_roundtrip(tmp_path):
         assert ds.count == 3
         assert ds.width == result.width
         assert ds.height == result.height
+
+
+def test_to_geotiff_is_lossless_deflate(tmp_path):
+    import numpy as np
+
+    result = reproject_tile_to_4326(_make_png_bytes(color=(10, 200, 30)), SAN_JOSE_BOUNDS_3857)
+    out_path = tmp_path / "tile.tif"
+    result.to_geotiff(out_path)
+
+    with rasterio.open(out_path) as ds:
+        assert ds.compression is not None and ds.compression.value == "DEFLATE"
+        assert ds.tags(ns="IMAGE_STRUCTURE").get("PREDICTOR") == "2"
+        assert np.array_equal(ds.read(), result.data)
+
+
+def test_to_geotiff_uses_float_predictor_for_float_data(tmp_path):
+    import numpy as np
+    from rasterio.transform import from_origin
+
+    from csnav.data.arcgis.reproject import ReprojectedTile
+
+    dem = np.linspace(10.0, 60.0, 64, dtype=np.float32).reshape(1, 8, 8)
+    tile = ReprojectedTile(
+        data=dem, transform=from_origin(-121.9, 37.34, 1e-5, 1e-5), crs="EPSG:4326", width=8, height=8,
+    )
+    out_path = tmp_path / "dem.tif"
+    tile.to_geotiff(out_path)
+
+    with rasterio.open(out_path) as ds:
+        assert ds.tags(ns="IMAGE_STRUCTURE").get("PREDICTOR") == "3"
+        assert np.array_equal(ds.read(), dem)
+
+
+def test_to_geotiff_does_not_write_through_a_hardlink(tmp_path):
+    import os
+    import stat
+
+    out_path = tmp_path / "tile.tif"
+    reproject_tile_to_4326(_make_png_bytes(color=(1, 2, 3)), SAN_JOSE_BOUNDS_3857).to_geotiff(out_path)
+    cached = tmp_path / "cache.tif"
+    os.link(out_path, cached)
+    original = cached.read_bytes()
+    out_path.chmod(stat.S_IREAD)
+
+    reproject_tile_to_4326(_make_png_bytes(color=(200, 100, 50)), SAN_JOSE_BOUNDS_3857).to_geotiff(out_path)
+
+    assert cached.read_bytes() == original
+    assert out_path.read_bytes() != original

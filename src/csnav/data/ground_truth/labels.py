@@ -199,9 +199,19 @@ class PanopticLabel:
         return base.with_suffix(".tif"), base.with_suffix(".json")
 
     def save(self, output_dir: str | Path) -> tuple[Path, Path]:
-        """Write the label as a 2-band GeoTIFF plus a JSON sidecar, creating ``output_dir``."""
+        """Write the label as a 2-band GeoTIFF plus a JSON sidecar, creating ``output_dir``.
+
+        The raster is uint32, losslessly DEFLATE-compressed with horizontal
+        differencing (``PREDICTOR=2``): label maps are long runs of a few IDs,
+        so this is ~140x smaller than an uncompressed GeoTIFF on real tiles,
+        and :meth:`load` reads back the exact arrays. Existing files are
+        unlinked before writing rather than truncated in place, so a file
+        hardlinked into the DVC cache is never written through.
+        """
         raster_path, sidecar_path = self.paths(output_dir)
         raster_path.parent.mkdir(parents=True, exist_ok=True)
+        raster_path.unlink(missing_ok=True)
+        sidecar_path.unlink(missing_ok=True)
 
         data = np.stack([self.semantic.astype(np.uint32), self.instance.astype(np.uint32)])
         with rasterio.open(
@@ -214,6 +224,8 @@ class PanopticLabel:
             dtype=data.dtype,
             crs=self.crs,
             transform=self.transform,
+            compress="deflate",
+            predictor=2,
         ) as dst:
             dst.write(data)
             dst.set_band_description(1, "semantic_class_id")
