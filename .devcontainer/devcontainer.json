@@ -20,6 +20,14 @@
   // If your tool doesn't honor hostRequirements.gpu, pass the GPU through
   // explicitly instead: "runArgs": ["--gpus=all"] — but note this makes the
   // container fail to start on hosts without the NVIDIA Container Toolkit.
+  // Docker gives a container a 64 MB /dev/shm by default. PyTorch DataLoader
+  // workers pass every batch through it, so Mask2Former training with
+  // num_workers > 0 dies with "unable to allocate shared memory ... No space
+  // left on device". 8 GB is plenty for the configured batch/worker counts;
+  // this needs no GPU toolkit, so it is safe on CPU-only hosts too. Takes
+  // effect on a container rebuild; check with `df -h /dev/shm`.
+  "runArgs": ["--shm-size=8g"],
+
   "containerEnv": {
     "NVIDIA_VISIBLE_DEVICES": "all",
     "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",

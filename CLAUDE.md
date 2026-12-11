@@ -52,6 +52,15 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
    two trajectories is a valid state mid-transition. A return to `x_0` is an ordinary candidate
    route ending at `x_0`, not a special edge, and composite routes are paths through the
    transition graph rather than separate declarations.
+8. **Segmentation is held out on space *and* vintage, and the priors come from the hold-outs.**
+   Splits are by spatial block on a canonical level-21 grid derived from each tile's WGS84
+   bounds (never per tile, never by fetched `level/row/col`), shared by every vintage, and a
+   pure function of location. Whole imagery vintages (2026, 2016 by default) are held out of
+   training; the noise priors are fitted on hold-out-vintage x spatial-test tiles. Don't
+   introduce a random per-tile split, fit priors on val/train data, or report a pooled number
+   without the per-vintage breakdown. The priors are instance-level (detect / class-swap / FP
+   rate) and tagged with their scale (`native_6cm`) - they are not flight-altitude priors yet.
+   See `docs/phase2_segmentation.md`.
 
 ## Repository layout
 
@@ -62,6 +71,8 @@ geometry/             WGS84 <-> local ENU conversions; the only place metric geo
 trajectory/           Trajectory / TrajectorySet / Waypoint definitions, TubeModel, generated TransitionModel, offline ManifestBuilder, scenario config
 viz/                  Interactive transition-graph + profile figures (Plotly) and tube/transition/tile/manifest maps (folium)
 segmentation/         Mask2Former training + inference, confusion-matrix uncertainty quantification
+                      (implemented as src/csnav/segmentation/: splits, dataset, model, train, evaluate,
+                      confusion_matrix, noise_priors - see docs/phase2_segmentation.md)
 scene_graph/          Per-slice builder: predict -> possible-roads lookup -> Mask2Former match
 causal_model/         Slice DAG spec, DoWhy-GCM mechanism fitting, the slice-chaining filter loop
 baseline_slam/        Modified SLAM baseline (RANSAC removed) for the integrity-risk comparison
@@ -127,7 +138,8 @@ Given where the risk actually is (per the integration plan's open-items list):
    output unchanged)? This is the load-bearing tractability assumption — worth a regression test.
 4. Confusion-matrix-derived noise priors actually flow into the GCM mechanism fitting, not just
    computed and discarded.
-5. Any function that processes `data/ground_truth/` (or another per-tile output at that scale):
+5. Any function that processes `data/ground_truth/` (or another per-tile output at that scale,
+   including the segmentation split manifest, evaluation, and prediction outputs):
    does it actually run in ~O(1) memory per tile, or does it just work at whatever tile count the
    test fixture happened to use? A test against a handful of synthetic tiles will not catch an
    eager `list(...)`/`[... for ... in glob(...)]` load — this has already happened once. Prove it
@@ -175,6 +187,10 @@ being written down here.
 - Don't hardcode a tube radius anywhere; it's a swept experimental parameter.
 - Don't author transition geometry into a scenario or a `TrajectorySet` — declare the rule and let
   the model generate it (`TrajectorySet` rejects a `role: transition` trajectory outright).
+- Don't resume a training run whose config changed: `models/mask2former/` is `persist: true` so
+  interrupted runs resume, and `csnav.segmentation.train.run_fingerprint` is what stops a
+  different experiment from silently continuing an old `last.pt` - keep it covering every
+  run-defining setting.
 - Don't plot graph structure in lat/lon. The transition graph is a structural view; geography
   belongs on the folium maps.
 - Don't load a whole per-tile dataset (`data/ground_truth/` or similar) into a `list` before

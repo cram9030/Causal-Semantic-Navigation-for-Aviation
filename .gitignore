@@ -10,8 +10,10 @@ data/cache/
 data/manifests/
 data/dvc-storage/
 data/ground_truth/
+data/segmentation/
 out/
 *.tif
 *.tiff
 .DS_Store
-.stfolder/
+.stfolder/data/segmentation/
+models/

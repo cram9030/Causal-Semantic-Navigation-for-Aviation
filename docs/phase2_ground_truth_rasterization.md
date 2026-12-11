@@ -570,6 +570,16 @@ Two things address this, with one caveat:
   at that GeoJSON file directly - the builder doesn't care where a streets
   snapshot came from, only that it's a `StreetSegment` GeoJSON pull.
 
+**Status (Phase 2 segmentation):** `ground_truth.vintages` now lists every
+fetched vintage (2001-2026, `current` = 2025 keeping its original key), each
+with a `year:` the segmentation stages use to hold whole vintages out of
+training (see [`phase2_segmentation.md`](phase2_segmentation.md)). Every entry
+is still labelled from the *current* streets pull. Until the archiving check
+above shows a historic street network can be fetched, an older vintage's
+labels can be wrong wherever a road has since changed. The segmentation
+evaluation therefore reports every metric per vintage, so this shows up as a
+vintage-dependent gap rather than hiding in an average.
+
 ### Fallback roadway width
 
 CSJ's width attribute isn't published for every segment
