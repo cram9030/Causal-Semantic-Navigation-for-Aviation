@@ -596,6 +596,26 @@ which only simulation provides. The proposed `csnav.sim` package:
    for misses and false positives. Stream to Parquet shards, never one
    in-memory list (CLAUDE.md memory rule).
 
+**As built (step 4, `csnav.sim`).**
+- `tracks.sample_track`: OU wander (cross-track, vertical, speed) on the primary
+  trajectory; x̂_t comes from the runtime N1 (`csnav.scene_graph.predict`) applied
+  to the previous true state. `track_io` streams slices to Parquet;
+  `scripts/simulate_flights.py` / DVC `simulate_flights` write
+  `data/phase3/sim/tracks.parquet`.
+- `frames.render_label_frame`: the ideal segmentation in camera pixels. It reuses
+  the Phase 2 shapes through `GroundTruthBuilder.build_shapes_enu` (refactored
+  out of `rasterize`; tile output is bit-identical), clipped to the camera
+  footprint and mapped through the flat-ground homography. Its `SegmentInfo`s
+  carry the true identities.
+- `frames.render_imagery_frame`: DPW tiles under the footprint, found by
+  tile-scheme arithmetic and opened through a small LRU cache, resampled
+  nearest-neighbour onto the camera grid.
+- `segmenters`: `OracleSource`, `NoisyOracleSource` (Phase 2 `DetectionKernel`s or
+  fixed rates, plus whole-pixel width noise) and `Mask2FormerSource`. Every
+  source records each prediction's true instance (0 = false positive).
+- Ground is flat at `causal_model.sim.ground_height_m` (ellipsoidal). LIDAR
+  terrain and the geoid offset are deferred.
+
 v1 uses the current native-GSD checkpoint as-is. How well it transfers shows
 up in V3 and V6; acting on that is deferred (§13).
 

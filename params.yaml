@@ -361,5 +361,27 @@ causal_model:
     reservoir_size: 5000
     seed: 0
 
+  # Simulated flights (scripts/simulate_flights.py, csnav.sim). The scenario
+  # supplies the trajectory, camera and CONOPS (tube radius, vertical
+  # containment); tube_radius_m: null keeps the scenario's own value.
+  # ground_height_m is the flat ground's height above the WGS84 ellipsoid
+  # used to render frames (LIDAR terrain and the geoid are deferred).
+  sim:
+    scenario: configs/scenarios/san_jose_dev_block.yaml
+    seed: 0
+    n_tracks: 20
+    dt_s: 1.0
+    tube_radius_m: null
+    ground_height_m: -7.0
+    wander:
+      cross_track_sigma_m: 10.0
+      vertical_sigma_m: 5.0
+      correlation_time_s: 20.0
+      speed_sigma_frac: 0.05
+      roll_sigma_deg: 2.0
+      pitch_sigma_deg: 2.0
+      yaw_sigma_deg: 2.0
+
   output:
     features_dir: out/phase3/features
+    sim_dir: data/phase3/sim

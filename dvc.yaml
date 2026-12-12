@@ -484,6 +484,35 @@ stages:
       - ${causal_model.output.features_dir}/width_summary.json:
           cache: false
 
+  # Simulated true tracks + N1 predictions (one Parquet row per slice).
+  # Frames are rendered from these rows downstream, never stored here.
+  simulate_flights:
+    cmd: >-
+      python scripts/simulate_flights.py --params params.yaml
+      --output ${causal_model.output.sim_dir}/tracks.parquet
+      --summary ${causal_model.output.sim_dir}/tracks_summary.json
+    deps:
+      - scripts/simulate_flights.py
+      - src/csnav/sim/tracks.py
+      - src/csnav/sim/track_io.py
+      - src/csnav/scene_graph/predict.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - ${causal_model.sim.scenario}
+    params:
+      - causal_model.sim
+    outs:
+      - ${causal_model.output.sim_dir}/tracks.parquet
+    metrics:
+      - ${causal_model.output.sim_dir}/tracks_summary.json:
+          cache: false
+
 # Top-level plot definitions (`uv run dvc plots show` / `dvc plots diff`):
 # the per-epoch training curves, split into two single-axis views - loss is
 # on its own scale, never on a shared axis with the 0-1 quality scores.
