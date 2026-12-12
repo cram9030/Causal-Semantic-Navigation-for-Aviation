@@ -281,12 +281,12 @@ class Camera:
         fy = self.image_height_px / (2.0 * math.tan(math.radians(self.field_of_view.effective_vertical_deg) / 2.0))
         return fx, fy, (self.image_width_px - 1) / 2.0, (self.image_height_px - 1) / 2.0
 
-    def _sensor_to_enu(self, attitude: "Attitude") -> np.ndarray:
+    def _sensor_to_enu(self, attitude: Attitude) -> np.ndarray:
         """Rotation taking sensor-frame vectors to local ENU (east, north, up)."""
         body_to_ned = _rotation(attitude.roll_deg, attitude.pitch_deg, attitude.yaw_deg)
         return _NED_TO_ENU @ body_to_ned @ self.pose.rotation()
 
-    def rays_enu(self, u: np.ndarray, v: np.ndarray, attitude: "Attitude") -> np.ndarray:
+    def rays_enu(self, u: np.ndarray, v: np.ndarray, attitude: Attitude) -> np.ndarray:
         """Ray directions through pixels ``(u, v)`` (column, row), in ENU. Shape ``(..., 3)``, not normalized."""
         fx, fy, cx, cy = self.intrinsics()
         u = np.asarray(u, dtype=float)
@@ -299,7 +299,7 @@ class Camera:
         u: np.ndarray,
         v: np.ndarray,
         position_enu: tuple[float, float, float],
-        attitude: "Attitude",
+        attitude: Attitude,
         ground_up: float,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Ground ``(east, north)`` in meters where pixels ``(u, v)`` look, in the same ENU frame as ``position_enu``.
@@ -325,7 +325,7 @@ class Camera:
         east: np.ndarray,
         north: np.ndarray,
         position_enu: tuple[float, float, float],
-        attitude: "Attitude",
+        attitude: Attitude,
         ground_up: float,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Pixel ``(u, v)`` (column, row) at which ENU ground points ``(east, north, ground_up)`` appear.
@@ -352,7 +352,7 @@ class Camera:
         u: np.ndarray,
         v: np.ndarray,
         position_enu: tuple[float, float, float],
-        attitude: "Attitude",
+        attitude: Attitude,
         ground_up: float,
     ) -> np.ndarray:
         """Local ground sample distance in meters/pixel at pixels ``(u, v)``.
@@ -372,7 +372,7 @@ class Camera:
         return np.sqrt(np.abs(det))
 
     def footprint_enu(
-        self, position_enu: tuple[float, float, float], attitude: "Attitude", ground_up: float
+        self, position_enu: tuple[float, float, float], attitude: Attitude, ground_up: float
     ) -> tuple[tuple[float, float], ...]:
         """The image's four corner rays on the ground, ``(east, north)`` meters, in image order TL, TR, BR, BL."""
         if not self.has_pixels:

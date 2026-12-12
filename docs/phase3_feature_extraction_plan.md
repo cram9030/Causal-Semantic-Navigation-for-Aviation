@@ -240,19 +240,33 @@ N3 runs in two stages.
 1. **Drivable mask** = road ∪ intersection. Skeletonize it with
    `skimage.morphology.medial_axis`, which returns the distance transform DT
    too, so topology runs continuously through the junction discs.
-2. **Prune spurs** shorter than ~1.5 × the local half-width.
-3. **Skeleton graph** (`networkx`): junction pixels and endpoints are nodes;
-   pixel chains are edges. Junction nodes inside one intersection instance
-   are contracted into one node.
-4. **Assign edges to road instances** by majority vote of the instance band.
+2. **Prune spurs**: free-ended branches whose protrusion past the road body
+   (length + distance at the tip − half-width at the junction end) is under ~0.5 × the
+   local half-width. Length alone cannot separate a spur from a real road end just past
+   a junction.
+3. **Trim free ends** by ~1.25 half-widths of skeleton, for centerline and
+   width sampling only: the medial axis of a flat road end bends into a corner
+   with decaying DT. Intersection legs use the untrimmed skeleton.
+4. **Assign skeleton pixels to road instances** by masking the skeleton with
+   each instance's mask (the instance band already separates them; no
+   skeleton graph is needed for Stage A).
 5. **Road features**:
-   - Douglas-Peucker polyline at ~1 px tolerance;
-   - interior width samples, 2·DT, excluding pixels near junctions and the
-     image border;
+   - principal axis (PCA of the skeleton pixels) and a binned-median
+     polyline along it; visible length from the *mask's* extent along that
+     axis (the skeleton stops short of each end);
+   - interior width samples, $`2\,\mathrm{DT}-1`$ (the pixel count across the
+     band; DT measures to the nearest background pixel centre), excluding
+     pixels near junctions and the image border;
    - median, p75, IQR and sample count. V6 decides which statistic is used;
    - flags: border contact, sample count, occlusion suspected.
-6. **Intersection features**: centroid, incident legs, and leg bearings over
-   the first ~2 half-widths of each leg.
+6. **Intersection features**: centroid, equivalent radius, and legs = the
+   skeleton components crossing a ring at 1.2-2.0 × the disc radius, with
+   each leg's bearing from the centroid.
+
+As built (`csnav.segmentation.features`), on synthetic ribbons over 26 angles
+× widths 6-40 px: centerline within 1.25 px, width within 1.4 px, length
+within 1 %. On rasterized GT labels (`GroundTruthBuilder`, non-square degree
+pixels) measured width matches `SegmentInfo.width_m` within one pixel.
 
 The output is a `FrameObservation` in image coordinates.
 
@@ -351,7 +365,7 @@ state $`\hat{x}_t`$:
 
 ```math
 \begin{aligned}
-W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,2\,\mathrm{DT}(u_{d,i})\cdot g(u_{d,i}; \hat{x}_t, a_t)\right] && \text{(m; stat = median or p75, chosen by V6)}\\
+W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,\bigl(2\,\mathrm{DT}(u_{d,i})-1\bigr)\cdot g(u_{d,i}; \hat{x}_t, a_t)\right] && \text{(m; stat = median or p75, chosen by V6)}\\
 o_d^{\mathrm{obs}} &= \text{signed}\perp\text{distance from } \operatorname{nadir}(\hat{x}_t) \text{ to } \pi^{-1}(u_d; \hat{x}_t, a_t) && \text{(m)}\\
 \beta_d &= \text{bearing of } \pi^{-1}(u_d; \hat{x}_t, a_t) \bmod 180^\circ && \text{(deg)}\\
 q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d = \#\text{ skeleton branches entering the disc} && \text{(intersections)}

@@ -439,6 +439,51 @@ stages:
     outs:
       - ${segmentation.output.out_dir}/viz
 
+  # ---------------------------------------------------------------------------
+  # Phase 3 (docs/phase3_feature_extraction_plan.md). Every value comes from
+  # params.yaml's `causal_model:` block; deps name the exact source files each
+  # script imports (CLAUDE.md's DVC rule).
+  # ---------------------------------------------------------------------------
+
+  # N3 Stage A width calibration (V6) + feature QA gallery (V5) on evaluation
+  # tiles only (never `train`), streamed and bounded by
+  # causal_model.calibration.max_tiles. GT pass and prediction pass; the
+  # summary's recommended_statistic picks the width statistic Stage B uses.
+  calibrate_features:
+    cmd: >-
+      python scripts/calibrate_features.py --params params.yaml
+      --manifest ${segmentation.output.manifest}
+      --checkpoint ${segmentation.output.models_dir}/best.pt
+      --out-dir ${causal_model.output.features_dir}
+    deps:
+      - scripts/calibrate_features.py
+      - src/csnav/segmentation/features.py
+      - src/csnav/segmentation/feature_calibration.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/viz/feature_view.py
+      - src/csnav/viz/segmentation_view.py
+      - src/csnav/viz/ground_truth_gallery.py
+      - ${segmentation.output.models_dir}/best.pt
+      - ${segmentation.output.manifest}
+      - ${ground_truth.output_dir}
+      - ${imagery.output_dir}
+    params:
+      - causal_model.features
+      - causal_model.calibration
+      - segmentation.eval
+    outs:
+      - ${causal_model.output.features_dir}/width_records.csv
+      - ${causal_model.output.features_dir}/width_calibration.html
+      - ${causal_model.output.features_dir}/gallery
+    metrics:
+      - ${causal_model.output.features_dir}/width_summary.json:
+          cache: false
+
 # Top-level plot definitions (`uv run dvc plots show` / `dvc plots diff`):
 # the per-epoch training curves, split into two single-axis views - loss is
 # on its own scale, never on a shared axis with the 0-1 quality scores.

@@ -331,3 +331,35 @@ segmentation:
     priors: data/segmentation/noise_priors.json
     models_dir: models/mask2former
     out_dir: out/segmentation
+
+# Phase 3 - slice-local SCM (docs/phase3_feature_extraction_plan.md).
+# Filled in step by step as the stages land; each sub-block is read by the
+# scripts named next to it, and dvc.yaml's `params:` lists track them.
+causal_model:
+  # N3 Stage A extraction (csnav.segmentation.features.FeatureConfig).
+  # Factors multiply a road's local half-width in pixels.
+  features:
+    spur_factor: 0.5            # prune free branches protruding < 0.5 half-widths past the road body
+    spur_slack_px: 2.0          # + this many px (pixel-scale clumps at mask edges)
+    end_trim_factor: 1.25       # skip this many half-widths of skeleton at free ends (medial-axis taper)
+    junction_exclusion_factor: 2.0
+    border_exclusion_factor: 1.0
+    min_road_pixels: 8
+    max_centerline_points: 40
+    leg_ring: [1.2, 2.0]        # ring (x disc radius) where intersection legs are counted
+    min_leg_pixels: 2
+
+  # V5/V6 width calibration (scripts/calibrate_features.py). Reads only
+  # evaluation tiles - never `train` - bounded by max_tiles.
+  calibration:
+    roles: [test, holdout]
+    max_tiles: 2000
+    gallery_tiles: 24
+    gallery_fraction: 0.05
+    gsd_edges_m: [0.05, 0.1, 0.2, 0.4]
+    min_width_samples: 5
+    reservoir_size: 5000
+    seed: 0
+
+  output:
+    features_dir: out/phase3/features
