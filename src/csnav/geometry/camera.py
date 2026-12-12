@@ -182,6 +182,16 @@ class Camera:
     field_of_view: FieldOfView
     pose: SensorPose = field(default_factory=SensorPose)
     attitude_margin: AttitudeMargin = field(default_factory=AttitudeMargin)
+    #: Sensor size in pixels (columns, rows). Needed only for pixel <-> ground
+    #: projection (Phase 3); the footprint/reach methods above work without it.
+    image_width_px: int | None = None
+    image_height_px: int | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("image_width_px", "image_height_px"):
+            value = getattr(self, name)
+            if value is not None and value <= 0:
+                raise ValueError(f"{name} must be > 0 pixels, got {value}")
 
     def _corner_rays(self) -> np.ndarray:
         """Unit-ish direction vectors of the FOV's four corners, in the sensor frame."""
@@ -250,3 +260,151 @@ class Camera:
             self.ground_reach(agl, roll_deg=roll_margin * sign_roll, pitch_deg=pitch_margin * sign_pitch)
             for sign_roll, sign_pitch in _MARGIN_SIGNS
         )
+
+    # ----- pixel <-> ground projection (Phase 3, docs/phase3_feature_extraction_plan.md §6.4) -----
+
+    @property
+    def has_pixels(self) -> bool:
+        """Whether the sensor size is configured, so pixel projection is available."""
+        return self.image_width_px is not None and self.image_height_px is not None
+
+    def intrinsics(self) -> tuple[float, float, float, float]:
+        """Pinhole intrinsics ``(f_x, f_y, c_x, c_y)`` in pixels.
+
+        ``f_x = N_x / (2 tan(HFOV/2))``; ``c`` is the image centre, with pixel
+        centres at integer coordinates (pixel ``(0, 0)``'s centre is ``(0, 0)``,
+        so the image spans ``[-0.5, N - 0.5]``).
+        """
+        if not self.has_pixels:
+            raise ValueError("camera has no image_width_px/image_height_px configured")
+        fx = self.image_width_px / (2.0 * math.tan(math.radians(self.field_of_view.horizontal_deg) / 2.0))
+        fy = self.image_height_px / (2.0 * math.tan(math.radians(self.field_of_view.effective_vertical_deg) / 2.0))
+        return fx, fy, (self.image_width_px - 1) / 2.0, (self.image_height_px - 1) / 2.0
+
+    def _sensor_to_enu(self, attitude: "Attitude") -> np.ndarray:
+        """Rotation taking sensor-frame vectors to local ENU (east, north, up)."""
+        body_to_ned = _rotation(attitude.roll_deg, attitude.pitch_deg, attitude.yaw_deg)
+        return _NED_TO_ENU @ body_to_ned @ self.pose.rotation()
+
+    def rays_enu(self, u: np.ndarray, v: np.ndarray, attitude: "Attitude") -> np.ndarray:
+        """Ray directions through pixels ``(u, v)`` (column, row), in ENU. Shape ``(..., 3)``, not normalized."""
+        fx, fy, cx, cy = self.intrinsics()
+        u = np.asarray(u, dtype=float)
+        v = np.asarray(v, dtype=float)
+        sensor = np.stack([(u - cx) / fx, (v - cy) / fy, np.ones_like(u)], axis=-1)
+        return sensor @ self._sensor_to_enu(attitude).T
+
+    def pixel_to_ground(
+        self,
+        u: np.ndarray,
+        v: np.ndarray,
+        position_enu: tuple[float, float, float],
+        attitude: "Attitude",
+        ground_up: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Ground ``(east, north)`` in meters where pixels ``(u, v)`` look, in the same ENU frame as ``position_enu``.
+
+        ``position_enu`` is the camera position ``(east, north, up)`` in meters
+        (local ENU). ``ground_up`` is the ground's ENU ``up`` coordinate in
+        meters, treated as a flat plane under the frame (terrain relief is not
+        modelled). Raises :class:`HorizonError` if any ray does not hit the
+        ground below the camera.
+        """
+        rays = self.rays_enu(u, v, attitude)
+        down = rays[..., 2]
+        if np.any(down >= -_HORIZON_EPSILON):
+            raise HorizonError("a pixel ray points at or above the horizon; it never meets the ground")
+        height_above = position_enu[2] - ground_up
+        if height_above <= 0.0:
+            raise ValueError(f"camera must be above the ground plane, got {height_above} m")
+        scale = -height_above / down
+        return position_enu[0] + scale * rays[..., 0], position_enu[1] + scale * rays[..., 1]
+
+    def ground_to_pixel(
+        self,
+        east: np.ndarray,
+        north: np.ndarray,
+        position_enu: tuple[float, float, float],
+        attitude: "Attitude",
+        ground_up: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Pixel ``(u, v)`` (column, row) at which ENU ground points ``(east, north, ground_up)`` appear.
+
+        Same frames and units as :meth:`pixel_to_ground`, of which this is the
+        inverse. Points behind the camera produce ``nan``.
+        """
+        fx, fy, cx, cy = self.intrinsics()
+        east = np.asarray(east, dtype=float)
+        north = np.asarray(north, dtype=float)
+        delta = np.stack(
+            [east - position_enu[0], north - position_enu[1], np.full_like(east, ground_up - position_enu[2])],
+            axis=-1,
+        )
+        sensor = delta @ self._sensor_to_enu(attitude)  # R^T applied row-wise
+        z = sensor[..., 2]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u = np.where(z > 0, fx * sensor[..., 0] / z + cx, np.nan)
+            v = np.where(z > 0, fy * sensor[..., 1] / z + cy, np.nan)
+        return u, v
+
+    def gsd_at(
+        self,
+        u: np.ndarray,
+        v: np.ndarray,
+        position_enu: tuple[float, float, float],
+        attitude: "Attitude",
+        ground_up: float,
+    ) -> np.ndarray:
+        """Local ground sample distance in meters/pixel at pixels ``(u, v)``.
+
+        The square root of the ground area one pixel covers (the Jacobian
+        determinant of :meth:`pixel_to_ground`), so it is the isotropic scale
+        for a nadir camera and the geometric mean of the two axes off nadir.
+        Nadir value: ``(up - ground_up) / f_x``.
+        """
+        u = np.asarray(u, dtype=float)
+        v = np.asarray(v, dtype=float)
+        e0, n0 = self.pixel_to_ground(u - 0.5, v, position_enu, attitude, ground_up)
+        e1, n1 = self.pixel_to_ground(u + 0.5, v, position_enu, attitude, ground_up)
+        e2, n2 = self.pixel_to_ground(u, v - 0.5, position_enu, attitude, ground_up)
+        e3, n3 = self.pixel_to_ground(u, v + 0.5, position_enu, attitude, ground_up)
+        det = (e1 - e0) * (n3 - n2) - (n1 - n0) * (e3 - e2)
+        return np.sqrt(np.abs(det))
+
+    def footprint_enu(
+        self, position_enu: tuple[float, float, float], attitude: "Attitude", ground_up: float
+    ) -> tuple[tuple[float, float], ...]:
+        """The image's four corner rays on the ground, ``(east, north)`` meters, in image order TL, TR, BR, BL."""
+        if not self.has_pixels:
+            raise ValueError("camera has no image_width_px/image_height_px configured")
+        w, h = self.image_width_px, self.image_height_px
+        u = np.array([-0.5, w - 0.5, w - 0.5, -0.5])
+        v = np.array([-0.5, -0.5, h - 0.5, h - 0.5])
+        east, north = self.pixel_to_ground(u, v, position_enu, attitude, ground_up)
+        return tuple((float(e), float(n)) for e, n in zip(east, north))
+
+
+@dataclass(frozen=True)
+class Attitude:
+    """Aircraft attitude at one instant, in degrees.
+
+    ``yaw_deg`` is heading, clockwise from true north (0 = flying north,
+    90 = east). ``pitch_deg`` is nose-up positive and ``roll_deg``
+    right-wing-down positive, the same conventions as :func:`_rotation`. In
+    Phase 3 attitude is a known input (AHRS, or the trajectory tangent heading
+    with level wings), not part of the estimated state.
+    """
+
+    roll_deg: float = 0.0
+    pitch_deg: float = 0.0
+    yaw_deg: float = 0.0
+
+
+#: Swap NED (north, east, down) to ENU (east, north, up).
+_NED_TO_ENU = np.array(
+    [
+        [0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0],
+    ]
+)
