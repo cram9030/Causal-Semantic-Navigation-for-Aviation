@@ -125,6 +125,29 @@ fetch_streets -+-> build_manifests                +-> check_ground_truth@<vintag
                                                     +-> visualize_ground_truth@<vintage>
 ```
 
+**Disk footprint.** Three settings keep the pilot AOI from needing several
+TB (they cut it from ~3.5 TB to roughly 0.5 TB, as estimated from the dev
+AOI's measured per-tile sizes):
+
+- **The DVC cache is hardlinked** (`cache.type = hardlink` in
+  `.dvc/config`), so each tracked file exists on disk once instead of once
+  in the workspace and once in `.dvc/cache`. The consequence: tracked
+  outputs are **read-only** links into the cache. Code that rewrites a
+  tracked file must replace it (write a new file / unlink first), never
+  open it for writing in place - that would corrupt the cache copy. The
+  GeoTIFF writers and checkpoint saver already do this. To hand-edit a
+  tracked file, run `uv run dvc unprotect <path>` first. After cloning or
+  changing `cache.type`, `uv run dvc checkout --relink` converts existing
+  copies to links.
+- **Rasters are written as lossless DEFLATE-compressed GeoTIFFs**
+  (imagery ~2.2x smaller, label rasters ~140x smaller, bit-identical on
+  read). Tiles fetched before this change stay uncompressed until
+  re-fetched/rebuilt; both read the same.
+- **`visualize_ground_truth` renders a bounded sample**
+  (`ground_truth.viz_sample`, default 500 tiles per vintage) rather than
+  every tile - unbounded, its gallery alone is ~35 GB and ~770k files per
+  vintage at the pilot AOI. `check_ground_truth` still checks every tile.
+
 | Stage | What it does | Details |
 | --- | --- | --- |
 | `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
@@ -134,7 +157,7 @@ fetch_streets -+-> build_manifests                +-> check_ground_truth@<vintag
 | `build_manifests` | Build and pin the per-window landmark manifests. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
 | `build_ground_truth@<vintage>` | Rasterize panoptic ground-truth labels for one imagery vintage. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `check_ground_truth@<vintage>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `visualize_ground_truth@<vintage>` | Render that label set's review map and QA gallery. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 
 ### Why `dvc repro` doesn't go stale the way a manual script sequence can
 

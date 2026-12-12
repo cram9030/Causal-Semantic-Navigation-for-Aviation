@@ -21,8 +21,8 @@ stages:
       nfiles: 18
     - path: src/csnav/viz
       hash: md5
-      md5: 02132ac15b6026f5226305852a8c39c9.dir
-      size: 259000
+      md5: 5a4b6f5536d7f026ceb5b4ab2c4ddf91.dir
+      size: 262637
       nfiles: 17
     params:
       params.yaml:
@@ -32,7 +32,7 @@ stages:
     outs:
     - path: out/viz
       hash: md5
-      md5: aabb9b279b67a8c73e6d736cda788172.dir
+      md5: 032199152a2e0bcbefcebe0c57bea2a5.dir
       size: 10335758
       nfiles: 13
   fetch_imagery:
@@ -63,8 +63,8 @@ stages:
       size: 1859
     - path: src/csnav/data/arcgis/reproject.py
       hash: md5
-      md5: 9df47fbdf1adeefbd44daab1a5cf27d1
-      size: 3367
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
     - path: src/csnav/data/arcgis/tiles.py
       hash: md5
       md5: a47bdc972aa51b53478681f69582b633
@@ -287,8 +287,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -297,8 +297,8 @@ stages:
     outs:
     - path: data/ground_truth/current
       hash: md5
-      md5: 3196dc050b4b672eac4ae3cb4b991a2d.dir
-      size: 1572816602
+      md5: 6a5c01e6539dee0d9be792da4a14d056.dir
+      size: 18954148
       nfiles: 6136
   check_ground_truth@current:
     cmd: python scripts/check_ground_truth.py --labels-dir 
@@ -307,8 +307,8 @@ stages:
     deps:
     - path: data/ground_truth/current
       hash: md5
-      md5: 3196dc050b4b672eac4ae3cb4b991a2d.dir
-      size: 1572816602
+      md5: 6a5c01e6539dee0d9be792da4a14d056.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -317,8 +317,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/current_ground_truth_check_report.json
@@ -330,12 +330,12 @@ stages:
       data/ground_truth/current --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2025 --map 
       out/viz_ground_truth/current_map.html --gallery-dir 
-      out/viz_ground_truth/current_gallery
+      out/viz_ground_truth/current_gallery --sample 500
     deps:
     - path: data/ground_truth/current
       hash: md5
-      md5: 3196dc050b4b672eac4ae3cb4b991a2d.dir
-      size: 1572816602
+      md5: 6a5c01e6539dee0d9be792da4a14d056.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2025
       hash: md5
@@ -358,13 +358,13 @@ stages:
     outs:
     - path: out/viz_ground_truth/current_gallery
       hash: md5
-      md5: cba4f3a915da963bafab42396ab34f46.dir
-      size: 425118048
-      nfiles: 9206
+      md5: 173a45d150ab9fd2934d02c2e0ba6784.dir
+      size: 69625148
+      nfiles: 1502
     - path: out/viz_ground_truth/current_map.html
       hash: md5
-      md5: a972ddd9cfdd825de65815da6c4623e7
-      size: 20933719
+      md5: 73289baba21a9bbc12f051337bfc8715
+      size: 3439758
   build_ground_truth@v2001:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2001 --streets-geojson 
@@ -404,8 +404,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -414,8 +414,8 @@ stages:
     outs:
     - path: data/ground_truth/v2001
       hash: md5
-      md5: fe5445d7d2f8e3d4e6f4191c1a3691e3.dir
-      size: 1572816602
+      md5: e6f394b7b3d0cc55694b7d4c1c7fdffb.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2006:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -456,8 +456,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -466,8 +466,8 @@ stages:
     outs:
     - path: data/ground_truth/v2006
       hash: md5
-      md5: 58ceb3516f30af3949d5c4809f8efb64.dir
-      size: 1572816602
+      md5: 04ac9afc9bc652a3c3c745a24e5a5f4a.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2011:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -508,8 +508,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -518,8 +518,8 @@ stages:
     outs:
     - path: data/ground_truth/v2011
       hash: md5
-      md5: 405692388b3af7269cf6768a976bb097.dir
-      size: 115275676
+      md5: 139f729a595ceb51546261bcd9c6c618.dir
+      size: 2007508
       nfiles: 448
   build_ground_truth@v2016:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -560,8 +560,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -570,8 +570,8 @@ stages:
     outs:
     - path: data/ground_truth/v2016
       hash: md5
-      md5: 90faa7a86fa3abbf589f8c50528646f4.dir
-      size: 1572816602
+      md5: 4c8abe9ec16f28aa639a1506576e2ef7.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2017:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -612,8 +612,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -622,8 +622,8 @@ stages:
     outs:
     - path: data/ground_truth/v2017
       hash: md5
-      md5: 32cd76ebfa7f5abe6e3890fda5232544.dir
-      size: 1572816602
+      md5: 88c3c945cf5796b157227b0fc4b705d6.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2018:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -664,8 +664,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -674,8 +674,8 @@ stages:
     outs:
     - path: data/ground_truth/v2018
       hash: md5
-      md5: b08e5caf52fc51daf465d132bbbf9b4b.dir
-      size: 1572816602
+      md5: eaa0aacf251651559208a411e301ebc1.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2019:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -716,8 +716,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -726,8 +726,8 @@ stages:
     outs:
     - path: data/ground_truth/v2019
       hash: md5
-      md5: 972c7e9da0bd61bc05b02611631a7f3f.dir
-      size: 1572816602
+      md5: ce5f94662bbd8dc27c59bdc55af46479.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2020:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -768,8 +768,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -778,8 +778,8 @@ stages:
     outs:
     - path: data/ground_truth/v2020
       hash: md5
-      md5: 5283642e659c7121b2fe5fcacd8e1926.dir
-      size: 1572816602
+      md5: 8013e6b6dc82b8d295c0a028d334fcb6.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2021:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -820,8 +820,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -830,8 +830,8 @@ stages:
     outs:
     - path: data/ground_truth/v2021
       hash: md5
-      md5: 3fc3710ddc4dc3c8fe74f754eb24c06e.dir
-      size: 1572816602
+      md5: 91125c8ac6a68e5fe60db0084b73ea60.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2022:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -872,8 +872,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -882,8 +882,8 @@ stages:
     outs:
     - path: data/ground_truth/v2022
       hash: md5
-      md5: 282d7e797719f36b8f485020d8e57ec7.dir
-      size: 1572816602
+      md5: 9df2ca12d006ab9601a041bca436b3d5.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2023:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -924,8 +924,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -934,8 +934,8 @@ stages:
     outs:
     - path: data/ground_truth/v2023
       hash: md5
-      md5: 57091754931d3f0b1a84df3e007183aa.dir
-      size: 1572816602
+      md5: c069f66dafb901465d788af8687332e3.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2024:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -976,8 +976,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -986,8 +986,8 @@ stages:
     outs:
     - path: data/ground_truth/v2024
       hash: md5
-      md5: b205220624db1099c978d9eb805ed794.dir
-      size: 1572816602
+      md5: 3009138e2de895c90f2dba1b1766c141.dir
+      size: 18954148
       nfiles: 6136
   build_ground_truth@v2026:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
@@ -1028,8 +1028,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -1038,8 +1038,8 @@ stages:
     outs:
     - path: data/ground_truth/v2026
       hash: md5
-      md5: f6552012b2ed2728cbcfb62d794ab97e.dir
-      size: 1572816602
+      md5: 7c2ab42f6515c03ed5422fe3888ab2be.dir
+      size: 18954148
       nfiles: 6136
   check_ground_truth@v2001:
     cmd: python scripts/check_ground_truth.py --labels-dir 
@@ -1048,8 +1048,8 @@ stages:
     deps:
     - path: data/ground_truth/v2001
       hash: md5
-      md5: fe5445d7d2f8e3d4e6f4191c1a3691e3.dir
-      size: 1572816602
+      md5: e6f394b7b3d0cc55694b7d4c1c7fdffb.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1058,8 +1058,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2001_ground_truth_check_report.json
@@ -1073,8 +1073,8 @@ stages:
     deps:
     - path: data/ground_truth/v2006
       hash: md5
-      md5: 58ceb3516f30af3949d5c4809f8efb64.dir
-      size: 1572816602
+      md5: 04ac9afc9bc652a3c3c745a24e5a5f4a.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1083,8 +1083,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2006_ground_truth_check_report.json
@@ -1098,8 +1098,8 @@ stages:
     deps:
     - path: data/ground_truth/v2011
       hash: md5
-      md5: 405692388b3af7269cf6768a976bb097.dir
-      size: 115275676
+      md5: 139f729a595ceb51546261bcd9c6c618.dir
+      size: 2007508
       nfiles: 448
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1108,8 +1108,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2011_ground_truth_check_report.json
@@ -1123,8 +1123,8 @@ stages:
     deps:
     - path: data/ground_truth/v2016
       hash: md5
-      md5: 90faa7a86fa3abbf589f8c50528646f4.dir
-      size: 1572816602
+      md5: 4c8abe9ec16f28aa639a1506576e2ef7.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1133,8 +1133,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2016_ground_truth_check_report.json
@@ -1148,8 +1148,8 @@ stages:
     deps:
     - path: data/ground_truth/v2017
       hash: md5
-      md5: 32cd76ebfa7f5abe6e3890fda5232544.dir
-      size: 1572816602
+      md5: 88c3c945cf5796b157227b0fc4b705d6.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1158,8 +1158,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2017_ground_truth_check_report.json
@@ -1173,8 +1173,8 @@ stages:
     deps:
     - path: data/ground_truth/v2018
       hash: md5
-      md5: b08e5caf52fc51daf465d132bbbf9b4b.dir
-      size: 1572816602
+      md5: eaa0aacf251651559208a411e301ebc1.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1183,8 +1183,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2018_ground_truth_check_report.json
@@ -1198,8 +1198,8 @@ stages:
     deps:
     - path: data/ground_truth/v2019
       hash: md5
-      md5: 972c7e9da0bd61bc05b02611631a7f3f.dir
-      size: 1572816602
+      md5: ce5f94662bbd8dc27c59bdc55af46479.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1208,8 +1208,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2019_ground_truth_check_report.json
@@ -1223,8 +1223,8 @@ stages:
     deps:
     - path: data/ground_truth/v2020
       hash: md5
-      md5: 5283642e659c7121b2fe5fcacd8e1926.dir
-      size: 1572816602
+      md5: 8013e6b6dc82b8d295c0a028d334fcb6.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1233,8 +1233,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2020_ground_truth_check_report.json
@@ -1248,8 +1248,8 @@ stages:
     deps:
     - path: data/ground_truth/v2021
       hash: md5
-      md5: 3fc3710ddc4dc3c8fe74f754eb24c06e.dir
-      size: 1572816602
+      md5: 91125c8ac6a68e5fe60db0084b73ea60.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1258,8 +1258,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2021_ground_truth_check_report.json
@@ -1273,8 +1273,8 @@ stages:
     deps:
     - path: data/ground_truth/v2022
       hash: md5
-      md5: 282d7e797719f36b8f485020d8e57ec7.dir
-      size: 1572816602
+      md5: 9df2ca12d006ab9601a041bca436b3d5.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1283,8 +1283,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2022_ground_truth_check_report.json
@@ -1298,8 +1298,8 @@ stages:
     deps:
     - path: data/ground_truth/v2023
       hash: md5
-      md5: 57091754931d3f0b1a84df3e007183aa.dir
-      size: 1572816602
+      md5: c069f66dafb901465d788af8687332e3.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1308,8 +1308,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2023_ground_truth_check_report.json
@@ -1323,8 +1323,8 @@ stages:
     deps:
     - path: data/ground_truth/v2024
       hash: md5
-      md5: b205220624db1099c978d9eb805ed794.dir
-      size: 1572816602
+      md5: 3009138e2de895c90f2dba1b1766c141.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1333,8 +1333,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2024_ground_truth_check_report.json
@@ -1348,8 +1348,8 @@ stages:
     deps:
     - path: data/ground_truth/v2026
       hash: md5
-      md5: f6552012b2ed2728cbcfb62d794ab97e.dir
-      size: 1572816602
+      md5: 7c2ab42f6515c03ed5422fe3888ab2be.dir
+      size: 18954148
       nfiles: 6136
     - path: scripts/check_ground_truth.py
       hash: md5
@@ -1358,8 +1358,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: 71790b232d179853ac9f3e4b0e336582.dir
-      size: 92563
+      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
+      size: 93706
       nfiles: 8
     outs:
     - path: data/ground_truth/v2026_ground_truth_check_report.json
@@ -1373,8 +1373,8 @@ stages:
     deps:
     - path: data/ground_truth
       hash: md5
-      md5: c7ac86863f510a6aadce5e72129eacd3.dir
-      size: 20570518647
+      md5: 2b4c4018bc354e422e139434e7cfa0c9.dir
+      size: 257038577
       nfiles: 80230
     - path: data/raw/dpw_imagery
       hash: md5
@@ -1497,12 +1497,12 @@ stages:
       data/ground_truth/v2001 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2001 --map 
       out/viz_ground_truth/v2001_map.html --gallery-dir 
-      out/viz_ground_truth/v2001_gallery
+      out/viz_ground_truth/v2001_gallery --sample 500
     deps:
     - path: data/ground_truth/v2001
       hash: md5
-      md5: fe5445d7d2f8e3d4e6f4191c1a3691e3.dir
-      size: 1572816602
+      md5: e6f394b7b3d0cc55694b7d4c1c7fdffb.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2001
       hash: md5
@@ -1525,24 +1525,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2001_gallery
       hash: md5
-      md5: bd48c9768345a4ec4ba68994da200f9b.dir
-      size: 392089206
-      nfiles: 9206
+      md5: 15643d9d350d56bd64c14417b0f49a07.dir
+      size: 63566495
+      nfiles: 1502
     - path: out/viz_ground_truth/v2001_map.html
       hash: md5
-      md5: 6c07615ed5878db1ca2d5dff413071fe
-      size: 20933719
+      md5: 0c97f49ff13bc421e36b93cea6b40235
+      size: 3439758
   visualize_ground_truth@v2006:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2006 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2006 --map 
       out/viz_ground_truth/v2006_map.html --gallery-dir 
-      out/viz_ground_truth/v2006_gallery
+      out/viz_ground_truth/v2006_gallery --sample 500
     deps:
     - path: data/ground_truth/v2006
       hash: md5
-      md5: 58ceb3516f30af3949d5c4809f8efb64.dir
-      size: 1572816602
+      md5: 04ac9afc9bc652a3c3c745a24e5a5f4a.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2006
       hash: md5
@@ -1565,24 +1565,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2006_gallery
       hash: md5
-      md5: ee34ffb9a2956c3f6947349c8bcd49d3.dir
-      size: 420908937
-      nfiles: 9206
+      md5: cc8ceaa5fffa2a55cb185388ee1b3c07.dir
+      size: 68385987
+      nfiles: 1502
     - path: out/viz_ground_truth/v2006_map.html
       hash: md5
-      md5: 9cfc0b4cc45391633551655617a8252a
-      size: 20933719
+      md5: 00a8d04e21f341e773f727550fa9c14d
+      size: 3439758
   visualize_ground_truth@v2011:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2011 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2011 --map 
       out/viz_ground_truth/v2011_map.html --gallery-dir 
-      out/viz_ground_truth/v2011_gallery
+      out/viz_ground_truth/v2011_gallery --sample 500
     deps:
     - path: data/ground_truth/v2011
       hash: md5
-      md5: 405692388b3af7269cf6768a976bb097.dir
-      size: 115275676
+      md5: 139f729a595ceb51546261bcd9c6c618.dir
+      size: 2007508
       nfiles: 448
     - path: data/raw/dpw_imagery/DPW_ImageryCached2011
       hash: md5
@@ -1610,19 +1610,19 @@ stages:
       nfiles: 674
     - path: out/viz_ground_truth/v2011_map.html
       hash: md5
-      md5: 67b8ba8dec23055e211544dc2ff1df07
+      md5: df9e4577bddce7105f679d4c81e5d315
       size: 5686790
   visualize_ground_truth@v2016:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2016 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2016 --map 
       out/viz_ground_truth/v2016_map.html --gallery-dir 
-      out/viz_ground_truth/v2016_gallery
+      out/viz_ground_truth/v2016_gallery --sample 500
     deps:
     - path: data/ground_truth/v2016
       hash: md5
-      md5: 90faa7a86fa3abbf589f8c50528646f4.dir
-      size: 1572816602
+      md5: 4c8abe9ec16f28aa639a1506576e2ef7.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2016
       hash: md5
@@ -1645,24 +1645,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2016_gallery
       hash: md5
-      md5: 8404cb9c89c25984003fc8c2836fcbc5.dir
-      size: 435928941
-      nfiles: 9206
+      md5: 74b8da3e81b6cceb6f1fb53d174e51e5.dir
+      size: 70287096
+      nfiles: 1502
     - path: out/viz_ground_truth/v2016_map.html
       hash: md5
-      md5: 16acad4b549dbca1bc3d7b67c7f34bd2
-      size: 20933719
+      md5: af7875b5c29b773feb7811993b76f662
+      size: 3439758
   visualize_ground_truth@v2017:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2017 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2017 --map 
       out/viz_ground_truth/v2017_map.html --gallery-dir 
-      out/viz_ground_truth/v2017_gallery
+      out/viz_ground_truth/v2017_gallery --sample 500
     deps:
     - path: data/ground_truth/v2017
       hash: md5
-      md5: 32cd76ebfa7f5abe6e3890fda5232544.dir
-      size: 1572816602
+      md5: 88c3c945cf5796b157227b0fc4b705d6.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2017
       hash: md5
@@ -1685,24 +1685,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2017_gallery
       hash: md5
-      md5: 81a6bb151a6c80a6ab621a3da47e7ec7.dir
-      size: 402659274
-      nfiles: 9206
+      md5: ec8787f2207e21d6cc4e42053887214b.dir
+      size: 65203901
+      nfiles: 1502
     - path: out/viz_ground_truth/v2017_map.html
       hash: md5
-      md5: 3c2ac096ee73c235a3a22ebc6bd9514d
-      size: 20933719
+      md5: 4f017fdaeac58691bf18e74834716c06
+      size: 3439758
   visualize_ground_truth@v2018:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2018 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2018 --map 
       out/viz_ground_truth/v2018_map.html --gallery-dir 
-      out/viz_ground_truth/v2018_gallery
+      out/viz_ground_truth/v2018_gallery --sample 500
     deps:
     - path: data/ground_truth/v2018
       hash: md5
-      md5: b08e5caf52fc51daf465d132bbbf9b4b.dir
-      size: 1572816602
+      md5: eaa0aacf251651559208a411e301ebc1.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2018
       hash: md5
@@ -1725,24 +1725,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2018_gallery
       hash: md5
-      md5: cf35f1edf200bca126544f64e5a93a34.dir
-      size: 443675677
-      nfiles: 9206
+      md5: 21c3b574800ec436a76faf20a6f362bd.dir
+      size: 72282357
+      nfiles: 1502
     - path: out/viz_ground_truth/v2018_map.html
       hash: md5
-      md5: 50b8d790d53eb547a7d21036ee010d6f
-      size: 20933719
+      md5: 9b58662a31cf68f48e2006e486c2f1a5
+      size: 3439758
   visualize_ground_truth@v2019:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2019 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2019 --map 
       out/viz_ground_truth/v2019_map.html --gallery-dir 
-      out/viz_ground_truth/v2019_gallery
+      out/viz_ground_truth/v2019_gallery --sample 500
     deps:
     - path: data/ground_truth/v2019
       hash: md5
-      md5: 972c7e9da0bd61bc05b02611631a7f3f.dir
-      size: 1572816602
+      md5: ce5f94662bbd8dc27c59bdc55af46479.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2019
       hash: md5
@@ -1765,24 +1765,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2019_gallery
       hash: md5
-      md5: 8ad1f7133b4599afb9fcd5e4049cdcfa.dir
-      size: 406931928
-      nfiles: 9206
+      md5: e5dbab505c61cfe81648c7cb2144c12c.dir
+      size: 66100368
+      nfiles: 1502
     - path: out/viz_ground_truth/v2019_map.html
       hash: md5
-      md5: 9fc50a307af5a1c7bded583623910e11
-      size: 20933719
+      md5: c06fa64c32a7425846f0863c14c3b633
+      size: 3439758
   visualize_ground_truth@v2020:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2020 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2020 --map 
       out/viz_ground_truth/v2020_map.html --gallery-dir 
-      out/viz_ground_truth/v2020_gallery
+      out/viz_ground_truth/v2020_gallery --sample 500
     deps:
     - path: data/ground_truth/v2020
       hash: md5
-      md5: 5283642e659c7121b2fe5fcacd8e1926.dir
-      size: 1572816602
+      md5: 8013e6b6dc82b8d295c0a028d334fcb6.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2020
       hash: md5
@@ -1805,24 +1805,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2020_gallery
       hash: md5
-      md5: 09ebc603e27600cfab36fca60df933f5.dir
-      size: 389327738
-      nfiles: 9206
+      md5: 9fbbcb34a4f6c4a6dde31adc672c259a.dir
+      size: 63123822
+      nfiles: 1502
     - path: out/viz_ground_truth/v2020_map.html
       hash: md5
-      md5: 4eac38076ff28817ddf9b5754de55266
-      size: 20933719
+      md5: dac92b2435ec115ef7667d4fcdd7487b
+      size: 3439758
   visualize_ground_truth@v2021:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2021 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2021 --map 
       out/viz_ground_truth/v2021_map.html --gallery-dir 
-      out/viz_ground_truth/v2021_gallery
+      out/viz_ground_truth/v2021_gallery --sample 500
     deps:
     - path: data/ground_truth/v2021
       hash: md5
-      md5: 3fc3710ddc4dc3c8fe74f754eb24c06e.dir
-      size: 1572816602
+      md5: 91125c8ac6a68e5fe60db0084b73ea60.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2021
       hash: md5
@@ -1845,24 +1845,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2021_gallery
       hash: md5
-      md5: 26f70cab43d45de476e1a81cd3e7db98.dir
-      size: 418292545
-      nfiles: 9206
+      md5: b4280b3b6a0837bbef8db147920a290b.dir
+      size: 67901183
+      nfiles: 1502
     - path: out/viz_ground_truth/v2021_map.html
       hash: md5
-      md5: fc71ae07b7d4f637b533a62183a9914a
-      size: 20933719
+      md5: 54208970470fa3ea70676c1a492b68ed
+      size: 3439758
   visualize_ground_truth@v2022:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2022 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2022 --map 
       out/viz_ground_truth/v2022_map.html --gallery-dir 
-      out/viz_ground_truth/v2022_gallery
+      out/viz_ground_truth/v2022_gallery --sample 500
     deps:
     - path: data/ground_truth/v2022
       hash: md5
-      md5: 282d7e797719f36b8f485020d8e57ec7.dir
-      size: 1572816602
+      md5: 9df2ca12d006ab9601a041bca436b3d5.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2022
       hash: md5
@@ -1885,24 +1885,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2022_gallery
       hash: md5
-      md5: 750bce14a3594153e9ab7800f2f4b494.dir
-      size: 398667211
-      nfiles: 9206
+      md5: 03b9e19a1ac3faea305e9d9fdf07f8bd.dir
+      size: 65067500
+      nfiles: 1502
     - path: out/viz_ground_truth/v2022_map.html
       hash: md5
-      md5: 9f9d3df2e7c951e2e62864dbd6edd03c
-      size: 20933719
+      md5: ea5c3237adf0fd090d6c6a83ad130fc8
+      size: 3439758
   visualize_ground_truth@v2023:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2023 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2023 --map 
       out/viz_ground_truth/v2023_map.html --gallery-dir 
-      out/viz_ground_truth/v2023_gallery
+      out/viz_ground_truth/v2023_gallery --sample 500
     deps:
     - path: data/ground_truth/v2023
       hash: md5
-      md5: 57091754931d3f0b1a84df3e007183aa.dir
-      size: 1572816602
+      md5: c069f66dafb901465d788af8687332e3.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2023
       hash: md5
@@ -1925,24 +1925,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2023_gallery
       hash: md5
-      md5: 036a0b97d25b98dbb4ae0a48ae40012c.dir
-      size: 377390588
-      nfiles: 9206
+      md5: 1b74795c0b37d9a8d7577c3e07435b50.dir
+      size: 61682508
+      nfiles: 1502
     - path: out/viz_ground_truth/v2023_map.html
       hash: md5
-      md5: 13ada5bf4391e9d1b96271febe76f337
-      size: 20933719
+      md5: bacff617992b021987a2a5973774293e
+      size: 3439758
   visualize_ground_truth@v2024:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2024 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2024 --map 
       out/viz_ground_truth/v2024_map.html --gallery-dir 
-      out/viz_ground_truth/v2024_gallery
+      out/viz_ground_truth/v2024_gallery --sample 500
     deps:
     - path: data/ground_truth/v2024
       hash: md5
-      md5: b205220624db1099c978d9eb805ed794.dir
-      size: 1572816602
+      md5: 3009138e2de895c90f2dba1b1766c141.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2024
       hash: md5
@@ -1965,24 +1965,24 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2024_gallery
       hash: md5
-      md5: 8d53e325a04c77b49b45ac8460defc6e.dir
-      size: 402596318
-      nfiles: 9206
+      md5: 10f8ab7e7111fa41e85e480fde2a8356.dir
+      size: 65830726
+      nfiles: 1502
     - path: out/viz_ground_truth/v2024_map.html
       hash: md5
-      md5: efe82c22476bd427159b260f7591ae01
-      size: 20933719
+      md5: 9144788fd04608c9cbcf40dc0511a43f
+      size: 3439758
   visualize_ground_truth@v2026:
     cmd: python scripts/visualize_ground_truth.py --labels-dir 
       data/ground_truth/v2026 --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2026 --map 
       out/viz_ground_truth/v2026_map.html --gallery-dir 
-      out/viz_ground_truth/v2026_gallery
+      out/viz_ground_truth/v2026_gallery --sample 500
     deps:
     - path: data/ground_truth/v2026
       hash: md5
-      md5: f6552012b2ed2728cbcfb62d794ab97e.dir
-      size: 1572816602
+      md5: 7c2ab42f6515c03ed5422fe3888ab2be.dir
+      size: 18954148
       nfiles: 6136
     - path: data/raw/dpw_imagery/DPW_ImageryCached2026
       hash: md5
@@ -2005,13 +2005,13 @@ stages:
     outs:
     - path: out/viz_ground_truth/v2026_gallery
       hash: md5
-      md5: b8795fd82f8fe34e60ba954bd50bcb63.dir
-      size: 385670371
-      nfiles: 9206
+      md5: da7d6c5f7f6fd40a9b7811b61ddfec37.dir
+      size: 62749345
+      nfiles: 1502
     - path: out/viz_ground_truth/v2026_map.html
       hash: md5
-      md5: a52d4a284d35018c0cad3fe4f7d74653
-      size: 20933719
+      md5: c86414585a1ee7c0a95e7903f897a2c1
+      size: 3439758
   train_segmentation:
     cmd: python scripts/train_mask2former.py --params params.yaml --manifest 
       data/segmentation/splits.jsonl --checkpoint-dir models/mask2former 
@@ -2020,8 +2020,8 @@ stages:
     deps:
     - path: data/ground_truth
       hash: md5
-      md5: c7ac86863f510a6aadce5e72129eacd3.dir
-      size: 20570518647
+      md5: 2b4c4018bc354e422e139434e7cfa0c9.dir
+      size: 257038577
       nfiles: 80230
     - path: data/raw/dpw_imagery
       hash: md5
@@ -2039,8 +2039,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
-      md5: 89655d393f8b186e7c5a8ca21d318393
-      size: 11880
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2109,25 +2109,25 @@ stages:
     outs:
     - path: models/mask2former
       hash: md5
-      md5: ed87c144ba855cef8f591a5482454303.dir
-      size: 759567127
+      md5: fd05168d7dc348169ef1ffecbab8d278.dir
+      size: 759567383
       nfiles: 2
     - path: out/segmentation/tb
       hash: md5
-      md5: bf5f4a94c4316ce385edd0550e2ae6dc.dir
-      size: 16699874
-      nfiles: 1
+      md5: 11a7b2b9c0ebd6808ed002b328506321.dir
+      size: 18284633
+      nfiles: 2
     - path: out/segmentation/train/dataset_preview.png
       hash: md5
-      md5: a865c6746f8fbb850868ba73c0ac10da
-      size: 3809717
+      md5: b7fb2a3bed6e30152ca2e3ac0906f1de
+      size: 3854870
     - path: out/segmentation/train/train_log.csv
       hash: md5
-      md5: 18b726c2efa072d4c758b34d1eae5060
-      size: 2574
+      md5: 528aa340471a3dd33c82198bf27486ab
+      size: 2699
     - path: out/segmentation/train/train_metrics.json
       hash: md5
-      md5: 988042a5c622c84ee406109d074d25bd
+      md5: d92c6fdf0f99096748044e54712b7466
       size: 1398
   evaluate_segmentation:
     cmd: python scripts/evaluate_segmentation.py --params params.yaml --manifest
@@ -2136,8 +2136,8 @@ stages:
     deps:
     - path: data/ground_truth
       hash: md5
-      md5: c7ac86863f510a6aadce5e72129eacd3.dir
-      size: 20570518647
+      md5: 2b4c4018bc354e422e139434e7cfa0c9.dir
+      size: 257038577
       nfiles: 80230
     - path: data/raw/dpw_imagery
       hash: md5
@@ -2159,8 +2159,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
-      md5: 89655d393f8b186e7c5a8ca21d318393
-      size: 11880
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
@@ -2302,8 +2302,8 @@ stages:
     deps:
     - path: data/ground_truth
       hash: md5
-      md5: c7ac86863f510a6aadce5e72129eacd3.dir
-      size: 20570518647
+      md5: 2b4c4018bc354e422e139434e7cfa0c9.dir
+      size: 257038577
       nfiles: 80230
     - path: data/raw/dpw_imagery
       hash: md5
@@ -2341,7 +2341,7 @@ stages:
       size: 1754155
     - path: out/segmentation/train/train_metrics.json
       hash: md5
-      md5: 988042a5c622c84ee406109d074d25bd
+      md5: d92c6fdf0f99096748044e54712b7466
       size: 1398
     - path: scripts/visualize_segmentation.py
       hash: md5
@@ -2350,8 +2350,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
-      md5: 89655d393f8b186e7c5a8ca21d318393
-      size: 11880
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2391,6 +2391,6 @@ stages:
     outs:
     - path: out/segmentation/viz
       hash: md5
-      md5: febf1ec6df1653542db4cfd0d9677fe0.dir
-      size: 13576372
+      md5: 24f12b6d288989aff7cc77872f8e8e5a.dir
+      size: 13576437
       nfiles: 58

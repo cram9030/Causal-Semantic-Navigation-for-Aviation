@@ -745,7 +745,8 @@ is a signal the filter or layer pin needs re-checking.
 ### Storage format
 
 One 2-band `uint32` GeoTIFF per tile (band 1 semantic class id, band 2
-instance id), pixel-aligned to that tile's source imagery, plus a JSON
+instance id; lossless DEFLATE with `PREDICTOR=2`, ~3.6 KB/tile versus
+~510 KB uncompressed), pixel-aligned to that tile's source imagery, plus a JSON
 sidecar (`SegmentInfo` per instance id, plus provenance: which streets file
 and which imagery file produced it). This is deliberately close to COCO
 panoptic's own "id-encoded raster + segments_info" shape, so a later
@@ -788,7 +789,7 @@ look at a lot of them quickly:
    `folium.GeoJson` layer holding a whole `FeatureCollection`, never one
    Python object per shape - see "Memory-safe by design" below for why that
    matters at scale.
-3. **`csnav.viz.ground_truth_gallery`** - the exhaustive per-tile view, a
+3. **`csnav.viz.ground_truth_gallery`** - the per-tile view, a
    self-contained static HTML page (no server). Two pixel-aligned PNGs per
    tile (imagery, and a transparent-background label overlay) are stacked
    with a CSS-adjustable opacity slider in the browser, rather than one
@@ -803,6 +804,18 @@ look at a lot of them quickly:
 
 `scripts/visualize_ground_truth.py` wires both views up from one labels
 directory + its paired imagery directory.
+
+**The DVC stage renders a sample, not the whole set.** `dvc.yaml`'s
+`visualize_ground_truth` passes `--sample ${ground_truth.viz_sample}`
+(default 500 evenly spaced tiles per vintage, in `params.yaml`). The views
+themselves scale fine, but their *output* does not: the gallery writes three
+PNGs per tile (~130 KB/tile) and the map one feature set per tile, which at
+the full pilot AOI (~258k tiles per vintage) is ~35 GB and ~770k files per
+vintage, plus a page no browser can open. Every-tile verification is
+`check_ground_truth`'s job; the gallery is for spot checks. For an
+exhaustive look at a small AOI, raise `viz_sample` above the tile count;
+for a specific region, run the script directly with `--limit`/`--sample`
+or over a `--manifest`-scoped label set.
 
 ### Memory-safe by design
 

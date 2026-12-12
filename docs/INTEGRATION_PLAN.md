@@ -284,7 +284,7 @@ src/csnav/data/ground_truth/
 
 src/csnav/viz/
 ├── ground_truth_view.py     # folium review map (vectorized straight back out of the label rasters)
-└── ground_truth_gallery.py  # static paged HTML QA gallery for exhaustive per-tile review
+└── ground_truth_gallery.py  # static paged HTML QA gallery for per-tile review (DVC stage renders a bounded sample)
 ```
 
 `GroundTruthBuilder.rasterize()` (§7's UML) is a pure function of geometry,

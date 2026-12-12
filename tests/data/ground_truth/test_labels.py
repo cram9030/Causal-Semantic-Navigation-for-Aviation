@@ -80,3 +80,45 @@ def test_segment_info_round_trips_through_dict():
         width_m=5.5, default_width_used=True, attributes={"OBJECTID": 42, "STREETNAME": "Main St", "WIDTH": 18.0},
     )
     assert SegmentInfo.from_dict(segment.to_dict()) == segment
+
+
+def test_save_writes_lossless_deflate_geotiff(tmp_path, tile, transform):
+    import rasterio
+
+    label = _label(tile, transform)
+    raster_path, _ = label.save(tmp_path)
+
+    with rasterio.open(raster_path) as src:
+        assert src.compression is not None and src.compression.value == "DEFLATE"
+        assert src.tags(ns="IMAGE_STRUCTURE").get("PREDICTOR") == "2"
+        assert src.dtypes == ("uint32", "uint32")
+    loaded = PanopticLabel.load(raster_path)
+    assert np.array_equal(loaded.semantic, label.semantic)
+    assert np.array_equal(loaded.instance, label.instance)
+
+
+def test_save_replaces_rather_than_writes_through_a_hardlinked_file(tmp_path, tile, transform):
+    """Overwriting a label must not modify a DVC-cache file hardlinked to it."""
+    import os
+    import stat
+
+    label = _label(tile, transform)
+    raster_path, sidecar_path = label.save(tmp_path / "ws")
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    cached = {}
+    for path in (raster_path, sidecar_path):
+        link = cache_dir / path.name
+        os.link(path, link)
+        cached[link] = link.read_bytes()
+        path.chmod(stat.S_IREAD)  # DVC makes linked outputs read-only
+
+    changed = PanopticLabel(
+        tile=label.tile, semantic=np.zeros_like(label.semantic), instance=np.zeros_like(label.instance),
+        transform=label.transform, crs=label.crs, segments=(), streets_source="other.geojson",
+    )
+    changed.save(tmp_path / "ws")
+
+    for link, original in cached.items():
+        assert link.read_bytes() == original
+    assert not PanopticLabel.load(raster_path).semantic.any()

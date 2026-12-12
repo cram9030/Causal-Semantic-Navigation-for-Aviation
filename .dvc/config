@@ -1,4 +1,6 @@
 [core]
     remote = storage
+[cache]
+    type = hardlink
 ['remote "storage"']
     url = ../data/dvc-storage
