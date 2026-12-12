@@ -16,7 +16,7 @@ particular moves fast enough that an unpinned install can silently jump to
 a much larger/newer CUDA stack between one setup and the next).
 
 ```bash
-uv sync --extra dev --extra viz --extra dvc
+uv sync --extra dev --extra viz --extra dvc --extra causal
 ```
 
 This creates `.venv` and installs the project into it editable, matching
@@ -49,7 +49,7 @@ that case.
 Open the repo in VS Code and choose **Dev Containers: Reopen in Container**,
 or run `devcontainer up` from the [Dev Containers CLI](https://github.com/devcontainers/cli).
 On first build, `.devcontainer/post-create.sh` installs the project
-(`uv sync --extra dev --extra viz --extra ml --extra dvc`, from `uv.lock`)
+(`uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal`, from `uv.lock`)
 and prints whether a GPU is visible.
 It also raises `/dev/shm` to 8 GB (`runArgs: --shm-size=8g`): Docker's 64 MB
 default is too small for PyTorch DataLoader workers and crashes training with
@@ -74,7 +74,7 @@ outside the pinned AOI/config, or while developing a script itself - each
 phase doc linked below documents that path too.
 
 ```bash
-uv sync --extra dev --extra dvc --extra viz
+uv sync --extra dev --extra dvc --extra viz --extra causal
 uv run dvc repro          # (re)run every stage whose script/deps/params changed
 uv run dvc dag             # show the pipeline graph
 uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
@@ -297,7 +297,7 @@ stages after `build_ground_truth`; training needs a GPU and a one-time
 pretrained-weights download:
 
 ```bash
-uv sync --extra dev --extra viz --extra ml --extra dvc
+uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
 uv run dvc repro visualize_segmentation   # splits -> train -> evaluate -> priors -> report
 uv run dvc metrics show                   # split / train / eval headline numbers
 uv run dvc plots show                     # per-epoch training curves
