@@ -1,96 +1,100 @@
 # Phase 3 plan: road-feature extraction and the slice-local SCM
 
-**Status: proposal, revision 2, for review before implementation.** Nothing
-here is built yet.
+**Status: proposal, revision 3, for review before implementation.** Nothing
+here is built yet. §6 is the mathematical reference that later sessions
+implement against. Three of its choices are still marked **pending
+confirmation**; §12 lists them.
 
-**What changed from revision 1.** The predicted state is an *input* to feature
-extraction, and the SCM's job is to *identify landmarks*, not to estimate the
-state.
-- The predicted height sets the image scale used to turn pixel widths into
-  meters. Width no longer feeds height.
-- The SCM decides which mapped road or intersection each detection is, with a
-  likelihood.
-- A separate localization step turns the identified landmarks' known
-  geometry into the estimate of `x(t)`.
-- Sensitivity studies and the infrastructure issues found while planning are
-  deferred to their own plans. This plan is about getting every component
-  working end to end.
+**The approach in one paragraph.** At runtime each slice runs five nodes.
+1. **Predict** gives x̂(t).
+2. **Possible roads** looks up the candidate landmarks from the pinned
+   manifest.
+3. **Features** runs Mask2Former and extracts road and intersection features,
+   using x̂(t)'s height and pose to convert pixels to meters.
+4. **Match** uses DoWhy-GCM mechanisms to score which candidate landmark each
+   detection is.
+5. **Localization reconstruction**, the §3.4 *Posterior* node, produces two
+   outputs from the same conditioning set:
+   - the state estimate x(t);
+   - a **binary integrity flag** I(t), together with the probability that
+     the landmarks were identified correctly.
 
-Phase 3 (`INTEGRATION_PLAN.md` §5) encodes the per-slice DAG (§3.4) in
-DoWhy-GCM and fits mechanisms for Predict, Possible roads, Match and
-Posterior. Mask2Former's output is a panoptic *mask* (road and intersection
-instances), and the manifest holds CSJ *centerlines and attributes*. Nothing
-can be matched until both are turned into the same **features**.
+Both outputs feed the next slice.
 
-This document proposes:
-- the runtime flow;
-- which features to extract, and how;
-- how the SCM uses them to identify landmarks;
-- how localization uses the identified landmarks;
-- which visualizations to build.
+Revision history:
+- **r1** treated pixel width as a height measurement, and treated the SCM as
+  the state estimator.
+- **r2** moved localization outside the SCM.
+- **r3** puts localization back inside the SCM as the Posterior node, as
+  `INTEGRATION_PLAN.md` §3.4 intended, with state and integrity outputs.
+  Sensitivity studies remain deferred (§13).
 
-- [1. Runtime flow](#1-runtime-flow)
+- [1. The slice SCM at a glance](#1-the-slice-scm-at-a-glance)
 - [2. What we start from](#2-what-we-start-from)
 - [3. Observation geometry](#3-observation-geometry)
 - [4. Feature catalog](#4-feature-catalog)
 - [5. Extraction algorithm](#5-extraction-algorithm)
-- [6. The slice SCM: landmark identification](#6-the-slice-scm-landmark-identification)
-- [7. Localization: from identified landmarks to x(t)](#7-localization-from-identified-landmarks-to-xt)
-- [8. Where the fitting data comes from](#8-where-the-fitting-data-comes-from)
-- [9. Visualizations](#9-visualizations)
-- [10. Code layout, config and DVC](#10-code-layout-config-and-dvc)
-- [11. Tests](#11-tests)
-- [12. Implementation order](#12-implementation-order)
+- [6. Mathematical formulation](#6-mathematical-formulation)
+- [7. Where the fitting data comes from](#7-where-the-fitting-data-comes-from)
+- [8. Visualizations](#8-visualizations)
+- [9. Code layout, config and DVC](#9-code-layout-config-and-dvc)
+- [10. Tests](#10-tests)
+- [11. Implementation order](#11-implementation-order)
+- [12. Pending confirmation](#12-pending-confirmation)
 - [13. Deferred: separate plans](#13-deferred-separate-plans)
 
 ---
 
-## 1. Runtime flow
+## 1. The slice SCM at a glance
 
-```
-x(t-1) estimate ──► Predict x̂(t) ──────────────┬──────────────────────────────┐
-                    (deterministic: lat, lon,  │                              │
-                     height, arc length;       ▼                              │
-                     attitude from AHRS)   Possible roads                     │
-                                           = manifest ∩ FOV(x̂(t), tube)       │
-                                               │ candidate landmarks          │
-camera frame ──► Mask2Former ──► extract ──────┤ + their known geometry       │
-                 (pixels)       features      ▼                              │
-                                (px → m     Slice SCM: which landmark is      │
-                                 using x̂(t)) each detection?                  │
-                                               │ P(identity) per detection,   │
-                                               │ MAP association, P(correct)  │
-                                               ▼                              │
-                                           Localization ◄────────── prior x̂(t)┘
-                                           (known landmark geometry ↔ image)
-                                               │
-                                               ▼
-                           x(t) estimate (WGS84) + integrity ingredients
-                           (covariance, P(correct landmark) per landmark and joint)
-                                               │
-                                               ▼
-                                         x(t+1) prior
-```
+### One slice
 
-The four §3.4 nodes keep their meaning:
-- **Predict x(t)**: unchanged, deterministic (core decision 5). Its height and
-  attitude are what convert image measurements to meters.
-- **Possible roads**: unchanged. It is a lookup against the pinned manifest
-  for the FOV at the predicted state, widened by the tube.
-- **Mask2Former match**: this is now the **identification** step. It produces
-  likelihoods over *which manifest landmark* each detection is (or a false
-  positive).
-- **Posterior**: this is now two parts:
-  - the posterior over landmark identities, which is the SCM's output;
-  - the state estimate that localization computes from those identities.
+![Per-slice DAG](figures/phase3_slice_dag.svg)
 
-Integrity ingredients include **the probability that each landmark was
-identified correctly**, because a wrong identification is the failure mode
-that moves the position estimate without inflating its covariance.
+### The chain of slices
 
-This refines the wording of `INTEGRATION_PLAN.md` §3.1, §3.4 and §3.5, which
-describe the SCM as estimating `x_t` directly. Updating that text is part of
-step 1 in §12.
+![Slice chain](figures/phase3_chain_dag.svg)
+
+The figures are generated by `docs/figures/make_phase3_dag_figures.py`. The
+tables below carry the same structure in text, so sessions that cannot view
+images still have the full graph.
+
+### Nodes
+
+| Node | §3.4 name | Inputs (parents) | Outputs | Mechanism | Fitted? |
+|---|---|---|---|---|---|
+| N1 | Predict x(t) | x_{t-1}, P_{t-1}, I_{t-1} (previous slice); Δt; attitude a_t | x̂_t, Σ̂_t, arc length s_t | constant-velocity arc-length progress along the active trajectory (§6.2) | no (core decision 5) |
+| N2 | Possible roads | x̂_t, Σ̂_t; a_t; pinned manifest M_w | candidate set C_t with attributes and known geometry | lookup: M_w ∩ dilated FOV (§6.3) | no (core decision 3) |
+| N3 | Mask2Former (feature side) | camera image I_t; x̂_t, a_t | features f_t (metric, via ĥ_t); pixel observations u_d | Mask2Former + deterministic extraction (§5, §6.4) | no (network trained in Phase 2) |
+| N4 | Mask2Former match | f_t; C_t attributes; x̂_t, Σ̂_t; Phase 2 noise priors | per-detection identity posteriors π_{d,k}; K-best association hypotheses θ with P(θ \| f) | class-tied noise and detection mechanisms (§6.5) | **yes**: DoWhy-GCM |
+| N5 | Posterior x(t) = localization reconstruction | hypotheses from N4; u_d from N3; known geometry of C_t from N2; x̂_t, Σ̂_t, a_t from N1 | **state** x_t, P_t; **integrity** I_t ∈ {0, 1}, P_CA, PL_t | per-hypothesis least squares, hypothesis weights, integrity tests (§6.6) | no |
+
+The **true state** x_t^true is a latent parent of the image. It is known only
+in simulation, where it is used to fit N4 (§7).
+
+### Edges
+
+| From | To | Carries |
+|---|---|---|
+| previous slice | N1 | x_{t-1}, P_{t-1}, I_{t-1} |
+| Δt, attitude | N1 | elapsed time; a_t (passed on along the prediction bus) |
+| N1 | N2 | x̂_t, Σ̂_t (where to look, and how far to widen the search) |
+| manifest M_w | N2 | candidate landmarks and their CSJ attributes |
+| N1 | N3 | ĥ_t (meters-per-pixel scale), x̂_t, a_t (projection) |
+| image I_t | N3 | pixels |
+| N2 | N4 | candidate attributes (FOCWIDTH, bearing, position, legs) |
+| N3 | N4 | features f_d |
+| noise priors | N4 | P_D, λ_FP, class-swap Dirichlet (conjugate priors) |
+| N1 | N4 | x̂_t, Σ̂_t (expected features, gates) |
+| N4 | N5 | hypotheses θ, P(θ \| f) |
+| N2 | N5 | known geometry of C_t (centerlines, junction points) |
+| N3 | N5 | pixel observations u_d |
+| N1 | N5 | prior x̂_t, Σ̂_t, a_t |
+| N5 | next slice | x_t, P_t, I_t |
+
+Every edge points forward (N1 → … → N5), so the slice graph is acyclic. N5's
+geometric consistency feeds into the association weights *inside* N5 (§6.6);
+N4 never reads N5's output.
 
 ---
 
@@ -107,18 +111,16 @@ image's pixel grid:
 - A ROAD instance is a CSJ centerline buffered by `FOCWIDTH` with flat caps,
   with contiguous rows of the same street merged into one ribbon.
 - An INTERSECTION instance is a **circle** at the derived junction, with
-  radius = max(3 m, half the widest crossing road). It is drawn over the road
+  radius = max(3 m, half the widest crossing road), drawn over the road
   pixels.
 
 So the disc carries the junction's location but nothing about its legs. Leg
-count and leg bearings must come from the road ribbons that touch the disc
-(§5).
+count and leg bearings come from the road ribbons that touch it (§5).
 
 **Manifest side** (`csnav.trajectory.manifest`): each `ManifestLandmark` holds
 the clipped centerline (WGS84), `width` (m, from `FOCWIDTH`), `offset` (m) and
 the raw CSJ `attributes`. Each `ManifestIntersection` holds its position and
-the `segment_ids` meeting there. This known, surveyed geometry is what
-localization (§7) uses once a detection has been identified.
+the `segment_ids` meeting there. This known geometry is what N5 uses.
 
 **CSJ attributes**, using the example record (`OBJECTID 13`, Luther Dr):
 
@@ -145,10 +147,9 @@ meters.
 
 ## 3. Observation geometry
 
-The scenario camera is 60° horizontal × 45° vertical, nadir, level. Pixel
-counts are not in the config yet. A **4096 × 3072 placeholder** goes into the
-scenario `conops.camera` block so the pipeline runs; choosing a real sensor
-is deferred (§13).
+The scenario camera is 60° horizontal × 45° vertical, nadir, level. A
+**4096 × 3072 pixel placeholder** goes into `conops.camera` so the pipeline
+runs; choosing a real sensor is deferred (§13).
 
 | AGL | Footprint (m) | GSD @ 4096 px | 6 m residential road | 13.1 m road (example) | Intersections in view, downtown grid (~80-150 m blocks) |
 |---|---|---|---|---|---|
@@ -156,361 +157,487 @@ is deferred (§13).
 | 1000 ft (305 m) | 352 × 252 | 8.6 cm | 70 px | 153 px | ~6-12 |
 | 4000 ft (1219 m) | 1408 × 1010 | 34 cm | 17 px | 38 px | ~60-150 |
 
-**How the predicted state enters measurement.** Every metric feature is
-converted using the predicted state:
-- a width in meters is `width_px × GSD`, with GSD taken from the predicted
-  height at that pixel;
-- an offset or position in meters comes from projecting the pixel to the
-  ground through the predicted pose.
+**The predicted state sets the scale.** N3 converts every metric feature
+using x̂_t:
+- a width in meters is pixels × GSD at the predicted height;
+- a position comes from projecting the pixel through the predicted pose.
 
-So **an error in x̂(t) becomes an error in the features**:
-- A height error scales every metric measurement proportionally. A 10 %
-  height error is a 10 % width error: 13.1 m reads as 11.8-14.4 m.
+So an error in x̂_t becomes a feature error:
+- A height error scales all metric features proportionally. A 10 % height
+  error is a 10 % width error: 13.1 m reads as 11.8-14.4 m.
 - A horizontal error shifts every projected position by the same vector.
 
-The identification mechanisms (§6) are fitted on simulated frames where x̂(t)
-differs from the truth by realistic amounts, so this error is part of the
-fitted noise rather than ignored. Features that do not depend on the
-prediction (bearings, leg counts, width *ratios*) are kept separately because
-they stay informative when the prediction is poor.
+N4's mechanisms account for both (§6.5). Bearings, leg counts and width
+*ratios* do not depend on the prediction, so they stay informative when it is
+poor.
 
-**What identified landmarks give localization:**
+**What identified landmarks give N5:**
 - A road constrains position perpendicular to itself only. Position along it
   cannot be seen (the aperture problem).
 - An intersection, or two non-parallel roads, constrain both horizontal
   directions.
-- At 200 ft the frame often holds a single road and no intersection. The
-  estimate then stays at the prediction along the road, and the covariance
-  should say so.
+- At 200 ft the frame often holds one road and no intersection. The estimate
+  along that road then stays at the prediction, and P_t and the integrity
+  flag must show it.
 
-Attitude (roll, pitch, yaw) is **not in the state**. It is treated as a known
-input: from AHRS, and at first the trajectory tangent heading, level.
+Attitude is **not in the state**. It is a known input, from AHRS, and at first
+the trajectory tangent heading, level.
 
 ---
 
 ## 4. Feature catalog
 
-Every identification feature has two sides:
-- **observed**: extracted from the mask and converted with x̂(t);
-- **expected**: from the candidate landmark's manifest record, projected
-  through x̂(t).
+Every N4 feature has two sides:
+- **observed**: from the mask, converted with x̂_t (N3);
+- **expected**: from the candidate's manifest record, projected through x̂_t.
 
-The **Use** column says where a feature is consumed: **ID** is the SCM's
-identification (§6) and **Loc** is localization (§7). Frames (image px vs.
-ground ENU m) are explicit in the types, per CLAUDE.md.
+The **Used by** column says which node consumes the feature. Frames (image px
+vs. ground ENU m) are explicit in the types, per CLAUDE.md.
 
 ### Tier 1: required
 
-| # | Feature | Observed | Expected (candidate landmark) | Use | Main noise sources |
+| # | Feature | Observed | Expected (candidate) | Used by | Main noise sources |
 |---|---|---|---|---|---|
-| F1 | **Road centerline** (polyline, image px) | pruned skeleton of the road instance, simplified | `ManifestLandmark.parts` projected to the image through x̂(t) | **Loc**: sampled centerline points become point-to-line correspondences | occlusion shifts the skeleton toward the visible side; mask edge noise |
-| F1a | ↳ perpendicular offset from the predicted nadir point (m) | signed distance from the projected line | the same, from the manifest line | **ID** (gated by the tube radius) | F1 noise + x̂(t) horizontal error |
-| F1b | ↳ bearing (mod 180°) | principal direction of the centerline | manifest segment bearing | **ID** (prediction-independent apart from yaw) | short or curved visible stretch |
-| F1c | ↳ visible length, border truncation | length inside the frame; which ends touch the border | expected clipped length | **ID** (weak) | occlusion; instance splitting |
-| F2 | **Road width** (compare to `FOCWIDTH`) | robust statistic of 2 × distance-transform along the skeleton interior (px), × GSD(x̂ height) (m) | `FOCWIDTH × 0.3048` (m) | **ID** | **one-sided**: occlusion only narrows; sidewalk bleed only widens. Not Gaussian. Height error in x̂ scales it. Default-width (6 m) roads carry no width information |
-| F3 | **Detection score** | `PanopticInstance.score` | n/a | **ID**: false-positive vs. real | calibration shift at flight GSD |
+| F1 | **Road centerline** (image px polyline) | pruned skeleton of the road instance, simplified | `ManifestLandmark.parts` | **N5**: sampled points → point-to-line residuals | occlusion shifts the skeleton toward the visible side; mask edge noise |
+| F1a | ↳ perpendicular offset from the predicted nadir point (m) | signed distance to the projected line | the same, from the manifest line | **N4** (gated by the tube) | F1 noise + x̂_t horizontal error |
+| F1b | ↳ bearing (mod 180°) | principal direction of the centerline | manifest bearing | **N4** | short or curved visible stretch |
+| F1c | ↳ visible length, border truncation | length in frame; ends touching the border | expected clipped length | **N4** (weak) | occlusion; instance splitting |
+| F2 | **Road width** vs. `FOCWIDTH` | robust statistic of 2 × distance-transform along the skeleton interior (px) × GSD at x̂_t (m) | `0.3048 × FOCWIDTH` (m) | **N4** | **one-sided**: occlusion only narrows; sidewalk bleed only widens. Height error in x̂_t scales it. Default-width (6 m) roads carry no width information |
+| F3 | **Detection score** | `PanopticInstance.score` | n/a | **N4**: real vs. false positive | calibration shift at flight GSD |
 
 ### Tier 2: recommended for the first implementation
 
-| # | Feature | Observed | Expected | Use | Notes |
+| # | Feature | Observed | Expected | Used by | Notes |
 |---|---|---|---|---|---|
-| F4 | **Intersection position** | centroid of the intersection instance (px; m via x̂(t)) | `ManifestIntersection` lat/lon | **ID** (gated) and **Loc**: point-to-point correspondence, fixing both horizontal directions | disc radius ≥ half the widest road, so the centroid is well defined |
-| F5 | **Intersection leg count** | road skeleton branches entering the disc | `len(segment_ids)`, cross-checked with CSJ `INTERSECTIONTYPE` where joined | **ID** | prediction-independent; fitted confusion matrix |
-| F6 | **Leg bearings** (sorted inter-leg angles) | bearings of skeleton branches at the disc | manifest segment bearings at the junction | **ID** | inter-leg angles are heading-invariant |
-| F7 | **Local topology** | graph: discs = nodes, road instances = edges | manifest subgraph via shared `segment_ids` | **ID**: joint association across detections | the strongest disambiguator; used in the joint step (§6.3), not as its own node |
+| F4 | **Intersection position** | centroid of the intersection instance (px; m via x̂_t) | `ManifestIntersection` lat/lon | **N4** (gated) and **N5** (point-to-point residual, both horizontal directions) | disc radius ≥ half the widest road, so the centroid is well defined |
+| F5 | **Leg count** | road skeleton branches entering the disc | `len(segment_ids)`, cross-checked with CSJ `INTERSECTIONTYPE` where joined | **N4** | prediction-independent; fitted confusion matrix |
+| F6 | **Leg bearings** (sorted inter-leg angles) | skeleton branch bearings at the disc | manifest segment bearings at the junction | **N4** | heading-invariant |
+| F7 | **Local topology** | discs = nodes, road instances = edges | manifest subgraph via shared `segment_ids` | **N4**: topology factor T(θ) | the strongest disambiguator |
 
 ### Tier 3: optional, add if Tier 1-2 leave clear gaps
 
 | # | Feature | Source | Why |
 |---|---|---|---|
-| F8 | **Divided-road signature** | two parallel road instances with a consistent gap ↔ `MODELFLAG = D` | identity for arterials, which otherwise look like two unrelated roads |
-| F9 | **Curvature / turning angle** | skeleton polyline vs. manifest geometry | identity for curved roads; turning angle is scale-free |
-| F10 | **Dead end in view** | skeleton endpoint inside the frame with no disc ↔ CSJ `INTTYPE = End` | rare but distinctive |
-| F11 | **Width ratio between roads in one frame** | ratio of two F2 widths | identity that is unaffected by height error in x̂(t) (scale cancels) |
-| F12 | **Dense overlap** | IoU or chamfer distance between the predicted mask and manifest roads rendered at x̂(t) | needs no association; drives the projected-vs-actual view (V4) |
-| F13 | **Street-class priors** | `STREETCLASS` / `FHWAFUNCTCLASS` | impute width by class instead of the flat 6 m default; stratify P(detect) |
+| F8 | **Divided-road signature** | parallel road-instance pair with a consistent gap ↔ `MODELFLAG = D` | identity for arterials |
+| F9 | **Curvature / turning angle** | skeleton vs. manifest geometry | identity for curved roads; turning angle is scale-free |
+| F10 | **Dead end in view** | skeleton endpoint in frame with no disc ↔ CSJ `INTTYPE = End` | rare but distinctive |
+| F11 | **Width ratio between roads** | ratio of two F2 widths | identity unaffected by height error in x̂_t |
+| F12 | **Dense overlap** | IoU or chamfer distance between the mask and manifest roads rendered at x̂_t | needs no association; drives V4 |
+| F13 | **Street-class priors** | `STREETCLASS` / `FHWAFUNCTCLASS` | width imputation by class; P(detect) strata |
 | F14 | **Staleness flag** | `LASTUPDATE` later than the imagery vintage | down-weight a landmark when fitting on older vintages |
 
-### Not extractable from the current classes
-
-`ONEWAYDIR`, `SPEEDLIMIT`, lane count, names, addresses, ZIP/municipality,
-and `ROWWIDTH`. These would need new segmentation classes, which is out of
-scope.
+**Not extractable** from the current classes: `ONEWAYDIR`, `SPEEDLIMIT`, lane
+count, names, addresses, ZIP/municipality, and `ROWWIDTH`.
 
 ---
 
 ## 5. Extraction algorithm
 
-There are two stages, so extraction runs once per frame while conversion to
-metric uses x̂(t):
+N3 runs in two stages.
 
 **Stage A: image frame, state-free.** This is a pure function of
-`PanopticResult` plus the camera intrinsics, testable on synthetic masks and
-Phase 2 labels.
-
-1. **Drivable mask** = road ∪ intersection. Skeletonize this mask, not each
-   road alone, so topology runs continuously through the junction discs. Use
-   `skimage.morphology.medial_axis`, which returns the distance transform
-   too.
+`PanopticResult` plus the camera intrinsics.
+1. **Drivable mask** = road ∪ intersection. Skeletonize it with
+   `skimage.morphology.medial_axis`, which returns the distance transform DT
+   too, so topology runs continuously through the junction discs.
 2. **Prune spurs** shorter than ~1.5 × the local half-width.
-3. **Build the skeleton graph** (`networkx`): nodes are junction pixels and
-   endpoints, and edges are pixel chains. Contract the junction nodes inside
-   one intersection instance into a single node.
-4. **Assign edges to road instances** by majority of the instance band along
-   the chain. Split any edge that crosses more than one instance.
-5. **Road features (F1, F1b, F1c, F2 in px)**:
-   - polyline by Douglas-Peucker simplification at ~1 px tolerance;
-   - width samples as 2 × distance transform at the skeleton's *interior*
-     pixels (excluding pixels near junctions and the image border);
-   - width summaries: median, p75, IQR and sample count. Which statistic is
-     used is decided by V6, not assumed;
+3. **Skeleton graph** (`networkx`): junction pixels and endpoints are nodes;
+   pixel chains are edges. Junction nodes inside one intersection instance
+   are contracted into one node.
+4. **Assign edges to road instances** by majority vote of the instance band.
+5. **Road features**:
+   - Douglas-Peucker polyline at ~1 px tolerance;
+   - interior width samples, 2·DT, excluding pixels near junctions and the
+     image border;
+   - median, p75, IQR and sample count. V6 decides which statistic is used;
    - flags: border contact, sample count, occlusion suspected.
-6. **Intersection features (F4 in px, F5, F6)**: centroid, legs (incident
-   road edges), and leg bearings from the first ~2 half-widths of each edge.
+6. **Intersection features**: centroid, incident legs, and leg bearings over
+   the first ~2 half-widths of each leg.
 
-The output is a `FrameObservation` in **image coordinates**.
+The output is a `FrameObservation` in image coordinates.
 
-**Stage B: metric, given x̂(t).**
-`FrameObservation.to_metric(predicted_state, attitude, camera)`:
-- projects pixels to ground ENU (meters) through the new
-  `Camera.pixel_to_ground`;
-- converts widths with the local GSD at each pixel, so off-nadir frames stay
-  correct;
-- computes offsets relative to the predicted nadir point.
-
-The output is a `MetricObservation`. The image-frame data is kept alongside
-it, because localization (§7) works from pixel observations and not from
-ground positions projected through the prediction.
+**Stage B: metric, given x̂_t.**
+`FrameObservation.to_metric(x̂_t, a_t, camera)` applies the projection of
+§6.4. The output is a `MetricObservation` for N4. The pixel observations u_d
+are kept unchanged for N5, which reprojects them through candidate states.
 
 ---
 
-## 6. The slice SCM: landmark identification
+## 6. Mathematical formulation
 
-### 6.1 Question and graph
+This is the reference for implementation. Equations use GitHub math.
 
-The question is: **for each detection d, which candidate landmark k is it, or
-is it a false positive?** The causal story for one detection:
+### 6.1 Notation, frames and units
 
-```
-x(t-1) ─► s_pred ─► x̂(t) ───────────────┬──────────────────────┐
-dt ──────┘  (det.)   (det.)             │                      │
-                       │                ▼                      ▼
-                       ▼        candidate set C(x̂)      x_t (true, latent)
-                Possible roads ───► L_d ∈ C ∪ {FP}      = x̂ + tube error
-                (det. lookup)        │  (identity)             │
-                                     ▼                         │
-                         landmark attributes A(L_d)            │
-                         (FOCWIDTH, bearing, position,         │
-                          legs; det. lookup)                   │
-                                     │                         │
-                                     └──────────┬──────────────┘
-                                                ▼
-                    observed features O_d (width_m, offset, bearing,
-                    legs, position, score), converted with x̂(t)
-```
-
-| Node | Kind | Mechanism | Fitted? |
+| Symbol | Meaning | Units / frame | Source |
 |---|---|---|---|
-| `x_prev_*`, `s_prev`, `dt` | root / evidence | previous estimate; elapsed time | no: set by the filter loop |
-| `s_pred`, `x̂(t)` | deterministic | constant-velocity arc-length progress, then `Trajectory.point_at` (core decision 5; arc length is an explicit node) | **no** |
-| Possible roads / `C(x̂)` | deterministic | `LandmarkManifest.query(FOV(x̂(t)) ⊕ tube)` | **no**: lookup only (core decision 3) |
-| `L_d` | latent categorical | prior P(L_d = k \| x̂): visibility × P(detect \| class, width_px at x̂ height); P(FP) from the false-positive rate × footprint area | **yes**: seeded from Phase 2 `NoisePriors` |
-| `A(L_d)` | deterministic | the manifest record of k: `FOCWIDTH`, bearing, ENU geometry, leg count | **no** |
-| `x_t` | latent | x̂ + containment error: lateral 95 % at the tube radius; a vertical value from config | **no**: from CONOPS config |
-| `O_d.width_m` | continuous | `FOCWIDTH_m` × (h_true / ĥ) + **asymmetric** fitted noise | **yes** |
-| `O_d.offset`, `O_d.position` | continuous | expected geometry shifted by (x_t − x̂) + fitted noise | **yes** |
-| `O_d.bearing`, `O_d.legs` | continuous / categorical | landmark value + fitted noise / confusion matrix | **yes** |
-| `O_d.score` | continuous | score distribution, real vs. false positive (Phase 2 score histograms as the starting point) | **yes** |
+| $`x = (e, n, h)`$ | aircraft state | m, window-local ENU (`trajectory.local_frame`); converted to WGS84 at N5's output | estimated |
+| $`s`$ | arc length along the active trajectory $`\tau`$ | m | N1 |
+| $`a_t`$ | attitude (roll, pitch, yaw) | deg | AHRS / trajectory tangent; known |
+| $`z_g(e, n)`$ | ground elevation | m, same vertical reference as $`h`$ | 3DEP |
+| $`h^{\mathrm{AGL}} = h - z_g(e, n)`$ | height above ground | m | derived |
+| $`M_w`$ | pinned manifest of window $`w`$ | WGS84 storage, ENU for math | Phase 1 |
+| $`\mathcal{C}_k,\ W_k = 0.3048\,\mathrm{FOCWIDTH}_k,\ \beta_k`$ | centerline, width, bearing of road $`k`$ | ENU m, m, deg mod 180 | manifest |
+| $`q_j,\ L_j`$ | position and leg count of intersection $`j`$ | ENU m, count | manifest |
+| $`N_x, N_y`$; HFOV, VFOV | sensor size; field of view | px; deg | `conops.camera` |
+| $`r_{\mathrm{tube}},\ r_{\mathrm{vert}}`$ | lateral and vertical containment radius (95 %) | m | `conops` (swept, never hardcoded) |
+| $`d`$ | detection index in frame $`t`$ | n/a | N3 |
+| $`u_d`$ | pixel observations of detection $`d`$ | px | N3 |
+| $`f_d`$ | metric features of detection $`d`$ | m, deg, count | N3 |
+| $`\theta`$ | association hypothesis | n/a | N4 |
 
-DoWhy-GCM nodes are scalar columns, so vectors are split into scalar nodes.
-Metric values are in the window's local ENU frame (meters), per core
-decision 2.
+### 6.2 N1 Predict (deterministic)
 
-**Mechanisms are tied by class.** Every road candidate shares one fitted
-width/offset/bearing mechanism, and every intersection candidate shares
-another. They are fitted once on pooled simulated rows and reused for every
-candidate.
+The previous estimate is first projected onto the active trajectory
+$`\tau`$, and then advanced at the scheduled speed:
 
-### 6.2 What GCM does
-
-DoWhy-GCM holds the graph and fits the mechanisms (`gcm.fit` on the pooled
-simulation table), with `gcm.evaluate_causal_model` reporting the fit quality
-for V3. The identification likelihood is an **interventional query**:
-
-> P(O_d | do(L_d = k), x̂(t)) = the distribution of features GCM generates when
-> the detection is set to be landmark k (with its attributes A(k)), with the
-> true state x_t marginalized over the tube error.
-
-The per-detection identity posterior is then
-
-```
-P(L_d = k | O_d, x̂) ∝ P(O_d | do(L_d = k), x̂) · P(L_d = k | x̂)
+```math
+s_{t-1} = \Pi_\tau\!\left(x_{t-1}\right), \qquad
+s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
+\hat{x}_t = \mathrm{ENU}_w\!\big(\tau(s_t)\big)
 ```
 
-Two implementation notes:
-- **The posterior needs densities, not only samples.** Every fitted noise
-  model is therefore scipy-backed or a KDE, rather than GCM's bare
-  `EmpiricalDistribution`.
-- **Deterministic nodes are custom `FunctionalCausalModel` subclasses** with
-  a no-op `fit`.
+```math
+\hat{\Sigma}_t = \operatorname{diag}\!\left(\sigma_{\mathrm{lat}}^2,\ \sigma_{\mathrm{lat}}^2,\ \sigma_{\mathrm{v}}^2\right),\qquad
+\sigma_{\mathrm{lat}} = \frac{r_{\mathrm{tube}}}{\sqrt{\chi^2_{2,\,0.95}}} = \frac{r_{\mathrm{tube}}}{2.448},\qquad
+\sigma_{\mathrm{v}} = \frac{r_{\mathrm{vert}}}{1.960}
+```
 
-`GCMFitter.map_query(evidence)` from the UML returns the **MAP association**
-with its probabilities, not a state.
+Here:
+- $`\Pi_\tau`$ is `Trajectory.project` (closest arc length);
+- $`v_\tau`$ is `Trajectory.speed_at`;
+- $`\tau(s)`$ is `Trajectory.point_at`;
+- during a transition, $`\tau`$ is the active generated transition path.
 
-### 6.3 Joint association and P(correct)
+**Pending confirmation (§12, item 1).** If $`I_{t-1} = 0`$, the previous
+estimate is not trusted, and N1 coasts on the previous prediction instead:
+$`x_{t-1} \leftarrow \hat{x}_{t-1}`$.
 
-Detections are not independent: one landmark cannot explain two detections,
-and topology (F7) links them. The joint step:
-1. Build the score matrix of log P(L_d = k | O_d, x̂): detections × (candidates
-   + one false-positive column each), gated by the tube radius.
-2. Enumerate the k-best one-to-one assignments (Murty's algorithm) and add a
-   topology-consistency term. For example, two roads meeting at an observed
-   disc must map to segments that share a manifest intersection.
-3. Normalize over the enumerated hypotheses to get:
-   - **the MAP association**;
-   - **P(correct) per landmark** (the marginal of its MAP identity);
-   - **the joint association probability**.
+### 6.3 N2 Possible roads (deterministic lookup)
 
-The second-best hypothesis is kept as well. Phase 4 can localize under it to
-bound the effect of a wrong association.
+```math
+F(\hat{x}_t, a_t) = \text{camera ground footprint},\qquad
+F^{+} = F \oplus \mathcal{B}(r_{\mathrm{tube}}),\qquad
+C_t = \{\ell \in M_w : \operatorname{geom}(\ell) \cap F^{+} \neq \varnothing\}
+```
 
-### 6.4 How the Phase 2 noise priors flow in (testing priority 4)
+$`C_t`$ splits into candidate roads $`R_t`$ and intersections $`Q_t`$. This is
+`LandmarkManifest.query` / `query_intersections` with the dilated footprint.
+It is a lookup only, never a live query.
 
-`NoisePriors.kernel(class, "holdout_strict/pooled")` supplies the conjugate
-priors:
-- the Beta for P(detect), feeding the L_d prior;
-- the Gamma for the false-positive rate, feeding P(FP);
-- the class-swap Dirichlet, which lets a "road" detection be a mislabeled
-  intersection.
+### 6.4 N3 Features: pixel to ground through the predicted state
 
-Simulation counts at flight GSD update these priors rather than replacing
-them. A test asserts the fitted parameters move when the prior file changes.
+Camera intrinsics and the ray through pixel $`u = (u, v)`$:
+
+```math
+f_x = \frac{N_x}{2\tan(\mathrm{HFOV}/2)},\quad
+f_y = \frac{N_y}{2\tan(\mathrm{VFOV}/2)},\quad
+\mathbf{r}(u; a) = R_{\mathrm{ENU}\leftarrow\mathrm{body}}(a)\, R_{\mathrm{body}\leftarrow\mathrm{cam}}
+\begin{bmatrix} (u - c_x)/f_x \\ (v - c_y)/f_y \\ 1 \end{bmatrix}
+```
+
+Ground intersection (ENU, up positive, so $`r_z < 0`$ for a down-looking ray),
+and the local ground sample distance:
+
+```math
+\pi^{-1}(u; x, a) = x + \lambda\,\mathbf{r}(u; a),\quad
+\lambda = \frac{z_g - h}{r_z(u; a)};\qquad
+g(u; x, a) = \left\lVert \frac{\partial \pi^{-1}}{\partial u} \right\rVert
+\ \xrightarrow{\ \text{nadir}\ }\ \frac{h^{\mathrm{AGL}}}{f_x} = \frac{2\,h^{\mathrm{AGL}}\tan(\mathrm{HFOV}/2)}{N_x}
+```
+
+Observed features of detection $`d`$, always evaluated at the **predicted**
+state $`\hat{x}_t`$:
+
+```math
+\begin{aligned}
+W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,2\,\mathrm{DT}(u_{d,i})\cdot g(u_{d,i}; \hat{x}_t, a_t)\right] && \text{(m; stat = median or p75, chosen by V6)}\\
+o_d^{\mathrm{obs}} &= \text{signed}\perp\text{distance from } \operatorname{nadir}(\hat{x}_t) \text{ to } \pi^{-1}(u_d; \hat{x}_t, a_t) && \text{(m)}\\
+\beta_d &= \text{bearing of } \pi^{-1}(u_d; \hat{x}_t, a_t) \bmod 180^\circ && \text{(deg)}\\
+q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d = \#\text{ skeleton branches entering the disc} && \text{(intersections)}
+\end{aligned}
+```
+
+### 6.5 N4 Match / identity (fitted DoWhy-GCM mechanisms)
+
+**Latent identity.** Each detection $`d`$ has an identity
+$`L_d \in C_t \cup \{\varnothing\}`$, where $`\varnothing`$ means false
+positive. The true state $`x_t`$ is latent, with
+$`x_t \sim \mathcal{N}(\hat{x}_t, \hat{\Sigma}_t)`$.
+
+**Measurement mechanisms.** They are fitted per class, conditional on the
+true state, which simulation provides (§7):
+
+```math
+\begin{aligned}
+W_d^{\mathrm{obs}} &= W_k\,\rho_h + \varepsilon_W,\quad \rho_h = \frac{h_t^{\mathrm{AGL}}}{\hat{h}_t^{\mathrm{AGL}}},\quad \varepsilon_W \sim \operatorname{SkewNormal}(\xi_W, \omega_W, \alpha_W)\\
+o_d^{\mathrm{obs}} &= o_k(x_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t)_{EN} + \varepsilon_o,\quad \varepsilon_o \sim \mathcal{N}(0, \sigma_o^2)\\
+\beta_d &= \beta_k + \varepsilon_\beta,\quad \varepsilon_\beta \sim \text{wrapped }\mathcal{N}(0, \sigma_\beta^2)\\
+q_d^{\mathrm{obs}} &= q_j + (\hat{x}_t - x_t)_{EN} + \varepsilon_q,\quad \varepsilon_q \sim \mathcal{N}(0, \Sigma_q);\qquad
+P(\mathrm{legs}_d \mid L_j) = \Lambda[L_j, \mathrm{legs}_d]
+\end{aligned}
+```
+
+Here $`\mathbf{n}_k`$ is the unit normal of $`\mathcal{C}_k`$, and
+$`o_k(x)`$ is the signed perpendicular distance from $`\operatorname{nadir}(x)`$
+to $`\mathcal{C}_k`$.
+
+**Identity likelihood: the GCM interventional query.** For each candidate
+$`k`$, set $`do(L_d = k)`$ and marginalize the latent true state. This is
+done analytically for the linear-Gaussian terms and by GCM sampling for the
+rest:
+
+```math
+p\!\left(f_d \mid do(L_d = k), \hat{x}_t\right)
+= \int p(f_d \mid L_d = k, x_t, \hat{x}_t)\ \mathcal{N}(x_t; \hat{x}_t, \hat{\Sigma}_t)\ dx_t
+```
+
+For a road candidate this gives:
+
+```math
+p(f_d \mid do(L_d=k)) \approx
+p_W\!\left(W_d^{\mathrm{obs}} \mid W_k\right)\cdot
+\mathcal{N}\!\left(o_d^{\mathrm{obs}} - o_k(\hat{x}_t);\ 0,\ \sigma_o^2 + \mathbf{n}_k^{\top}\hat{\Sigma}_{EN}\mathbf{n}_k\right)\cdot
+p_\beta(\beta_d - \beta_k)\cdot p_s(\mathrm{score}_d \mid \text{real})
+```
+
+For an intersection candidate:
+
+```math
+p(f_d \mid do(L_d=j)) \approx
+\mathcal{N}\!\left(q_d^{\mathrm{obs}} - q_j;\ 0,\ \Sigma_q + \hat{\Sigma}_{EN}\right)\cdot
+\Lambda[L_j, \mathrm{legs}_d]\cdot p_s(\mathrm{score}_d \mid \text{real})
+```
+
+For the false-positive hypothesis:
+
+```math
+p(f_d \mid L_d = \varnothing) = p_{\mathrm{clutter}}(f_d)\cdot p_s(\mathrm{score}_d \mid \text{FP})
+```
+
+**Priors from the Phase 2 noise priors** (testing priority 4), updated with
+flight-GSD simulation counts:
+
+```math
+P_D(k \mid \hat{x}_t) = \mathbb{E}\!\left[\operatorname{Beta}(\alpha_D, \beta_D)\right]_{\text{class}(k),\ \text{bin}(W_k / g(\hat{x}_t))},\qquad
+\lambda_{\mathrm{FP}} = \mathbb{E}\!\left[\operatorname{Gamma}(\alpha_{\mathrm{FP}}, \beta_{\mathrm{FP}})\right],\qquad
+A_t = \operatorname{area}(F)
+```
+
+**Per-detection identity posterior.** This is a diagnostic shown in V11:
+
+```math
+\pi_{d,k} = \frac{P_D(k)\,p(f_d \mid do(L_d=k))}
+{\sum_{k' \in C_t} P_D(k')\,p(f_d \mid do(L_d=k')) + \lambda_{\mathrm{FP}} A_t\, p(f_d \mid \varnothing)}
+```
+
+**Joint association.** A hypothesis $`\theta`$ maps each detection one-to-one
+onto $`C_t \cup \{\varnothing\}`$:
+
+```math
+P(\theta \mid f, \hat{x}_t) \propto
+\prod_{d:\,\theta(d)=k} P_D(k)\,p(f_d \mid do(L_d=k))
+\prod_{k \notin \theta} \big(1 - P_D(k)\big)
+\prod_{d:\,\theta(d)=\varnothing} \lambda_{\mathrm{FP}}\,p(f_d \mid \varnothing)
+\cdot T(\theta)
+```
+
+$`T(\theta)`$ is the topology factor (F7): road detections that meet at an
+observed disc must map to segments that share that disc's manifest junction.
+It is 1 when consistent and $`\epsilon_T`$ otherwise.
+
+N4 outputs the K-best hypotheses $`\Theta_K`$, enumerated with Murty's
+algorithm over the gated cost matrix $`-\log`$ of the terms above.
+
+**What DoWhy-GCM holds.**
+- The graph (`SliceDAGSpec.to_networkx()`).
+- The class-tied mechanisms above, fitted once on pooled simulated rows and
+  assigned to every candidate plate.
+- Custom deterministic `FunctionalCausalModel`s with a no-op `fit` for N1,
+  N2 and the attribute lookups.
+- `gcm.evaluate_causal_model` for V3.
+
+Every noise model exposes a density (scipy-backed or KDE), never a bare
+`EmpiricalDistribution`.
+
+### 6.6 N5 Localization reconstruction = Posterior x(t)
+
+**Per-hypothesis solve.** For each $`\theta \in \Theta_K`$, the pixel
+observations are reprojected through a **candidate** state $`x`$, not through
+$`\hat{x}_t`$:
+
+```math
+J_\theta(x) = (x - \hat{x}_t)^{\top}\hat{\Sigma}_t^{-1}(x - \hat{x}_t)
++ \sum_{d:\,\theta(d)=k \in R_t}\ \sum_{i} \frac{d_\perp\!\left(\pi^{-1}(u_{d,i}; x, a_t),\ \mathcal{C}_k\right)^2}{\sigma_\perp^2}
++ \sum_{d:\,\theta(d)=j \in Q_t} \left\lVert \pi^{-1}(\bar{u}_d; x, a_t) - q_j \right\rVert^2_{\Sigma_q^{-1}}
+```
+
+```math
+\tilde{x}_\theta = \operatorname*{arg\,min}_x J_\theta(x)\ \ (\text{Gauss–Newton from } \hat{x}_t),\qquad
+P_\theta = \left(H_\theta^{\top} W H_\theta + \hat{\Sigma}_t^{-1}\right)^{-1}
+```
+
+Here $`H_\theta`$ is the Jacobian of the stacked residuals at
+$`\tilde{x}_\theta`$, and $`W`$ holds their inverse variances.
+
+**Hypothesis weights.** Association evidence is multiplied by geometric
+consistency, using the Laplace approximation of the marginal likelihood:
+
+```math
+w_\theta \propto P(\theta \mid f, \hat{x}_t)\cdot \exp\!\left(-\tfrac12 J_\theta(\tilde{x}_\theta)\right)\cdot
+\frac{|P_\theta|^{1/2}}{|\hat{\Sigma}_t|^{1/2}},\qquad
+\sum_{\theta \in \Theta_K} w_\theta = 1,\qquad
+\theta^\star = \operatorname*{arg\,max}_\theta w_\theta
+```
+
+**State output.** The pending choice (§12, item 2) is the MAP hypothesis
+rather than the weighted mixture:
+
+```math
+x_t = \tilde{x}_{\theta^\star},\qquad P_t = P_{\theta^\star}\qquad (\text{converted to WGS84 at output})
+```
+
+**Integrity output, from the same conditioning set.**
+
+```math
+P_{\mathrm{CA}} = w_{\theta^\star}\qquad(\text{probability of correct landmark association})
+```
+
+```math
+\mathrm{PL}_t = \max\!\Big( K_{\mathrm{md}}\sqrt{\lambda_{\max}(P_t^{EN})},\
+\max_{\theta \neq \theta^\star,\ w_\theta > w_{\min}} \big\lVert \tilde{x}_\theta - \tilde{x}_{\theta^\star} \big\rVert_{EN} + K_{\mathrm{md}}\sqrt{\lambda_{\max}(P_\theta^{EN})} \Big)
+```
+
+```math
+I_t = \mathbf{1}\!\left[P_{\mathrm{CA}} \ge 1 - \epsilon_{\mathrm{CA}}\right]\cdot
+\mathbf{1}\!\left[\mathrm{PL}_t \le \mathrm{AL}\right]\cdot
+\mathbf{1}\!\left[J_{\theta^\star}(\tilde{x}_{\theta^\star}) \le \chi^2_{1-\alpha}(\mathrm{dof})\right]
+\qquad (\text{pending confirmation, §12 item 3})
+```
+
+The three tests are association integrity, the protection level against the
+alert limit, and residual consistency. $`\mathrm{AL}`$,
+$`\epsilon_{\mathrm{CA}}`$, $`\alpha`$, $`K_{\mathrm{md}}`$ and $`w_{\min}`$
+are config values. Phase 4 turns $`P_{\mathrm{CA}}`$, $`\mathrm{PL}_t`$ and
+the residuals into a continuous integrity risk; Phase 3 produces the binary
+flag and these inputs.
+
+### 6.7 Chaining and the decoupling property
+
+```math
+(x_t, P_t, I_t) = N5\Big(N4\big(N3(I_t, N1(\cdot)),\ N2(N1(\cdot), M_w)\big),\ N3(\cdot),\ N2(\cdot),\ N1(x_{t-1}, P_{t-1}, I_{t-1}, \Delta t, a_t)\Big)
+```
+
+```math
+\{\text{internal nodes of slice } t\} \ \perp\!\!\!\perp\ \{\text{internal nodes of slice } t'\}\ \big|\ \{x_{t-1}, x_t\},\qquad t' \neq t
+```
+
+This is the regression test in §10 (testing priority 3) and the d-separation
+check shown in V2. The filter loop (`causal_model/filter_loop.py`) is the
+custom code that feeds $`(x_t, P_t, I_t)`$ into the next slice (core decision
+6). GCM never holds the whole flight.
+
+### 6.8 A consequence worth knowing
+
+With $`r_{\mathrm{tube}} = 250`$ m, $`\sigma_{\mathrm{lat}} \approx 102`$ m.
+That is wider than the 352 × 252 m footprint at 1000 ft, so the
+prediction-relative offset term $`o_d^{\mathrm{obs}} - o_k(\hat{x}_t)`$
+barely separates candidates.
+
+Identification therefore rests on:
+- width, bearing, legs and topology in N4;
+- the shift-invariant relative geometry between detections, which enters
+  through $`J_\theta`$ in the hypothesis weights.
+
+A frame with one isolated road will often end with $`I_t = 0`$. That is the
+intended behavior.
 
 ---
 
-## 7. Localization: from identified landmarks to x(t)
+## 7. Where the fitting data comes from
 
-Input: the MAP association, the identified landmarks' **known geometry**
-from the pinned manifest, their **image observations** (Stage A, in pixels),
-the attitude, and the prior x̂(t) with its tube covariance.
+Fitting N4 needs the true identity of each detection and the true state,
+which only simulation provides. The proposed `csnav.sim` package:
 
-**Correspondences:**
-- Each identified road gives N sampled points on the observed centerline in
-  pixels. The residual is the distance between the ground ray through each
-  pixel and the landmark's known centerline. Each road therefore constrains
-  one direction.
-- Each identified intersection gives its observed centroid in pixels. The
-  residual is the distance to the known junction point, constraining two
-  directions.
-- Residuals are weighted by the fitted observation noise and by P(correct)
-  for that landmark.
+1. **True-track sampler.** Sample flown tracks inside the tube and the
+   transition families, with configurable lateral and vertical wander. Each
+   slice records:
+   - the true state;
+   - the attitude;
+   - the x̂_t that N1 would produce from the previous slice.
 
-**Solver:** weighted nonlinear least squares over (e, n, h) in window ENU,
-with x̂(t) as the prior term: Gauss-Newton, a few iterations, starting at
-x̂(t).
-- Height becomes observable only when the identified landmarks span enough
-  of the image for their known separations to fix the scale. Otherwise it
-  stays near the prior and the covariance shows that.
-- The output is converted to WGS84 at the slice boundary.
-
-**Output** (`PosteriorState` in the UML):
-- `x(t)` in WGS84 with its covariance;
-- per-landmark P(correct) and the joint association probability;
-- the second-hypothesis solution;
-- the residuals.
-
-These are the integrity ingredients Phase 4 turns into integrity risk.
-
-v1 associates once per slice, using x̂(t). Re-projecting with the new x(t)
-and re-associating (iterating) is a later option, not part of v1.
-
----
-
-## 8. Where the fitting data comes from
-
-Fitting the identification mechanisms needs the **true** identity of every
-detection and the true state, which only simulation provides. The proposed
-`csnav.sim` package:
-
-1. **True-track sampler.** Sample flown tracks inside the tube (and
-   transition families) with configurable lateral/vertical wander. Each slice
-   records both the true state and the x̂(t) the deterministic Predict node
-   would produce from the previous slice. The gap between them is what the
-   mechanisms learn to tolerate.
+   The gap between true state and prediction is what the mechanisms learn to
+   tolerate.
 2. **Frame renderer.** For each true state:
-   - compute the FOV footprint (the existing `Camera` plus the new
-     projection);
+   - compute the footprint;
    - mosaic the DPW level-21 tiles under it, one tile at a time;
    - resample to the camera grid at the true GSD.
 
-   This also provides the "actual" frames for V4.
-3. **Vintage discipline (core decision 8).** Mechanisms are fitted on frames
-   rendered from **hold-out vintages** over **spatial-test blocks**.
-4. **Rows.** Run Mask2Former → Stage A → Stage B with x̂(t) → label each
+   This also yields the "actual" frames for V4.
+3. **Vintage discipline (core decision 8).** Fitting uses frames rendered from
+   **hold-out vintages** over **spatial-test blocks**.
+4. **Rows.** Run Mask2Former → Stage A → Stage B with x̂_t → label each
    detection with its true identity by projecting the manifest through the
    *true* state. Write one row per (detection, true landmark) pair, plus rows
-   for missed landmarks and false positives. Stream to Parquet shards, never
-   one in-memory list (CLAUDE.md memory rule).
+   for misses and false positives. Stream to Parquet shards, never one
+   in-memory list (CLAUDE.md memory rule).
 
-v1 uses the current native-GSD checkpoint as-is. How well it transfers to
-flight GSD shows up in the fitted mechanisms (V3, V6), and acting on that is
-deferred (§13).
+v1 uses the current native-GSD checkpoint as-is. How well it transfers shows
+up in V3 and V6; acting on that is deferred (§13).
 
 ---
 
-## 9. Visualizations
+## 8. Visualizations
 
 Graph views are Plotly with layered layouts, never lat/lon (CLAUDE.md "what
 not to do"). Geographic views are folium. Every view with many slices or
-frames takes a bounded selection (`--slices`, `--limit`, one trajectory
-window).
+frames takes a bounded selection (`--slices`, `--limit`, one window).
 
 ### Requested
 
 | # | View | What it shows |
 |---|---|---|
-| V1 | **Per-slice DAG** | One window's identification DAG (§6.1), with the candidate set collapsed to "road ×K / intersection ×J" (expandable). Nodes are coloured by kind: evidence, deterministic, fitted, latent. Hover shows the mechanism type, the parameter summary and the fit metric. |
-| V2 | **Full DAG** | The slice chain across a flight, including the localization step between slices. Slices are collapsed super-nodes; one selected slice expands. Its Markov blanket is highlighted, and the d-separation check result is shown inline. Window switches and transitions are marked. |
-| V3 | **Fit mechanisms** | One panel per fitted mechanism: residual histogram with the fitted density; PIT/QQ calibration; residual vs. conditioning variable (GSD band, street class, prediction error). Also P(detect) curves with the Phase 2 prior alongside, the leg-count confusion matrix, the false-positive rate vs. AGL, and a **reliability diagram for P(correct identification)** (predicted vs. observed accuracy on held-out simulated slices). The deterministic Predict node gets predicted vs. true arc length. |
-| V4 | **Projected vs. actual FOV** | (a) **Map** (folium): trajectory, tube, window manifest, and footprints at x̂(t), at the localized x(t), and at the true state. Landmarks are coloured identified-correct / identified-wrong / missed / out-of-view, and false positives are projected to ground. (b) **Image panel**: the rendered true frame with the segmentation mask, plus manifest roads projected through x̂(t) and through the localized x(t). A slice slider steps through a run. |
+| V1 | **Per-slice DAG** | The §1 slice graph, interactive. The candidate set is collapsed to "road ×K / intersection ×J" (expandable). Nodes are coloured by kind: evidence, deterministic, fitted, latent, output. Hover shows the mechanism, parameters and fit metric. |
+| V2 | **Full DAG** | The slice chain. Slices are collapsed super-nodes; one selected slice expands. Its Markov blanket is highlighted with the d-separation check result. Window switches, transitions and I_t = 0 slices are marked. |
+| V3 | **Fit mechanisms** | One panel per fitted N4 mechanism: residual histogram with the fitted density; PIT/QQ calibration; residual vs. GSD band, street class and prediction error. Also P_D curves with the Phase 2 prior alongside, the leg-count confusion matrix, λ_FP vs. AGL, and a **reliability diagram for P_CA**. N1 gets predicted vs. true arc length. |
+| V4 | **Projected vs. actual FOV** | (a) **Map** (folium): trajectory, tube, window manifest, and footprints at x̂_t, at x_t, and at the true state. Landmarks are coloured identified-correct / identified-wrong / missed / out-of-view, and false positives are projected to ground. (b) **Image panel**: the rendered true frame with the mask, plus manifest roads projected through x̂_t and through x_t. A slice slider steps through a run. |
 
 ### Proposed additions
 
 | # | View | Why it's worth it |
 |---|---|---|
-| V5 | **Feature-extraction QA gallery** | Per frame: image, mask, pruned skeleton, centerlines, width ticks, junction nodes with leg bearings, measured width vs. `FOCWIDTH`. Bounded sample. |
-| V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. It decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. |
-| V7 | **Per-slice localization cost surface** | The least-squares cost over (e, n) at the solved height, with x̂(t), x(t) and the truth marked. Shows the along-road valley (aperture problem) and how an identified intersection closes it. |
-| V8 | **Filter-run dashboard** | Time series per slice: x̂(t) and x(t) error (along-track, cross-track, height), covariance, NEES consistency, identified / correct / wrong / missed / false-positive counts, joint association probability, active window and trajectory, tube containment. |
-| V9 | **Slice-decoupling check** | Perturb slice *t+5*'s inputs and plot slice *t*'s output before and after: it should be identical. |
-| V10 | **Pre-flight observability map** | From the manifest alone: along each trajectory, the expected number of visible roads and intersections and how well the horizontal position is constrained (a GDOP-like number) per window and AGL. Shows where along-track position will be unobservable. |
-| V11 | **Identification view** | Per slice: the detection × candidate likelihood matrix (with the false-positive column), the chosen association, the runner-up hypothesis, and P(correct) per landmark. Traces a bad estimate back to a wrong identification. |
+| V5 | **Feature-extraction QA gallery** | Per frame: image, mask, skeleton, centerlines, width ticks, junction legs, measured width vs. `FOCWIDTH`. Bounded sample. |
+| V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. |
+| V7 | **Per-slice localization cost surface** | $`J_{\theta^\star}`$ over (e, n) at the solved height, with x̂_t, x_t and the truth marked. Shows the along-road valley and how an intersection closes it. |
+| V8 | **Filter-run dashboard** | Per slice: x̂_t and x_t error (along-track, cross-track, height), P_t, NEES, identified / correct / wrong / missed / false-positive counts, P_CA, PL_t vs. AL, I_t, active window. |
+| V9 | **Slice-decoupling check** | Perturb slice *t+5* and plot slice *t* before and after: it should be identical. |
+| V10 | **Pre-flight observability map** | From the manifest alone: expected visible roads and intersections and a GDOP-like constraint number per window and AGL. Shows where along-track position will be unobservable. |
+| V11 | **Identification view** | Per slice: the π_{d,k} matrix with the false-positive column, the chosen θ\*, the runner-up, the weights w_θ, and P_CA. |
 
 ---
 
-## 10. Code layout, config and DVC
+## 9. Code layout, config and DVC
 
 ```
 src/csnav/
 ├── geometry/
-│   └── camera.py              # + Camera.pixel_to_ground / ground_to_pixel / gsd_at (ENU m <-> image px)
+│   └── camera.py              # + pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
 ├── segmentation/
-│   └── features.py            # Stage A: PanopticResult -> FrameObservation (image frame only)
+│   └── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
 ├── sim/
-│   ├── tracks.py              # true-track sampler; records true state and x̂(t) per slice
+│   ├── tracks.py              # true-track sampler; records true state and x̂_t per slice
 │   └── frames.py              # footprint -> streamed tile mosaic -> camera-grid frame
 ├── scene_graph/
-│   ├── metric.py              # Stage B: FrameObservation + x̂(t) -> MetricObservation
-│   ├── expected.py            # candidate landmark + x̂(t) -> expected features
-│   └── slice_builder.py       # SliceBuilder (UML): predict -> lookup -> features
+│   ├── metric.py              # N3 Stage B: FrameObservation + x̂_t -> MetricObservation
+│   ├── expected.py            # candidate + x̂_t -> expected features (§6.5)
+│   └── slice_builder.py       # SliceBuilder (UML): N1 -> N2 -> N3
 ├── causal_model/
-│   ├── slice_dag_spec.py      # SliceDAGSpec.to_networkx(): identification DAG
+│   ├── slice_dag_spec.py      # SliceDAGSpec.to_networkx(): N1..N5 + plates
 │   ├── mechanisms.py          # deterministic FCMs; class-tied noise models with densities
-│   ├── fit_gcm.py             # GCMFitter.fit / map_query: identity posteriors
-│   ├── association.py         # k-best joint association + topology term -> P(correct)
-│   └── filter_loop.py         # FilterLoop.run: predict -> features -> identify -> localize, chained
-├── localization/
-│   └── solver.py              # weighted Gauss-Newton over (e, n, h) with the x̂(t) prior -> PosteriorState
+│   ├── fit_gcm.py             # GCMFitter.fit; identity likelihoods via do(L_d = k) (§6.5)
+│   ├── association.py         # Murty K-best + topology factor (§6.5)
+│   ├── localization.py        # N5: per-hypothesis Gauss-Newton, weights, PL, I_t (§6.6)
+│   └── filter_loop.py         # FilterLoop.run: chains slices (§6.7); ENU <-> WGS84 at the boundary
 └── viz/
     ├── causal_view.py         # V1, V2, V3, V9 (Plotly)
     ├── fov_view.py            # V4, V7, V10, V11
@@ -520,12 +647,13 @@ src/csnav/
 - **Dependencies**: a new `causal` extra holding `dowhy` (version pinned after
   checking its numpy/scipy constraints against `ml`), `scikit-image`, `scipy`
   and `pyarrow`.
-- **Config**: a `causal_model:` block in `params.yaml`. It holds the
-  simulation seed and track count, the wander scales, the association gate,
-  the k-best count, the width statistic, the GSD bands, and the fitting
-  vintages and splits. Camera pixel dimensions (placeholder) and a vertical
-  containment value go in the scenario's `conops` block next to the tube
-  radius.
+- **Config, scenario `conops` block**: camera pixel dimensions (placeholder),
+  `vertical_containment_m`, and the integrity parameters (`AL`,
+  `epsilon_ca`, `alpha`, `k_md`, `w_min`). These sit next to the tube radius,
+  because they are CONOPS settings and will be swept later.
+- **Config, `params.yaml` `causal_model:` block**: simulation seed and track
+  count, wander scales, association gate, `K`, the width statistic, GSD bands,
+  and the fitting vintages and splits.
 - **DVC stages**, each with an explicit file-level `deps:` list:
   1. `calibrate_features` (V5, V6);
   2. `simulate_flights`;
@@ -536,80 +664,94 @@ src/csnav/
 
 ---
 
-## 11. Tests
+## 10. Tests
 
 Ordered by CLAUDE.md's testing priorities:
 
-1. **Projection round-trips**: `ground_to_pixel(pixel_to_ground(p)) == p`;
-   nadir GSD equals `2·h·tan(HFOV/2)/N_px`; ENU ↔ WGS84 at the slice boundary.
+1. **Projection** (§6.4): `ground_to_pixel(pixel_to_ground(p)) == p`; nadir GSD
+   equals $`2h^{\mathrm{AGL}}\tan(\mathrm{HFOV}/2)/N_x`$; ENU ↔ WGS84 at the
+   slice boundary.
 2. **Stage A on synthetic masks**: a straight ribbon recovers centerline,
-   bearing and width to within 1 px. + and T junctions recover leg counts and
+   bearing and width to within 1 px. + and T junctions recover legs and
    bearings. A border cut is flagged. A one-sided occlusion narrows the
    median but not p75.
 3. **Stage A on Phase 2 GT labels**: the measured width matches
    `SegmentInfo.width_m`. Uses a single-pass generator with the "raises if
    consumed twice" fixture (priority 5).
-4. **Stage B**: a height error of +10 % in x̂(t) scales the measured widths by
-   +10 %. A horizontal error shifts the offsets by exactly that vector.
-5. **Identification**:
+4. **Stage B**: a +10 % height error in x̂_t scales widths by +10 %; a
+   horizontal error shifts offsets by exactly that vector.
+5. **N4**:
    - On a synthetic frame with distinct candidates, the true landmark has the
-     highest posterior.
-   - Two parallel roads of equal width and bearing split the probability
-     between them, and adding the junction topology resolves it.
-   - A detection outside every gate goes to the false-positive column.
-6. **Localization**:
+     highest π_{d,k}.
+   - Two equal parallel roads split the probability between them, and
+     topology resolves it.
+   - A detection outside every gate goes to ∅.
+   - The analytic marginal matches GCM sampling of the same mechanism.
+6. **N5**:
    - Exact correspondences recover the true state.
-   - With one road, the covariance is large along it and small across it.
+   - With one road, P_t is large along it and small across it.
    - Adding an intersection collapses both.
-7. **Slice decoupling** (priority 3): changing slice *t+5* leaves slice *t*
-   bit-identical; `nx` d-separation holds on the full chain given the
-   blanket.
-8. **Priors flow in** (priority 4): changing `noise_priors.json` changes the
-   fitted detection and false-positive mechanisms.
+   - A deliberately wrong θ\* lowers P_CA and raises PL_t, so I_t = 0.
+7. **Decoupling** (priority 3): changing slice *t+5* leaves slice *t*
+   bit-identical; `nx` d-separation holds on the chain given the blanket
+   (§6.7).
+8. **Priors flow in** (priority 4): changing `noise_priors.json` changes P_D
+   and λ_FP in the fitted N4 mechanisms.
 
 ---
 
-## 12. Implementation order
+## 11. Implementation order
 
-1. **Config, dependencies and docs**: the camera pixel placeholder, vertical
-   containment, the `causal_model:` params, the `causal` extra, and the
-   `INTEGRATION_PLAN.md` §3.1/§3.4/§3.5 wording update to this flow.
-2. **Camera projection** with round-trip tests.
-3. **Stage A extraction** (F1-F6): synthetic tests, then the GT-label closed
-   loop, then **V5 and V6** on native tiles.
-4. **Simulation**: track sampler and frame renderer, using a **dev scenario
-   sized to the current imagery AOI** so frames have imagery under them.
-5. **Stage B and expected features.**
-6. **SliceDAGSpec, mechanisms, GCM fit, joint association**, with **V1, V3
-   and V11**.
-7. **Localization solver**, with **V7**.
+1. **Config, dependencies and docs**:
+   - camera placeholder, vertical containment and integrity parameters;
+   - `causal_model:` params and the `causal` extra;
+   - the `INTEGRATION_PLAN.md` §3.1/§3.4/§3.5 and §7 UML update to N1-N5,
+     with N5 outputting state and integrity.
+2. **Camera projection** (§6.4) with round-trip tests.
+3. **N3 Stage A** (F1-F6): synthetic tests, then the GT-label closed loop,
+   then **V5 and V6**.
+4. **Simulation**: track sampler and frame renderer, on a **dev scenario
+   sized to the current imagery AOI**.
+5. **N3 Stage B, expected features, N1 and N2.**
+6. **N4**: SliceDAGSpec, mechanisms, GCM fit, association, with **V1, V3 and
+   V11**.
+7. **N5**: localization and integrity, with **V7**.
 8. **Filter loop**, with **V2, V4, V8 and V9** and the decoupling test.
-9. **V10** (manifest-only, so it can move earlier), plus
-   `docs/phase3_slice_scm.md` as the reference doc and the UML update.
+9. **V10**, plus `docs/phase3_slice_scm.md` as the as-built reference.
 
 Tier-3 features are added only where V6, V8 or V11 show a gap they would
 close.
 
 ---
 
+## 12. Pending confirmation
+
+The proposed defaults below are written into §6 and marked there.
+
+1. **Coasting.** When $`I_{t-1} = 0`$, N1 starts from $`\hat{x}_{t-1}`$
+   instead of $`x_{t-1}`$ (§6.2).
+2. **State output.** N5 reports the MAP hypothesis's solution
+   $`\tilde{x}_{\theta^\star}`$, not the $`w_\theta`$-weighted mixture (§6.6).
+3. **Integrity flag.** $`I_t`$ is the product of three tests: association
+   probability, protection level vs. alert limit, and residual χ² (§6.6).
+
+---
+
 ## 13. Deferred: separate plans
 
-These were found while planning. Each gets its own plan later. None of them
-blocks getting the components working.
+None of these blocks getting the components working.
 
 - **Datum mismatch in AGL.** Waypoint heights are ellipsoidal, and
   `coverage.agl_from_elevation` subtracts 3DEP's NAVD88 elevation directly.
-  That ignores the geoid (about -32 m in San Jose, to be verified), so AGL
-  comes out ~32 m too low. Under the corrected flow this biases the GSD that
-  x̂(t) supplies, by ~10 % at 1000 ft, and so every metric feature. The
-  identification mechanisms partly absorb it as noise until it is fixed.
+  The geoid (about -32 m in San Jose, to be verified) is ignored, so AGL comes
+  out ~32 m too low. That biases the GSD N3 takes from x̂_t, by ~10 % at
+  1000 ft. N4's fitted noise partly absorbs it until it is fixed.
 - **Imagery AOI vs. scenario coverage.** The ~0.9 × 0.8 km imagery AOI covers
   only the start of `san_jose_downtown.yaml`. v1 uses a dev scenario inside
-  the AOI; a wider fetch is its own plan.
+  the AOI.
 - **Camera sensor selection.** v1 uses the 4096 × 3072 placeholder.
 - **Segmentation domain gap and sensitivity studies**: GSD-augmented
-  fine-tuning, altitude-band priors, tube-radius / altitude / sensor sweeps.
-  All deferred until the pipeline runs end to end.
+  fine-tuning, altitude-band priors, and tube-radius / altitude / sensor /
+  alert-limit sweeps.
 - **`FROMINTERID`/`TOINTERID` join** to the CSJ Street Intersections layer,
-  for authoritative topology in F5/F7. v1 uses the manifest's geometry-derived
-  intersections.
+  for authoritative topology. v1 uses the manifest's derived intersections.
