@@ -613,8 +613,12 @@ which only simulation provides. The proposed `csnav.sim` package:
 - `segmenters`: `OracleSource`, `NoisyOracleSource` (Phase 2 `DetectionKernel`s or
   fixed rates, plus whole-pixel width noise) and `Mask2FormerSource`. Every
   source records each prediction's true instance (0 = false positive).
-- Ground is flat at `causal_model.sim.ground_height_m` (ellipsoidal). LIDAR
-  terrain and the geoid offset are deferred.
+- Each frame's ground is a flat plane at the height under the true state,
+  stored per slice as `ground_height_m` (WGS84 ellipsoidal): the 3DEP DEM
+  (`lidar.output`, NAVD88) sampled there and converted by
+  `csnav.geometry.vertical` (GEOID18, then NAD83(2011) -> WGS 84 (G2296);
+  `vertical_datum` in `params.yaml`). Terrain relief *within* a footprint is
+  deferred.
 
 v1 uses the current native-GSD checkpoint as-is. How well it transfers shows
 up in V3 and V6; acting on that is deferred (§13).
@@ -775,11 +779,14 @@ The proposed defaults below are written into §6 and marked there.
 
 None of these blocks getting the components working.
 
-- **Datum mismatch in AGL.** Waypoint heights are ellipsoidal, and
-  `coverage.agl_from_elevation` subtracts 3DEP's NAVD88 elevation directly.
-  The geoid (about -32 m in San Jose, to be verified) is ignored, so AGL comes
-  out ~32 m too low. That biases the GSD N3 takes from x̂_t, by ~10 % at
-  1000 ft. N4's fitted noise partly absorbs it until it is fixed.
+- ~~**Datum mismatch in AGL.**~~ Fixed: `csnav.geometry.vertical` converts
+  3DEP's NAVD88 heights to WGS84 ellipsoidal heights (GEOID18, N ≈ -32.6 m at
+  the AOI centre, then NAD83(2011) -> WGS84 ≈ -0.5 m), and
+  `coverage.agl_from_elevation` now only accepts an ellipsoidal ground model.
+  The datum was confirmed by value: 3DEP reads 24.78 m at the AOI centre,
+  matching the ~25 m published elevation, not the ~-8 m an ellipsoidal
+  height would give. Before the fix, AGL from 3DEP came out ~33 m too *low*
+  (waypoint height minus a ground value that was ~33 m too large).
 - **Imagery AOI vs. scenario coverage.** The ~0.9 × 0.8 km imagery AOI covers
   only the start of `san_jose_downtown.yaml`. v1 uses a dev scenario inside
   the AOI.

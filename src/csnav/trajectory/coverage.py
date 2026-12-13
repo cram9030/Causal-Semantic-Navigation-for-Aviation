@@ -35,6 +35,7 @@ from csnav.data.arcgis.models import Extent, TileInfo
 from csnav.data.arcgis.projections import extent_3857_to_4326, extent_4326_to_3857
 from csnav.data.arcgis.tiles import tile_bounds, tile_row_col_range
 from csnav.geometry.camera import Camera
+from csnav.geometry.vertical import EllipsoidalGround
 from csnav.trajectory.trajectory import Trajectory, TrajectoryWindow
 from csnav.trajectory.tube import TubeModel, polygon_bounds
 from csnav.trajectory.waypoints import Waypoint
@@ -49,29 +50,38 @@ def height_as_agl(waypoint: Waypoint) -> float:
 
     Correct only where ground elevation is ~0 or where the flight plan was
     authored in AGL to begin with. For real San Jose terrain, pass
-    :func:`agl_from_elevation` wrapping
-    :class:`csnav.data.lidar.LidarElevationClient` instead - integration plan
+    :func:`agl_from_elevation` over
+    :class:`csnav.data.lidar.LidarElevationClient` (converted from NAVD88 by
+    :class:`csnav.geometry.vertical.OrthometricGround`) instead - integration plan
     §2 is explicit that GPS-derived height is ellipsoidal/MSL and needs a
     ground-elevation correction before it means AGL.
     """
     return max(waypoint.height, 0.0)
 
 
-def agl_from_elevation(elevation_at: Callable[[float, float], float | None]) -> AglProvider:
-    """Build an :data:`AglProvider` from a ``(lon, lat) -> ground elevation`` lookup.
+def agl_from_elevation(ground: EllipsoidalGround) -> AglProvider:
+    """Build an :data:`AglProvider` from a ground surface in ellipsoidal heights.
 
-    ``elevation_at`` returns ground elevation in meters (e.g.
-    :meth:`csnav.data.lidar.LidarElevationClient.identify`), or ``None`` where
-    the elevation source has no data - in which case the waypoint's height is
-    used unchanged, matching :func:`height_as_agl`. Result is clamped at 0 m:
-    a negative AGL would otherwise produce a negative FOV ground radius.
+    ``ground`` reports ground height in meters above the WGS84 ellipsoid - the
+    same reference as waypoint heights - or ``None`` where it has no data, in
+    which case the waypoint's height is used unchanged, matching
+    :func:`height_as_agl`. A raw NAVD88 lookup such as
+    :meth:`csnav.data.lidar.LidarElevationClient.identify` is *not* accepted:
+    wrap it in :class:`csnav.geometry.vertical.OrthometricGround` first (in
+    San José the two differ by ~33 m). Result is clamped at 0 m: a negative
+    AGL would otherwise produce a negative FOV ground radius.
     """
+    if not isinstance(ground, EllipsoidalGround):
+        raise TypeError(
+            f"agl_from_elevation needs an EllipsoidalGround (ellipsoidal heights), got {type(ground).__name__}; "
+            "wrap a NAVD88 lookup in csnav.geometry.vertical.OrthometricGround"
+        )
 
     def provider(waypoint: Waypoint) -> float:
-        ground = elevation_at(waypoint.lon, waypoint.lat)
-        if ground is None:
+        h_ground = ground.ellipsoidal_height_m(waypoint.lon, waypoint.lat)
+        if h_ground is None:
             return max(waypoint.height, 0.0)
-        return max(waypoint.height - ground, 0.0)
+        return max(waypoint.height - h_ground, 0.0)
 
     return provider
 

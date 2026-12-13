@@ -62,6 +62,14 @@ git config --global core.editor "code --wait"
 # bounds on every rebuild.
 uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
 
+# GEOID18 grid (~16 MB) for csnav.geometry.vertical: converts USGS 3DEP's
+# NAVD88 elevations to heights above the WGS84 ellipsoid. PROJ finds it by
+# name in its user data directory. Without it, PROJ would silently return
+# heights unchanged, so the code refuses to run instead - this step only
+# saves doing it by hand. Non-fatal so an offline rebuild still finishes.
+uv run pyproj sync --file us_noaa_g2018u0 \
+  || echo "GEOID18 grid download failed - run 'uv run pyproj sync --file us_noaa_g2018u0' before simulate_flights or build_manifests --elevation."
+
 echo "--- GPU check ---"
 python -c "
 import torch

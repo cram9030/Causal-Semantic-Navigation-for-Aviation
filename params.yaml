@@ -112,6 +112,20 @@ lidar:
   height: 512
   pixel_type: F32
 
+# Vertical datum (csnav.geometry.vertical). 3DEP elevations are NAVD88
+# orthometric heights (above the geoid); everything else in this repo uses
+# heights above the WGS84 ellipsoid. They are converted with NGS's GEOID18
+# grid (NAVD88 -> NAD83(2011) ellipsoidal; install once with
+# `uv run pyproj sync --file us_noaa_g2018u0`) and then PROJ's time-dependent
+# NAD83(2011) -> WGS84 Helmert chain. In San Jose: N ~ -32.6 m, frame
+# shift ~ -0.5 m.
+#   target_crs - geographic 3D CRS of a WGS84 realization
+#                (EPSG:10605 = WGS 84 (G2296), the current one).
+#   epoch      - coordinate epoch (decimal year) of the NAD83(2011) -> WGS84 step.
+vertical_datum:
+  target_crs: EPSG:10605
+  epoch: 2026.0
+
 # Phase 1 (trajectory/ManifestBuilder + viz) - see
 # docs/phase1_trajectory_manifests.md and docs/INTEGRATION_PLAN.md ss6.
 # `manifest.scenario` is the versioned CONOPS/trajectory-set config
@@ -363,16 +377,16 @@ causal_model:
 
   # Simulated flights (scripts/simulate_flights.py, csnav.sim). The scenario
   # supplies the trajectory, camera and CONOPS (tube radius, vertical
-  # containment); tube_radius_m: null keeps the scenario's own value.
-  # ground_height_m is the flat ground's height above the WGS84 ellipsoid
-  # used to render frames (LIDAR terrain and the geoid are deferred).
+  # containment); tube_radius_m: null keeps the scenario's own value. Ground
+  # under each slice comes from the 3DEP DEM (lidar.output) converted to
+  # ellipsoidal heights per vertical_datum - there is no ground-height
+  # setting here.
   sim:
     scenario: configs/scenarios/san_jose_dev_block.yaml
     seed: 0
     n_tracks: 20
     dt_s: 1.0
     tube_radius_m: null
-    ground_height_m: -7.0
     wander:
       cross_track_sigma_m: 10.0
       vertical_sigma_m: 5.0

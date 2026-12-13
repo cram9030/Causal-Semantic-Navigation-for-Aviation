@@ -211,7 +211,16 @@ here is unchanged; only where it lives moved.
 
 ## `LidarElevationClient`
 
-- `identify(lon, lat) -> float | None` - single-point elevation via the
+- **Vertical datum: every value is a NAVD88 orthometric height in meters**
+  (EPSG:5703, height above the geoid), *not* WGS84 ellipsoidal. The service
+  does not declare this: its JSON has no `vcsWkid`, and the per-raster
+  `VerticalDatum` catalog field cannot be read through `identify` (asking
+  for catalog items returns an empty response). It was confirmed by value
+  instead: the AOI centre (-121.89, 37.3385) reads 24.78 m, matching
+  downtown San José's ~25 m published elevation; an ellipsoidal value would
+  be ~-8 m. Convert with `csnav.geometry.vertical.OrthometricGround` before
+  comparing with any ellipsoidal height.
+- `identify(lon, lat) -> float | None` - single-point NAVD88 elevation via the
   ImageServer `/identify` operation; `None` on `NoData`.
 - `read_window(bbox, width=512, height=512, pixel_type="F32") -> ReprojectedTile`
   - AOI raster pull via `/exportImage`, requesting `bboxSR=imageSR=4326`
@@ -223,6 +232,12 @@ here is unchanged; only where it lives moved.
 - `get_metadata()` - the service's own reported extent/pixel size/pixel
   type, for a lightweight reachability check.
 - No `cache_dir`/download step - every call is live.
+- `write_dem(tile, path)` writes a `read_window` result and tags the GeoTIFF
+  `VERTICAL_CRS=EPSG:5703` / `VERTICAL_DATUM=NAVD88 height` / `UNITS=m`
+  (the horizontal CRS, EPSG:4326, says nothing about heights).
+  `DemRaster.open(path)` reads such a file for bilinear point lookups and
+  refuses one without the tag - re-run `uv run dvc repro fetch_lidar` for
+  a file fetched before the tag existed.
 
 ## Running it
 

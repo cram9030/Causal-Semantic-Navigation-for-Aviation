@@ -105,3 +105,48 @@ def test_read_window_rejects_non_4326_bbox():
     bbox = Extent(xmin=0, ymin=0, xmax=1, ymax=1, wkid=3857)
     with pytest.raises(ValueError):
         client.read_window(bbox, width=2, height=2)
+
+
+def _dem_tile(data, bbox=(-121.9, 37.3, -121.8, 37.4)):
+    from rasterio.transform import from_bounds
+
+    from csnav.data.arcgis.reproject import ReprojectedTile
+
+    arr = np.asarray(data, dtype="float32")[None]
+    h, w = arr.shape[1:]
+    return ReprojectedTile(data=arr, transform=from_bounds(*bbox, w, h), crs="EPSG:4326", width=w, height=h)
+
+
+def test_write_dem_records_the_vertical_datum_and_dem_raster_reads_it(tmp_path):
+    from csnav.data.lidar import DemRaster, write_dem
+
+    path = tmp_path / "dem.tif"
+    write_dem(_dem_tile([[10.0, 20.0], [30.0, 40.0]]), path)
+    dem = DemRaster.open(path)
+    assert dem.tags["VERTICAL_CRS"] == "EPSG:5703"
+    assert dem.tags["SOURCE"] == SERVICE_URL
+    # Pixel centres sit at lon -121.875/-121.825, lat 37.375/37.325.
+    assert dem.orthometric_height_m(-121.875, 37.375) == pytest.approx(10.0)
+    assert dem.orthometric_height_m(-121.825, 37.325) == pytest.approx(40.0)
+    assert dem.orthometric_height_m(-121.85, 37.35) == pytest.approx(25.0)  # bilinear centre
+    assert dem.orthometric_height_m(-121.899, 37.399) == pytest.approx(10.0)  # edge clamps
+    assert dem.orthometric_height_m(-121.7, 37.35) is None  # outside
+
+
+def test_dem_raster_refuses_a_file_without_its_vertical_datum(tmp_path):
+    from csnav.data.lidar import DemRaster
+
+    path = tmp_path / "untagged.tif"
+    _dem_tile([[10.0]]).to_geotiff(path)
+    with pytest.raises(LidarElevationError, match="fetch_lidar"):
+        DemRaster.open(path)
+
+
+def test_dem_raster_treats_nodata_fill_as_missing():
+    from rasterio.transform import from_bounds
+
+    from csnav.data.lidar import DemRaster
+
+    dem = DemRaster(np.array([[10.0, -3.4e38], [12.0, 13.0]]), from_bounds(0, 0, 2, 2, 2, 2))
+    assert dem.orthometric_height_m(0.5, 1.5) == pytest.approx(10.0)
+    assert dem.orthometric_height_m(1.0, 1.0) is None  # bilinear touches the fill

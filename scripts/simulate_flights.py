@@ -9,6 +9,13 @@ streams them to ``--output`` (Parquet, one row per slice; see
 and N1's prediction from the previous slice's true state; frames are
 rendered from these rows downstream, never stored here.
 
+Each row also records the ground height under the true state, in meters
+above the WGS84 ellipsoid: the 3DEP DEM at ``lidar.output`` (NAVD88) sampled
+there and converted with GEOID18 and NAD83(2011) -> WGS84, per
+``vertical_datum`` (`csnav.geometry.vertical`). The run fails if the GEOID18
+grid is not installed (``uv run pyproj sync --file us_noaa_g2018u0``) or if a
+slice falls outside the DEM.
+
 The tube radius and vertical containment that parameterise N1 come from the
 scenario's CONOPS block (``tube_radius_m`` may be overridden in
 ``causal_model.sim``, as ``manifest.tube_radius_m`` does for manifests) -
@@ -31,19 +38,22 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from csnav.data.lidar import DemRaster  # noqa: E402
+from csnav.geometry.vertical import Navd88ToWgs84, OrthometricGround, VerticalDatumConfig  # noqa: E402
 from csnav.sim.track_io import TrackWriter  # noqa: E402
 from csnav.sim.tracks import WanderConfig, sample_track  # noqa: E402
 from csnav.trajectory.config import load_scenario  # noqa: E402
 
 logger = logging.getLogger("simulate_flights")
 
-SIM_KEYS = {"scenario", "seed", "n_tracks", "dt_s", "tube_radius_m", "ground_height_m", "wander"}
+SIM_KEYS = {"scenario", "seed", "n_tracks", "dt_s", "tube_radius_m", "wander"}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--params", default="params.yaml")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--dem", default=None, help="3DEP DEM GeoTIFF (default: params' lidar.output)")
     parser.add_argument("--summary", default=None, help="optional JSON summary path")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -61,6 +71,10 @@ def main(argv: list[str] | None = None) -> int:
     if conops.vertical_containment is None:
         raise ValueError(f"scenario {scenario.id!r} needs conops.vertical_containment_m for N1's prior")
     wander = WanderConfig.from_dict(sim.get("wander"))
+    dem_path = Path(args.dem) if args.dem else params_path.parent / raw["lidar"]["output"]
+    converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
+    ground = OrthometricGround(DemRaster.open(dem_path).orthometric_height_m, converter)
+    logger.info("ground: %s, NAVD88 -> %s", dem_path, converter.target_name)
     traj = scenario.trajectory_set.primary
     seed = int(sim["seed"])
 
@@ -69,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             slices = sample_track(
                 traj, float(sim["dt_s"]), wander, conops.tube_radius, conops.vertical_containment, seed + k
             )
-            n = writer.write_track(k, slices)
+            n = writer.write_track(k, slices, ground)
             logger.info("track %d: %d slices", k, n)
         rows = writer.rows
 
@@ -82,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             "tracks": int(sim["n_tracks"]),
             "slices": rows,
             "dt_s": float(sim["dt_s"]),
+            "vertical_crs": converter.target_name,
         }
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         Path(args.summary).write_text(json.dumps(summary, indent=2), encoding="utf-8")

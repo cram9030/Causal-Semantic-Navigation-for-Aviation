@@ -1,7 +1,9 @@
 """Camera-frame rendering for simulation (Phase 3 plan §7.2).
 
 Two renderers, both for one simulated state and attitude over flat ground at
-``ground_height_m`` (meters above the WGS84 ellipsoid):
+``ground_height_m`` (meters above the WGS84 ellipsoid - for simulated tracks,
+the stored `csnav.sim.track_io.StoredSlice.ground_height_m`, i.e. the 3DEP
+DEM under the true state converted out of NAVD88; never a raw NAVD88 value):
 
 * `render_label_frame` - the *ideal segmentation*: the exact panoptic label a
   perfect segmenter would return in the camera's pixel grid. It reuses the
@@ -99,6 +101,9 @@ class CameraView:
 
 def camera_view(camera: Camera, state: Waypoint, attitude: Attitude, ground_height_m: float) -> CameraView:
     """Build the `CameraView` for a WGS84 ``state`` (degrees, meters above the ellipsoid).
+
+    ``ground_height_m`` is the flat ground plane's height in meters above the
+    WGS84 ellipsoid (the same reference as ``state.height``), not NAVD88.
 
     Raises `csnav.geometry.camera.HorizonError` if a corner ray misses the
     ground, and ``ValueError`` if the camera has no pixel dimensions or the

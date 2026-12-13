@@ -45,12 +45,15 @@ import logging
 import sys
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.data.arcgis.catalog import ArcGISCatalog, DEFAULT_BASE_URL  # noqa: E402
 from csnav.data.arcgis.streets import CSJStreetsClient, segments_from_geojson  # noqa: E402
 from csnav.data.arcgis.tiles import web_mercator_tile_info  # noqa: E402
 from csnav.data.lidar import LidarElevationClient  # noqa: E402
+from csnav.geometry.vertical import Navd88ToWgs84, OrthometricGround, VerticalDatumConfig  # noqa: E402
 from csnav.trajectory.config import load_scenario  # noqa: E402
 from csnav.trajectory.coverage import agl_from_elevation, height_as_agl  # noqa: E402
 from csnav.trajectory.manifest_builder import ManifestBuilder, StaticStreetsSource  # noqa: E402
@@ -104,7 +107,12 @@ def main() -> None:
     parser.add_argument(
         "--elevation",
         action="store_true",
-        help="derive AGL from USGS 3DEP ground elevation instead of treating waypoint height as AGL",
+        help="derive AGL from USGS 3DEP ground elevation instead of treating waypoint height as AGL "
+        "(NAVD88, converted to WGS84 ellipsoidal heights per --params' vertical_datum; needs the GEOID18 grid)",
+    )
+    parser.add_argument(
+        "--params", type=Path, default=Path("params.yaml"),
+        help="params file whose vertical_datum block configures --elevation (default: params.yaml)",
     )
     parser.add_argument(
         "--per-window-query",
@@ -140,9 +148,11 @@ def main() -> None:
 
     agl_provider = height_as_agl
     if args.elevation:
+        raw = yaml.safe_load(args.params.read_text(encoding="utf-8")) or {}
+        converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
         client = LidarElevationClient()
-        agl_provider = agl_from_elevation(lambda lon, lat: client.identify(lon, lat))
-        logger.info("AGL will be derived from USGS 3DEP ground elevation")
+        agl_provider = agl_from_elevation(OrthometricGround(client.identify, converter))
+        logger.info("AGL will be derived from USGS 3DEP ground elevation (NAVD88 -> %s)", converter.target_name)
 
     builder = ManifestBuilder(
         streets=build_streets_source(args),

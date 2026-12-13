@@ -9,6 +9,9 @@ instead (`csnav.data.lidar`). It's a live per-request raster query, so
 unlike a Valley Water-style whole-archive download, every run fetches
 exactly the requested AOI/point - nothing is cached locally.
 
+Elevations are NAVD88 orthometric heights (m), not WGS84 ellipsoidal; the
+written GeoTIFF is tagged ``VERTICAL_CRS=EPSG:5703`` (`csnav.data.lidar.write_dem`).
+
 Example::
 
     uv run python scripts/fetch_lidar_elevation.py \\
@@ -26,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.data.arcgis.models import Extent  # noqa: E402
-from csnav.data.lidar import DEFAULT_SERVICE_URL, LidarElevationClient  # noqa: E402
+from csnav.data.lidar import DEFAULT_SERVICE_URL, LidarElevationClient, write_dem  # noqa: E402
 
 logger = logging.getLogger("fetch_lidar_elevation")
 
@@ -47,7 +50,7 @@ def main() -> None:
     parser.add_argument("--pixel-type", default="F32", help="ArcGIS exportImage pixel type (default: F32)")
     parser.add_argument(
         "--identify", type=float, nargs=2, default=None, metavar=("LON", "LAT"),
-        help="print the elevation at a single point instead of fetching a raster",
+        help="print the NAVD88 elevation (m) at a single point instead of fetching a raster",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
@@ -69,7 +72,7 @@ def main() -> None:
     tile = client.read_window(extent, width=args.width, height=args.height, pixel_type=args.pixel_type)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    tile.to_geotiff(args.output)
+    write_dem(tile, args.output, source=args.service_url)
     logger.info("wrote %s (%dx%d)", args.output, tile.width, tile.height)
 
 

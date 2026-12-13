@@ -28,6 +28,18 @@ throughout (`bboxSR`/`imageSR` for `read_window`; an embedded
 `spatialReference` on the point geometry for `identify` - see its
 docstring for why a bare `sr` param doesn't work) so the service
 reprojects server-side - no client-side `rasterio.warp` step needed here.
+
+Vertical datum: every elevation this module returns is a **NAVD88
+orthometric height in meters** (height above the geoid, EPSG:5703), *not*
+a height above the WGS84 ellipsoid. The service itself declares no vertical
+CRS (its JSON has no ``vcsWkid``; only a per-raster ``VerticalDatum``
+catalog field, which the service does not let clients read). It was checked
+by value instead: the AOI centre (-121.89, 37.3385) reads 24.78 m, matching
+downtown San José's published ~25 m above sea level, where an ellipsoidal
+height would be ~-8 m (the geoid is ~32.6 m below the ellipsoid there).
+Convert with `csnav.geometry.vertical` (`OrthometricGround`) before
+comparing with any ellipsoidal height; `write_dem` records the datum in the
+GeoTIFF's tags and `DemRaster` refuses a file without them.
 """
 
 from __future__ import annotations
@@ -35,11 +47,14 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+import numpy as np
+import rasterio
 import requests
 from rasterio.io import MemoryFile
-from rasterio.transform import from_bounds
+from rasterio.transform import Affine, from_bounds
 
 from .arcgis.models import OUTPUT_WKID, Extent
 from .arcgis.reproject import ReprojectedTile
@@ -49,6 +64,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_SERVICE_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
 
 OUTPUT_CRS = f"EPSG:{OUTPUT_WKID}"
+
+#: Vertical CRS of every 3DEP elevation: NAVD88 height (m). See the module docstring.
+VERTICAL_CRS = "EPSG:5703"
+#: GeoTIFF tags `write_dem` adds; `DemRaster` requires ``VERTICAL_CRS``.
+DEM_TAGS = {"VERTICAL_CRS": VERTICAL_CRS, "VERTICAL_DATUM": "NAVD88 height", "UNITS": "m"}
+#: Plausible NAVD88 heights (m); anything else (e.g. a float NoData fill) reads as no data.
+VALID_ELEVATION_RANGE_M = (-500.0, 9000.0)
 
 
 class LidarElevationError(RuntimeError):
@@ -109,7 +131,7 @@ class LidarElevationClient:
         return self._metadata
 
     def identify(self, lon: float, lat: float) -> float | None:
-        """Ground elevation at a single point, or ``None`` where the service has no data.
+        """NAVD88 ground height (m, *not* ellipsoidal) at a point, or ``None`` where the service has no data.
 
         The point's spatial reference must be embedded *in* the ``geometry``
         JSON object, not passed as a separate ``sr`` query param - a bare
@@ -151,7 +173,10 @@ class LidarElevationClient:
         height: int = 512,
         pixel_type: str = "F32",
     ) -> ReprojectedTile:
-        """Georeferenced elevation raster over ``bbox`` (EPSG:4326), at ``width``x``height`` pixels."""
+        """NAVD88 elevation raster (m) over ``bbox`` (EPSG:4326), at ``width``x``height`` pixels.
+
+        Save it with `write_dem` so the file records its vertical datum.
+        """
         if bbox.wkid != OUTPUT_WKID:
             raise ValueError(f"bbox must be EPSG:{OUTPUT_WKID}, got wkid={bbox.wkid}")
 
@@ -178,3 +203,70 @@ class LidarElevationClient:
             data = src.read()
 
         return ReprojectedTile(data=data, transform=transform, crs=OUTPUT_CRS, width=width, height=height)
+
+
+def write_dem(tile: ReprojectedTile, path: str | Path, source: str = DEFAULT_SERVICE_URL) -> None:
+    """Write a `read_window` result to ``path`` as a GeoTIFF tagged with its vertical datum.
+
+    Adds `DEM_TAGS` plus ``SOURCE=source`` to the file's metadata, so a reader
+    can tell NAVD88 orthometric heights from ellipsoidal ones without
+    guessing (the horizontal CRS alone, EPSG:4326, says nothing about it).
+    """
+    tile.to_geotiff(path)
+    with rasterio.open(path, "r+") as dst:
+        dst.update_tags(**DEM_TAGS, SOURCE=source)
+
+
+class DemRaster:
+    """A fetched 3DEP DEM GeoTIFF (from `write_dem`), held in memory for point lookups.
+
+    Elevations are NAVD88 orthometric heights in meters; positions are lon/lat
+    degrees in the raster's EPSG:4326 grid. Use with
+    `csnav.geometry.vertical.OrthometricGround` to get ellipsoidal heights.
+    Meant for an AOI-sized raster (the ``fetch_lidar`` output is 512x512).
+    """
+
+    def __init__(self, data: np.ndarray, transform: Affine, tags: dict[str, str] | None = None) -> None:
+        self.data = np.asarray(data, dtype=float)
+        if self.data.ndim != 2:
+            raise ValueError(f"DEM data must be 2-D (rows, cols), got shape {self.data.shape}")
+        self.transform = transform
+        self.tags = dict(tags or {})
+        lo, hi = VALID_ELEVATION_RANGE_M
+        self.valid = np.isfinite(self.data) & (self.data >= lo) & (self.data <= hi)
+
+    @classmethod
+    def open(cls, path: str | Path) -> DemRaster:
+        """Read band 1 of ``path``; raise `LidarElevationError` unless it is tagged NAVD88 and in EPSG:4326."""
+        with rasterio.open(path) as src:
+            tags = src.tags()
+            if tags.get("VERTICAL_CRS") != VERTICAL_CRS:
+                raise LidarElevationError(
+                    f"{path} does not record its vertical datum (VERTICAL_CRS={tags.get('VERTICAL_CRS')!r}, "
+                    f"expected {VERTICAL_CRS}); re-fetch it with `uv run dvc repro fetch_lidar`"
+                )
+            if src.crs is None or src.crs.to_epsg() != OUTPUT_WKID:
+                raise LidarElevationError(f"{path} is in {src.crs}, expected {OUTPUT_CRS}")
+            return cls(src.read(1), src.transform, tags)
+
+    def orthometric_height_m(self, lon: float, lat: float) -> float | None:
+        """NAVD88 height (m) at ``lon``/``lat`` (degrees), bilinear between pixel centres.
+
+        ``None`` outside the raster or where a pixel with non-zero weight is no data.
+        Within half a pixel of the edge the nearest edge row/column is used.
+        """
+        col, row = ~self.transform @ (lon, lat)
+        rows, cols = self.data.shape
+        if not (0.0 <= col <= cols and 0.0 <= row <= rows):
+            return None
+        fc = min(max(col - 0.5, 0.0), cols - 1.0)
+        fr = min(max(row - 0.5, 0.0), rows - 1.0)
+        c0, r0 = int(np.floor(fc)), int(np.floor(fr))
+        c1, r1 = min(c0 + 1, cols - 1), min(r0 + 1, rows - 1)
+        tc, tr = fc - c0, fr - r0
+        rr, cc = np.array([r0, r0, r1, r1]), np.array([c0, c1, c0, c1])
+        weights = np.array([(1 - tr) * (1 - tc), (1 - tr) * tc, tr * (1 - tc), tr * tc])
+        used = weights > 0.0
+        if not self.valid[rr[used], cc[used]].all():
+            return None
+        return float(np.sum(weights[used] * self.data[rr[used], cc[used]]))

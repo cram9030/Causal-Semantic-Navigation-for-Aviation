@@ -28,19 +28,35 @@ def test_height_as_agl_is_the_waypoint_height():
     assert height_as_agl(Waypoint(lat=37.0, lon=-121.0, height=-5.0)) == 0.0
 
 
+class _FlatGround:
+    """An `EllipsoidalGround` at one height (m above the WGS84 ellipsoid), or no data."""
+
+    def __init__(self, height):
+        self.height = height
+
+    def ellipsoidal_height_m(self, lon, lat):
+        return self.height
+
+
 def test_agl_from_elevation_subtracts_ground_height():
-    provider = agl_from_elevation(lambda lon, lat: 35.0)
+    provider = agl_from_elevation(_FlatGround(35.0))
     assert provider(Waypoint(lat=37.0, lon=-121.0, height=350.0)) == pytest.approx(315.0)
 
 
 def test_agl_from_elevation_falls_back_when_the_source_has_no_data():
-    provider = agl_from_elevation(lambda lon, lat: None)
+    provider = agl_from_elevation(_FlatGround(None))
     assert provider(Waypoint(lat=37.0, lon=-121.0, height=350.0)) == pytest.approx(350.0)
 
 
 def test_agl_from_elevation_clamps_below_ground_to_zero():
-    provider = agl_from_elevation(lambda lon, lat: 500.0)
+    provider = agl_from_elevation(_FlatGround(500.0))
     assert provider(Waypoint(lat=37.0, lon=-121.0, height=350.0)) == 0.0
+
+
+def test_agl_from_elevation_refuses_a_bare_lookup():
+    """A raw (e.g. NAVD88) point lookup must be wrapped in OrthometricGround, never subtracted directly."""
+    with pytest.raises(TypeError, match="OrthometricGround"):
+        agl_from_elevation(lambda lon, lat: 35.0)
 
 
 def test_max_agl_uses_the_highest_point_in_the_window(dogleg):

@@ -4,7 +4,9 @@ Columns are flat scalars with units in their names' docs below; positions
 are WGS84 (degrees, meters above the ellipsoid) for storage, with the
 trajectory-frame ENU copy (meters) alongside for convenience. N1's
 prediction is stored with its two sigmas, which fully determine its
-diagonal covariance. Writing and reading both stream: a writer holds one
+diagonal covariance. Each row also carries the ground height under the true
+state (meters above the WGS84 ellipsoid, from the 3DEP DEM converted out of
+NAVD88), which is the plane its camera frames are rendered against. Writing and reading both stream: a writer holds one
 track's rows at a time, a reader yields one slice at a time from Parquet
 record batches (CLAUDE.md's per-item dataset rule).
 """
@@ -19,6 +21,7 @@ import numpy as np
 
 from csnav.geometry.camera import Attitude
 from csnav.geometry.local_frame import Point
+from csnav.geometry.vertical import EllipsoidalGround
 from csnav.scene_graph.predict import Prediction
 from csnav.sim.tracks import SliceTruth
 from csnav.trajectory.waypoints import Waypoint
@@ -51,6 +54,7 @@ COLUMNS: dict[str, tuple[str, str]] = {
     "pred_heading_deg": ("float64", "deg clockwise from north"),
     "sigma_lat_m": ("float64", "m"),
     "sigma_v_m": ("float64", "m"),
+    "ground_height_m": ("float64", "m above WGS84 ellipsoid, ground at the true state's nadir"),
 }
 
 
@@ -60,7 +64,8 @@ def schema():
     return pa.schema([(name, getattr(pa, kind)()) for name, (kind, _) in COLUMNS.items()])
 
 
-def slice_row(track: int, s: SliceTruth) -> dict:
+def slice_row(track: int, s: SliceTruth, ground_height_m: float) -> dict:
+    """One Parquet row for ``s``; ``ground_height_m`` is meters above the WGS84 ellipsoid."""
     p = s.prediction
     return {
         "track": track, "index": s.index, "time_s": s.time_s, "trajectory_id": s.trajectory_id,
@@ -71,7 +76,7 @@ def slice_row(track: int, s: SliceTruth) -> dict:
         "pred_arc_length_m": p.arc_length_m, "pred_lat": p.waypoint.lat, "pred_lon": p.waypoint.lon,
         "pred_height_m": p.waypoint.height, "pred_east_m": p.enu.east, "pred_north_m": p.enu.north,
         "pred_up_m": p.enu.up, "pred_heading_deg": p.heading_deg, "sigma_lat_m": p.sigma_lat_m,
-        "sigma_v_m": p.sigma_v_m,
+        "sigma_v_m": p.sigma_v_m, "ground_height_m": float(ground_height_m),
     }  # fmt: skip
 
 
@@ -86,10 +91,23 @@ class TrackWriter:
         self._writer = pq.ParquetWriter(self.path, schema())
         self.rows = 0
 
-    def write_track(self, track: int, slices: Iterable[SliceTruth]) -> int:
+    def write_track(self, track: int, slices: Iterable[SliceTruth], ground: EllipsoidalGround) -> int:
+        """Append one track; ``ground`` gives each slice's ground height (WGS84 ellipsoidal, m) at its nadir.
+
+        Raises ``ValueError`` if ``ground`` has no data under a slice: a frame
+        rendered over unknown ground would have no defined geometry.
+        """
         import pyarrow as pa
 
-        rows = [slice_row(track, s) for s in slices]
+        rows = []
+        for s in slices:
+            h = ground.ellipsoidal_height_m(s.state.lon, s.state.lat)
+            if h is None:
+                raise ValueError(
+                    f"track {track} slice {s.index}: no ground elevation at "
+                    f"({s.state.lon:.6f}, {s.state.lat:.6f}); is the DEM's AOI too small for the scenario?"
+                )
+            rows.append(slice_row(track, s, h))
         if rows:
             self._writer.write_table(pa.Table.from_pylist(rows, schema=schema()))
         self.rows += len(rows)
@@ -107,10 +125,16 @@ class TrackWriter:
 
 @dataclass(frozen=True)
 class StoredSlice:
-    """A slice read back from storage: its track number and the `SliceTruth`."""
+    """A slice read back from storage: its track number, the `SliceTruth`, and the ground under it.
+
+    ``ground_height_m`` is meters above the WGS84 ellipsoid at the true
+    state's nadir - the flat-ground plane height for rendering that slice's
+    frames (`csnav.sim.frames.camera_view`).
+    """
 
     track: int
     truth: SliceTruth
+    ground_height_m: float
 
 
 def _truth(row: dict) -> SliceTruth:
@@ -145,4 +169,4 @@ def read_tracks(path: str | Path, batch_size: int = 4096) -> Iterator[StoredSlic
     with pq.ParquetFile(path) as fh:
         for batch in fh.iter_batches(batch_size=batch_size):
             for row in batch.to_pylist():
-                yield StoredSlice(track=int(row["track"]), truth=_truth(row))
+                yield StoredSlice(track=int(row["track"]), truth=_truth(row), ground_height_m=row["ground_height_m"])

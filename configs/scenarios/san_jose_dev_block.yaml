@@ -7,9 +7,12 @@
 # meters above the WGS84 ellipsoid; time_s seconds; distances meters; angles
 # degrees.
 #
-# Heights are ~215 m ellipsoidal, i.e. ~180 m (~600 ft) AGL over ~35 m ground:
-# low enough that the ~210 x 150 m footprint, plus margin, stays inside the
-# AOI along the whole route. ~30 m/s ground speed.
+# Heights are 172 m ellipsoidal, i.e. ~180 m (~600 ft) AGL: the ground here is
+# ~25 m NAVD88 (USGS 3DEP), which is ~-8.4 m above the WGS84 ellipsoid (GEOID18
+# N ~ -32.6 m, NAD83(2011) -> WGS84 ~ -0.5 m; see params.yaml vertical_datum).
+# Heights were 215 m until the datum fix: that assumed ~35 m *ellipsoidal* ground
+# and gave ~223 m AGL in reality. Low enough that the ~210 x 150 m footprint,
+# plus margin, stays inside the AOI along the whole route. ~30 m/s ground speed.
 
 id: san_jose_dev_block
 description: >
@@ -20,24 +23,24 @@ description: >
 trajectory_set:
   id: san_jose_dev_block
   primary: t_dev
-  x0: {lat: 37.3365, lon: -121.8930, height_m: 215.0, time_s: 0.0}
+  x0: {lat: 37.3365, lon: -121.8930, height_m: 172.0, time_s: 0.0}
 
   trajectories:
     - id: t_dev
       role: primary
       metadata: {name: "Dev block diagonal"}
       waypoints:
-        - {lat: 37.3365, lon: -121.8930, height_m: 215.0, time_s: 0.0}
-        - {lat: 37.3385, lon: -121.8900, height_m: 215.0, time_s: 11.5}
-        - {lat: 37.3405, lon: -121.8870, height_m: 215.0, time_s: 23.0}
+        - {lat: 37.3365, lon: -121.8930, height_m: 172.0, time_s: 0.0}
+        - {lat: 37.3385, lon: -121.8900, height_m: 172.0, time_s: 11.5}
+        - {lat: 37.3405, lon: -121.8870, height_m: 172.0, time_s: 23.0}
 
     - id: t_dev_north
       role: alternate
       metadata: {name: "Dev block northern alternate"}
       waypoints:
-        - {lat: 37.3365, lon: -121.8930, height_m: 215.0, time_s: 0.0}
-        - {lat: 37.3390, lon: -121.8925, height_m: 215.0, time_s: 9.5}
-        - {lat: 37.3405, lon: -121.8905, height_m: 215.0, time_s: 17.5}
+        - {lat: 37.3365, lon: -121.8930, height_m: 172.0, time_s: 0.0}
+        - {lat: 37.3390, lon: -121.8925, height_m: 172.0, time_s: 9.5}
+        - {lat: 37.3405, lon: -121.8905, height_m: 172.0, time_s: 17.5}
 
   transitions:
     - {source: x0, target: t_dev}

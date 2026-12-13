@@ -17,7 +17,15 @@ a much larger/newer CUDA stack between one setup and the next).
 
 ```bash
 uv sync --extra dev --extra viz --extra dvc --extra causal
+uv run pyproj sync --file us_noaa_g2018u0   # GEOID18 grid, see below
 ```
+
+The second line downloads NGS's GEOID18 grid (~16 MB) into PROJ's user data
+directory. USGS 3DEP elevations are NAVD88 (height above the geoid, ~32.6 m
+above the WGS84 ellipsoid in San José), and everything in this repo works in
+heights above the WGS84 ellipsoid; `csnav.geometry.vertical` converts between
+them and refuses to run without the grid rather than let PROJ silently skip the
+conversion. The devcontainer does this step for you.
 
 This creates `.venv` and installs the project into it editable, matching
 `pip install -e ".[dev]"`. Activate it as usual (`source .venv/bin/activate`)

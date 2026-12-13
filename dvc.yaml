@@ -504,9 +504,16 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/camera.py
       - src/csnav/geometry/fov.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/data/lidar.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/reproject.py
       - ${causal_model.sim.scenario}
+      - ${lidar.output}
     params:
       - causal_model.sim
+      - lidar.output
+      - vertical_datum
     outs:
       - ${causal_model.output.sim_dir}/tracks.parquet
     metrics:

@@ -130,7 +130,8 @@ class ManifestBuilder:
     default treats waypoint height as AGL, which is only right for plans
     authored in AGL. Pass
     :func:`csnav.trajectory.coverage.agl_from_elevation` over the USGS 3DEP
-    client for real terrain.
+    client, converted from NAVD88 to ellipsoidal heights
+    (:class:`csnav.geometry.vertical.OrthometricGround`), for real terrain.
     """
 
     def __init__(
