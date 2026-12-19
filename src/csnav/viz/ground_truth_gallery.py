@@ -29,10 +29,10 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 import numpy as np
-import rasterio
 from PIL import Image
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
+from csnav.data.imagery import read_imagery_rgb
 
 #: Matches `csnav.viz.style.LANDMARK_COLOR` ("#F0C808") / `INTERSECTION_COLOR`
 #: ("#FFFFFF") as RGB, so the gallery reads consistently with the folium map.
@@ -45,29 +45,6 @@ THUMBNAIL_SIZE = 220
 #: Alpha (0-255) baked into a thumbnail's label overlay - a fixed, readable
 #: blend for quick scanning; the full viewer's slider covers every strength.
 THUMBNAIL_LABEL_ALPHA = 140
-
-
-def read_imagery_rgb(imagery_path: Path) -> np.ndarray:
-    """The first up-to-3 bands of an imagery GeoTIFF as an (H, W, 3) uint8 array.
-
-    Public because `csnav.segmentation.dataset` reads training imagery through
-    this same function, so the model sees exactly what the QA gallery shows.
-    """
-    with rasterio.open(imagery_path) as src:
-        band_count = min(src.count, 3)
-        data = src.read(list(range(1, band_count + 1)))
-    if data.shape[0] == 1:
-        data = np.repeat(data, 3, axis=0)
-    elif data.shape[0] == 2:
-        data = np.concatenate([data, data[:1]], axis=0)
-    if data.dtype != np.uint8:
-        peak = float(data.max()) or 1.0
-        data = (data.astype(np.float64) / peak * 255).astype(np.uint8)
-    return np.moveaxis(data, 0, -1)
-
-
-#: Backwards-compatible private alias.
-_read_imagery_rgb = read_imagery_rgb
 
 
 def _label_rgba(label: PanopticLabel, alpha: int = 255) -> np.ndarray:
@@ -162,7 +139,7 @@ def render_tile_images(
     if already_rendered and not overwrite:
         return gallery_tile
 
-    imagery_rgb = _read_imagery_rgb(Path(imagery_path))
+    imagery_rgb = read_imagery_rgb(Path(imagery_path))
     imagery_img = Image.fromarray(imagery_rgb, mode="RGB")
     label_img = Image.fromarray(_label_rgba(label), mode="RGBA")
     imagery_img.save(output_dir / imagery_rel)

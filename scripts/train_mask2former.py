@@ -49,7 +49,7 @@ from csnav.segmentation.dataset import TileDataset  # noqa: E402
 from csnav.segmentation.model import Mask2FormerModel, tiny_config  # noqa: E402
 from csnav.segmentation.splits import read_split_manifest  # noqa: E402
 from csnav.segmentation.train import bounded_subset, run_fingerprint, select_canaries, train  # noqa: E402
-from csnav.viz.segmentation_view import write_dataset_preview  # noqa: E402
+from csnav.viz.segmentation_view import render_comparison, write_dataset_preview  # noqa: E402
 
 logger = logging.getLogger("train_mask2former")
 
@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None) -> None:
         out_dir=args.out_dir,
         tensorboard_dir=args.tensorboard_dir,
         max_steps_per_epoch=args.max_steps_per_epoch,
+        render_canary=render_comparison,
         fingerprint=run_fingerprint(
             {**dataclasses.asdict(params.model), "tiny": args.tiny, "overfit": args.overfit}, train_cfg, args.manifest
         ),

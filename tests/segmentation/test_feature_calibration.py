@@ -20,6 +20,7 @@ from csnav.data.arcgis.models import Extent
 from csnav.data.arcgis.streets import StreetSegment
 from csnav.data.ground_truth.labels import PanopticClass
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.geometry.raster import equal_area_scale_m, pixel_jacobian_enu
 from csnav.segmentation.feature_calibration import (
     CSV_FIELDS,
     TileMeta,
@@ -28,8 +29,6 @@ from csnav.segmentation.feature_calibration import (
     gsd_band,
     iter_label_width_records,
     label_width_records,
-    equal_area_scale_m,
-    pixel_jacobian_enu,
     prediction_width_records,
 )
 from csnav.trajectory.coverage import TileRef

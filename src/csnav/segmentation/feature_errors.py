@@ -32,6 +32,7 @@ from rasterio.transform import Affine
 from shapely.geometry import LineString
 
 from csnav.geometry.local_frame import LocalFrame
+from csnav.geometry.raster import equal_area_scale_m, pixels_to_enu
 from csnav.segmentation.features import FrameObservation, IntersectionObservation, RoadObservation
 from csnav.segmentation.reference import ReferenceIntersection, ReferenceRoad, WindowReference
 
@@ -87,16 +88,6 @@ class IntersectionError:
     position_error_m: float = NAN
     radius_error_m: float = NAN
     leg_bearing_error_deg: float = NAN
-
-
-def pixels_to_enu(points_px: np.ndarray, transform: Affine, frame: LocalFrame) -> np.ndarray:
-    """``(N, 2)`` image ``(u, v)`` pixel centres -> ``(N, 2)`` ENU meters in ``frame`` (``transform`` gives WGS84)."""
-    out = []
-    for u, v in np.asarray(points_px, dtype=float).reshape(-1, 2):
-        lon, lat = transform @ (u + 0.5, v + 0.5)
-        p = frame.to_enu(lat, lon)
-        out.append((p.east, p.north))
-    return np.array(out).reshape(-1, 2)
 
 
 def _angle_between(a: float, b: float, period: float) -> float:
@@ -159,7 +150,7 @@ def compare_to_reference(
     ground-truth mask, whose ids are the reference's own. ``transform`` maps
     image pixels to WGS84 degrees.
     """
-    gsd_m = math.sqrt(abs(np.linalg.det(frame.jacobian)))
+    gsd_m = equal_area_scale_m(frame.jacobian)
     to_gt = (lambda i: i) if matches is None else (lambda i: matches.get(i, 0))
     where = {"key": key, "vintage": vintage, "source": source}
 

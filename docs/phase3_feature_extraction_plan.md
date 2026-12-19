@@ -759,6 +759,7 @@ src/csnav/
 ├── geometry/
 │   ├── camera.py              # pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal ground heights
+│   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
 │   └── angles.py              # merging near-equal bearings
 ├── segmentation/
 │   ├── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
@@ -859,9 +860,7 @@ Ordered by CLAUDE.md's testing priorities. Items 1-3 are in place, under
    replaced the skeleton, and both masks are scored against CSJ geometry (§5).
 4. **Simulation**: track sampler and frame renderer, on a **dev scenario
    sized to the current imagery AOI**. **Done**, with N1, which it needs.
-5. **N3 Stage B, expected features and N2. Next.** First move the raster-pixel
-   to ENU helpers into `geometry` and the imagery reader out of `viz`
-   (`INTEGRATION_PLAN.md` §6, known exceptions), since Stage B builds on both.
+5. **N3 Stage B, expected features and N2. Next.**
 6. **N4**: SliceDAGSpec, mechanisms, GCM fit, association, with **V1, V3 and
    V11**. Its detection priors need camera-scale counts: the per-tile Phase 2
    rates do not describe what §5 measures on stitched windows.

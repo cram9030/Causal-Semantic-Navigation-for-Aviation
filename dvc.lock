@@ -347,10 +347,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1514,10 +1518,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1554,10 +1562,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1594,10 +1606,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1634,10 +1650,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1674,10 +1694,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1714,10 +1738,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1754,10 +1782,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1794,10 +1826,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1834,10 +1870,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1874,10 +1914,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1914,10 +1958,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1954,10 +2002,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -1994,10 +2046,14 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
@@ -2034,13 +2090,17 @@ stages:
       size: 12278080
     - path: scripts/train_mask2former.py
       hash: md5
-      md5: 21a43b1c46b3819e854f56ff3288668a
-      size: 6414
+      md5: 056d849a6b4a9f9bf2894eaccedaa19d
+      size: 6474
       isexec: true
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
       md5: 9b1df0c3982d286b22013fdb350bdfd5
       size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2051,8 +2111,8 @@ stages:
       size: 10643
     - path: src/csnav/segmentation/dataset.py
       hash: md5
-      md5: cfba16f2c71afe3f7a45525384b7f705
-      size: 8913
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
     - path: src/csnav/segmentation/evaluate.py
       hash: md5
       md5: 51514d2926d79ff360644339b3123686
@@ -2071,12 +2131,8 @@ stages:
       size: 20087
     - path: src/csnav/segmentation/train.py
       hash: md5
-      md5: a081165cdc61a4912140fd7cb199a202
-      size: 15573
-    - path: src/csnav/viz/ground_truth_gallery.py
-      hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: e85d42774b2d2dc089ef65135d34347e
+      size: 15794
     params:
       params.yaml:
         segmentation.eval:
@@ -2161,6 +2217,10 @@ stages:
       hash: md5
       md5: 9b1df0c3982d286b22013fdb350bdfd5
       size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
@@ -2179,8 +2239,8 @@ stages:
       size: 10643
     - path: src/csnav/segmentation/dataset.py
       hash: md5
-      md5: cfba16f2c71afe3f7a45525384b7f705
-      size: 8913
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
     - path: src/csnav/segmentation/evaluate.py
       hash: md5
       md5: 51514d2926d79ff360644339b3123686
@@ -2197,10 +2257,6 @@ stages:
       hash: md5
       md5: 694aa5869982372e80d4a0e0f459135e
       size: 20087
-    - path: src/csnav/viz/ground_truth_gallery.py
-      hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
     params:
       params.yaml:
         segmentation.eval:
@@ -2553,6 +2609,10 @@ stages:
       hash: md5
       md5: 118ea0b1c04a3b71eb4391436a0456ab
       size: 28988
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
     - path: src/csnav/geometry/angles.py
       hash: md5
       md5: 90588a4244d47430ce26372b7e9ecfc0
@@ -2561,6 +2621,10 @@ stages:
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/raster.py
+      hash: md5
+      md5: 10b20baaf94237b6946e86a0bfa39a0c
+      size: 2829
     - path: src/csnav/geometry/shapes.py
       hash: md5
       md5: 77b5f91e26111bb301079719807b0b01
@@ -2571,16 +2635,16 @@ stages:
       size: 9424
     - path: src/csnav/segmentation/dataset.py
       hash: md5
-      md5: cfba16f2c71afe3f7a45525384b7f705
-      size: 8913
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
     - path: src/csnav/segmentation/feature_calibration.py
       hash: md5
-      md5: 6eafb6c35d9631964ffd41939a53667c
-      size: 20543
+      md5: deb27314763dd494453bfbc350f41a80
+      size: 19242
     - path: src/csnav/segmentation/feature_errors.py
       hash: md5
-      md5: 6534da6e4e11a5738691c5b9ed67a76f
-      size: 11621
+      md5: a6a2fc7b7a8e5fa380d28469c8617b4a
+      size: 11220
     - path: src/csnav/segmentation/features.py
       hash: md5
       md5: afe1425ff91e26161c11e0d3d51898f7
@@ -2599,24 +2663,20 @@ stages:
       size: 20087
     - path: src/csnav/segmentation/windows.py
       hash: md5
-      md5: ff977e6712ccd81fab6f66614cc8f0bf
-      size: 27064
+      md5: 95861db5893755d455ee5c04ff913302
+      size: 27015
     - path: src/csnav/trajectory/coverage.py
       hash: md5
       md5: 75f36db1fa24d1907d6c65efa62eea07
       size: 11530
     - path: src/csnav/viz/feature_map.py
       hash: md5
-      md5: 2117216591d1ca3ddcda1dae0549b3b2
-      size: 39441
+      md5: d655a70da6ed0859faaf2a49ccec5676
+      size: 39007
     - path: src/csnav/viz/feature_view.py
       hash: md5
       md5: 7031ee73f60cb852915aadc75a365db1
       size: 6353
-    - path: src/csnav/viz/ground_truth_gallery.py
-      hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
     - path: src/csnav/viz/map_view.py
       hash: md5
       md5: 021bf8567784d2d70ad78eb4690ed4aa
@@ -2750,7 +2810,7 @@ stages:
     outs:
     - path: out/phase3/features/feature_map.html
       hash: md5
-      md5: 32c3856f500fe9eddd27d624f4e2ab64
+      md5: ef08d5cea3af88569fb9d9869bb5572f
       size: 118925288
     - path: out/phase3/features/intersection_errors.csv
       hash: md5
@@ -2762,7 +2822,7 @@ stages:
       size: 181350
     - path: out/phase3/features/width_calibration.html
       hash: md5
-      md5: 961ccaff48a62e9aa07c8c71b83725f3
+      md5: c4f776f708e5e0860c5aadfda21e0081
       size: 4496504
     - path: out/phase3/features/width_records.csv
       hash: md5

@@ -16,7 +16,8 @@ import pytest
 from scipy import ndimage
 from shapely.geometry import LineString
 
-from csnav.segmentation.feature_calibration import drop_cut_intersections, pixel_jacobian_enu
+from csnav.geometry.raster import pixel_jacobian_enu
+from csnav.segmentation.feature_calibration import drop_cut_intersections
 from csnav.segmentation.feature_errors import MIN_EDGE_IN_VIEW_M, compare_to_reference
 from csnav.segmentation.features import INTERSECTION, ROAD, extract_frame_features, match_instances
 from tests.segmentation.san_jose import NAMES, pixels_to_enu, real_window

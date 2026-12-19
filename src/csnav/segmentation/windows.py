@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import heapq
 import json
-import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -63,7 +62,9 @@ from csnav.data.arcgis.models import Extent
 from csnav.data.arcgis.streets import StreetSegment, segment_geometry, segments_from_geojson
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
 from csnav.data.ground_truth.rasterize import BUFFER_PAD_M, GroundTruthBuilder
+from csnav.data.imagery import read_imagery_rgb
 from csnav.geometry.local_frame import LocalFrame
+from csnav.geometry.raster import equal_area_scale_m, pixel_jacobian_enu
 from csnav.segmentation.config import SplitConfig
 from csnav.segmentation.reference import WindowReference, build_reference
 from csnav.segmentation.splits import (
@@ -478,8 +479,6 @@ class StitchedPrediction:
 
 def read_tile(path: str | Path) -> tuple[np.ndarray, Affine]:
     """An imagery tile's ``(H, W, 3)`` uint8 RGB (as the segmenter reads it) and its WGS84 transform."""
-    from csnav.viz.ground_truth_gallery import read_imagery_rgb
-
     with rasterio.open(path) as src:
         if str(src.crs) != "EPSG:4326":
             raise ValueError(f"{path} is {src.crs}, expected EPSG:4326")
@@ -566,6 +565,4 @@ def blank_uncovered(label: PanopticLabel, covered: np.ndarray) -> PanopticLabel:
 
 def gsd_m(grid: WindowGrid) -> float:
     """Nominal ground sample distance of ``grid`` in meters (square root of the ENU pixel area)."""
-    from csnav.segmentation.feature_calibration import pixel_jacobian_enu
-
-    return float(math.sqrt(abs(np.linalg.det(pixel_jacobian_enu(grid.transform, grid.shape)))))
+    return equal_area_scale_m(pixel_jacobian_enu(grid.transform, grid.shape))

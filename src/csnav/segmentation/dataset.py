@@ -30,9 +30,9 @@ import torch.nn.functional as F
 from torch.utils.data import Dataset
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
+from csnav.data.imagery import read_imagery_rgb
 from csnav.segmentation.config import VintageSpec
 from csnav.segmentation.splits import TileRecord
-from csnav.viz.ground_truth_gallery import read_imagery_rgb
 
 #: ImageNet normalisation - what the Swin backbone was pretrained with.
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)

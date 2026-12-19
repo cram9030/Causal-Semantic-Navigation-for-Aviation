@@ -37,7 +37,7 @@ width, CSJ default fallback, or fewer than ``min_width_samples`` samples).
 Frames: Stage A works in image pixels ``(u, v)`` with integer pixel centres;
 every pixel coordinate is mapped to WGS84 (lon, lat) through the label's own
 affine at ``(u + 0.5, v + 0.5)``. Meters come from the label affine's ENU
-Jacobian (`csnav.segmentation.feature_calibration.pixel_jacobian_enu`), never
+Jacobian (`csnav.geometry.raster.pixel_jacobian_enu`), never
 from degrees.
 
 Size: `FeatureMapBuilder` keeps only small per-window GeoJSON dicts and one
@@ -69,11 +69,10 @@ from shapely.geometry import LineString, MultiLineString, Point, mapping
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel, SegmentInfo
 from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
+from csnav.geometry.raster import equal_area_scale_m, pixel_jacobian_enu, pixels_to_lonlat
 from csnav.segmentation.feature_calibration import (
     TileMeta,
     WidthRecord,
-    equal_area_scale_m,
-    pixel_jacobian_enu,
 )
 from csnav.segmentation.feature_errors import IntersectionError, RoadError
 from csnav.segmentation.features import (
@@ -123,15 +122,6 @@ def error_color(relative_error: float | None) -> str:
         if abs(relative_error) < bound:
             return color
     return WIDTH_ERROR_BANDS[-1][1]
-
-
-def pixels_to_lonlat(transform: Affine, points_px: Any) -> list[list[float]]:
-    """``(N, 2)`` image ``(u, v)`` pixel centres -> ``[[lon, lat], ...]`` (WGS84 degrees) via ``transform``."""
-    pts = np.asarray(points_px, dtype=float).reshape(-1, 2)
-    x, y = pts[:, 0] + 0.5, pts[:, 1] + 0.5
-    lon = transform.a * x + transform.b * y + transform.c
-    lat = transform.d * x + transform.e * y + transform.f
-    return np.column_stack([lon, lat]).tolist()
 
 
 def _feature(geometry: dict[str, Any], info: str, **style: Any) -> dict[str, Any]:

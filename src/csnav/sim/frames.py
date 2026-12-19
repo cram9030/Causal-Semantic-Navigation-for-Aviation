@@ -41,6 +41,7 @@ from csnav.data.arcgis.models import LevelOfDetail, TileInfo
 from csnav.data.arcgis.streets import StreetSegment, segment_geometry
 from csnav.data.ground_truth.labels import PanopticClass, SegmentInfo
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder, LabelShape
+from csnav.data.imagery import read_imagery_rgb
 from csnav.geometry import shapes
 from csnav.geometry.camera import Attitude, Camera
 from csnav.geometry.local_frame import LocalFrame
@@ -224,8 +225,6 @@ class TileMosaic:
         value = None
         if path.exists():
             import rasterio
-
-            from csnav.viz.ground_truth_gallery import read_imagery_rgb
 
             with rasterio.open(path) as src:
                 transform = src.transform

@@ -174,6 +174,7 @@ rather than add to it.
 src/csnav/
 ├── data/
 │   ├── arcgis/                # San Jose tile, streets and intersection clients (-> EPSG:4326)
+│   ├── imagery.py             # the one reader of imagery pixels
 │   ├── lidar.py               # 3DEP client; DemRaster reads the archived NAVD88 DEM
 │   └── ground_truth/          # street geometry + widths -> panoptic labels
 ├── geometry/
@@ -181,6 +182,7 @@ src/csnav/
 │   ├── shapes.py              # the same conversion for whole geometries
 │   ├── camera.py, fov.py      # camera model: pixel <-> ground, GSD, footprint
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal heights
+│   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
 │   └── angles.py              # bearing arithmetic
 ├── trajectory/                # T, t_p, x_0, tube, transitions, scenario config, offline manifests
 ├── segmentation/
@@ -209,26 +211,19 @@ src/csnav/
 ```
 
 **Dependency rules.** New modules follow these; §7 shows the result.
+`tests/test_architecture.py` checks rules 1-3 on every import.
 
 1. Dependencies point one way: `geometry` <- `data` / `trajectory` <-
    `segmentation` <- `scene_graph` <- `causal_model` <- `eval`. `viz` and
    `scripts` sit on top, and nothing below imports them.
 2. `sim`, `segmentation.reference` and `segmentation.feature_errors` know the
    truth. The runtime path (`scene_graph`, `causal_model`) never imports them.
-   `sim` may import the runtime path: simulated predictions come from the real
+   `sim` may import the runtime path, so it sits above `causal_model`: simulated predictions come from the real
    N1, not a copy of it.
 3. The runtime path reads roads only from a pinned `LandmarkManifest`, never
    from `CSJStreetsClient` or a street file.
 4. Coordinate-frame conversions live in `geometry`. Pixel, ENU and WGS84
    quantities have separate types or unit suffixes (`_px`, `_m`, `_enu`).
-
-Known exceptions, to clear before Phase 3 step 5 builds on them:
-
-- `segmentation` and `sim` import an imagery reader (`read_imagery_rgb`) from
-  `viz`, and training imports a comparison plot from it. The reader belongs in
-  `data` (rule 1).
-- `pixel_jacobian_enu` and `pixels_to_enu`, which turn raster pixels into ENU
-  metres, are in `segmentation`. They belong in `geometry` (rule 4).
 
 **Implementation note (Phase 0):** the imagery and CSJ Streets clients are
 San Jose-specific ArcGIS Server clients that share one set of

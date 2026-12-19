@@ -28,7 +28,7 @@ import logging
 import math
 import random
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -176,13 +176,16 @@ def train(
     max_steps_per_epoch: int | None = None,
     run_info: Mapping[str, Any] | None = None,
     fingerprint: str | None = None,
+    render_canary: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """Fine-tune ``model``; returns (and writes) the ``train_metrics.json`` payload.
 
     ``checkpoint_dir`` receives ``last.pt`` (resumable) and ``best.pt`` (best
     val PQ over road + intersection). ``out_dir`` receives ``train_log.csv``
     and ``train_metrics.json``. ``max_steps_per_epoch`` caps an epoch (smoke
-    tests / the overfit check).
+    tests / the overfit check). ``render_canary(image, true_semantic,
+    predicted_semantic)`` draws the uint8 RGB panel logged to TensorBoard for
+    each canary tile; without it no panels are logged.
 
     ``fingerprint`` identifies the run (see `run_fingerprint`). An existing
     ``last.pt`` is resumed only if its fingerprint matches; otherwise - the
@@ -265,13 +268,11 @@ def train(
                 if writer is not None:
                     writer.add_scalar("train/loss_step", losses[-1], epoch * steps_per_epoch + step)
 
-            log_canaries = writer is not None and (epoch % max(1, cfg.canary_every) == 0 or epoch == cfg.epochs - 1)
+            log_canaries = writer is not None and render_canary is not None and (epoch % max(1, cfg.canary_every) == 0 or epoch == cfg.epochs - 1)
 
             def on_tile(scored: ScoredTile, log_canaries: bool = log_canaries, epoch: int = epoch) -> None:
                 if log_canaries and scored.sample.record.key in canaries:
-                    from csnav.viz.segmentation_view import render_comparison
-
-                    panel = render_comparison(scored.sample.image, scored.sample.label.semantic, scored.prediction.semantic)
+                    panel = render_canary(scored.sample.image, scored.sample.label.semantic, scored.prediction.semantic)
                     writer.add_image(f"canary/{scored.sample.record.key}", panel, epoch, dataformats="HWC")
 
             evaluator = evaluate(

@@ -44,7 +44,7 @@ import numpy as np
 from rasterio.transform import Affine
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
-from csnav.geometry.local_frame import LocalFrame
+from csnav.geometry.raster import equal_area_scale_m, pixel_jacobian_enu
 from csnav.segmentation.features import (
     DEFAULT_FEATURE_CONFIG,
     FeatureConfig,
@@ -59,38 +59,6 @@ if TYPE_CHECKING:
 
 #: Width statistics Stage A reports; V6 picks which one N3 Stage B uses.
 WIDTH_STATISTICS = ("median", "p75")
-
-
-# ----------------------------------------------------------------------------- pixel scale
-
-
-def pixel_jacobian_enu(transform: Affine, shape: tuple[int, int]) -> np.ndarray:
-    """2x2 Jacobian d(east, north)/d(u, v) in meters per pixel at the raster centre.
-
-    ``transform`` maps pixel (col, row) to WGS84 (lon, lat) degrees
-    (rasterio convention); ``shape`` is ``(rows, cols)``. Linearised with
-    one-pixel central differences in a `LocalFrame` anchored at the raster
-    centre, so the metric math happens in ENU, never on raw degrees. Column 0
-    is the image-right (``+u``) direction, column 1 image-down (``+v``).
-    """
-    rows, cols = shape
-    uc, vc = cols / 2.0, rows / 2.0
-    lon0, lat0 = transform @ (uc, vc)
-    frame = LocalFrame(origin_lat=lat0, origin_lon=lon0)
-
-    def enu(u: float, v: float) -> np.ndarray:
-        lon, lat = transform @ (u, v)
-        p = frame.to_enu(lat, lon)
-        return np.array([p.east, p.north])
-
-    du = (enu(uc + 1.0, vc) - enu(uc - 1.0, vc)) / 2.0
-    dv = (enu(uc, vc + 1.0) - enu(uc, vc - 1.0)) / 2.0
-    return np.column_stack([du, dv])
-
-
-def equal_area_scale_m(jacobian: np.ndarray) -> float:
-    """Side (m) of the square with one pixel's ground area, for a 2x2 meters-per-pixel ``jacobian``."""
-    return float(math.sqrt(abs(np.linalg.det(jacobian))))
 
 
 # ----------------------------------------------------------------------------- config

@@ -237,6 +237,7 @@ stages:
         - scripts/visualize_ground_truth.py
         - src/csnav/viz/ground_truth_view.py
         - src/csnav/viz/ground_truth_gallery.py
+        - src/csnav/data/imagery.py
         - ${ground_truth.output_dir}/${key}
         - ${item.imagery_dir}
       outs:
@@ -316,7 +317,7 @@ stages:
       - src/csnav/segmentation/metrics.py
       - src/csnav/segmentation/confusion_matrix.py
       - src/csnav/data/ground_truth/labels.py
-      - src/csnav/viz/ground_truth_gallery.py
+      - src/csnav/data/imagery.py
       - ${segmentation.output.manifest}
       - ${ground_truth.output_dir}
       - ${imagery.output_dir}
@@ -358,7 +359,7 @@ stages:
       - src/csnav/segmentation/metrics.py
       - src/csnav/segmentation/confusion_matrix.py
       - src/csnav/data/ground_truth/labels.py
-      - src/csnav/viz/ground_truth_gallery.py
+      - src/csnav/data/imagery.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/shapes.py
       - ${segmentation.output.models_dir}/best.pt
@@ -425,7 +426,7 @@ stages:
       - src/csnav/segmentation/confusion_matrix.py
       - src/csnav/segmentation/noise_priors.py
       - src/csnav/data/ground_truth/labels.py
-      - src/csnav/viz/ground_truth_gallery.py
+      - src/csnav/data/imagery.py
       - ${segmentation.output.manifest}
       - ${segmentation.output.split_stats}
       - ${segmentation.output.out_dir}/train/train_metrics.json
@@ -479,13 +480,14 @@ stages:
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/angles.py
+      - src/csnav/geometry/raster.py
       - src/csnav/trajectory/coverage.py
       - src/csnav/viz/feature_view.py
       - src/csnav/viz/feature_map.py
       - src/csnav/viz/map_view.py
       - src/csnav/viz/style.py
       - src/csnav/viz/segmentation_view.py
-      - src/csnav/viz/ground_truth_gallery.py
+      - src/csnav/data/imagery.py
       - ${segmentation.output.models_dir}/best.pt
       - ${segmentation.output.manifest}
       - ${ground_truth.output_dir}
