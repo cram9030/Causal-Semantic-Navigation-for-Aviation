@@ -464,6 +464,7 @@ stages:
       - src/csnav/segmentation/features.py
       - src/csnav/segmentation/feature_calibration.py
       - src/csnav/segmentation/windows.py
+      - src/csnav/segmentation/reference.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/splits.py
       - src/csnav/segmentation/model.py

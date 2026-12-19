@@ -11,6 +11,9 @@ georeferenced label raster works) it shows:
 
 * the window's own imagery (the vintage it was labelled/predicted on, not the
   2025 basemap) as an image overlay, and its footprint;
+* the **reference**: the true centerlines, widths (ticks perpendicular to the
+  local centerline on the ground), junction circles and legs, taken from the
+  CSJ geometry and never from a mask (`csnav.segmentation.reference`);
 * the ground-truth label and, when a model ran, the predicted mask,
   vectorized back out of the rasters (what Stage A actually read);
 * Stage A's output on each: road centerlines **coloured by width error**
@@ -54,8 +57,11 @@ import numpy as np
 from PIL import Image
 from rasterio.features import shapes as rio_shapes
 from rasterio.transform import Affine
+from shapely.geometry import LineString, MultiLineString, Point, mapping
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel, SegmentInfo
+from csnav.geometry import shapes
+from csnav.geometry.local_frame import LocalFrame
 from csnav.segmentation.feature_calibration import (
     TileMeta,
     WidthRecord,
@@ -68,6 +74,7 @@ from csnav.segmentation.features import (
     RoadObservation,
     match_instances,
 )
+from csnav.segmentation.reference import ReferenceIntersection, ReferenceRoad, WindowReference
 from csnav.viz.style import INTERSECTION_COLOR, LANDMARK_COLOR, TILE_COLOR
 
 #: Width-error colour bands: (upper bound on |measured / recorded - 1|, colour, label).
@@ -81,6 +88,8 @@ FALSE_POSITIVE_COLOR = "#e040fb"
 MISSED_COLOR = "#d73027"
 TICK_COLOR = "#ffffff"
 LEG_COLOR = "#00e5ff"
+REFERENCE_COLOR = "#ffe600"  # the true features, from CSJ geometry
+PARTIAL_COLOR = "#9e9e9e"  # a true junction cut by the window edge: drawn, never scored
 PRED_ROAD_FILL = "#0072B2"
 PRED_INTERSECTION_FILL = "#56B4E9"
 
@@ -216,6 +225,7 @@ class PredictionInput:
 class _VintageLayers:
     imagery: list[tuple[str, list[list[float]]]] = field(default_factory=list)
     footprints: list[dict[str, Any]] = field(default_factory=list)
+    reference: list[dict[str, Any]] = field(default_factory=list)
     gt_mask: list[dict[str, Any]] = field(default_factory=list)
     gt_features: list[dict[str, Any]] = field(default_factory=list)
     pred_mask: list[dict[str, Any]] = field(default_factory=list)
@@ -274,6 +284,7 @@ class FeatureMapBuilder:
         gt_records: list[WidthRecord],
         image: np.ndarray | None = None,
         prediction: PredictionInput | None = None,
+        reference: WindowReference | None = None,
     ) -> bool:
         """Add one window's features (WGS84 GeoJSON); ``False`` (nothing added) if its vintage is full."""
         if self.full(meta.vintage):
@@ -292,6 +303,14 @@ class FeatureMapBuilder:
 
         if image is not None and self.imagery_px > 0:
             layers.imagery.append((self._jpeg(image), [[min(lats), min(lons)], [max(lats), max(lons)]]))
+
+        if reference is not None:
+            for true_road in reference.roads:
+                layers.reference.extend(self._reference_road(meta, true_road, reference.frame))
+            for true_junction in reference.intersections:
+                layers.reference.extend(self._reference_intersection(meta, true_junction, reference.frame))
+            layers.counts["ref_roads"] += len(reference.roads)
+            layers.counts["ref_intersections"] += len(reference.intersections)
 
         # Ground truth: mask + Stage A on the label.
         gt_by_id = {r.instance_id: r for r in gt_records}
@@ -363,6 +382,43 @@ class FeatureMapBuilder:
             ("false-positive / missed roads", f"{n_fp} / {len(missed)}"),
             ("prediction mean |width error|", self._mean_abs_error(pred.records)),
         ]
+
+    def _reference_road(self, meta, road: ReferenceRoad, frame: LocalFrame) -> list[dict[str, Any]]:
+        """True centerline inside the window, and true-width ticks perpendicular to it on the ground."""
+        rows = [("window", meta.key), ("vintage", meta.vintage), *_segment_rows(road.info),
+                ("length in window", f"{road.in_window.length:.1f} m"),
+                ("length clear of intersections", f"{road.measurable.length:.1f} m")]  # fmt: skip
+        tip = _table(f"REFERENCE road {road.instance_id}", rows)
+        out = []
+        ticks = road.width_ticks(self.ticks_per_road)
+        if ticks:
+            out.append(_feature(mapping(shapes.to_wgs84(MultiLineString([t.tolist() for t in ticks]), frame)), tip,
+                                color=TICK_COLOR, weight=1.5, fill_opacity=0.0))  # fmt: skip
+        for part in shapes.line_parts(road.in_window):
+            out.append(_feature(mapping(shapes.to_wgs84(LineString(part), frame)), tip, color=REFERENCE_COLOR,
+                                weight=4, fill_opacity=0.0))  # fmt: skip
+        return out
+
+    def _reference_intersection(self, meta, junction: ReferenceIntersection, frame: LocalFrame) -> list[dict[str, Any]]:
+        """True junction circle and a ray along each true leg, starting at the true centre."""
+        color = PARTIAL_COLOR if junction.partial else REFERENCE_COLOR
+        bearings = ", ".join(f"{b:.0f}" for b in junction.leg_bearings_deg)
+        rows = [("window", meta.key), ("vintage", meta.vintage), ("legs", junction.legs),
+                ("leg bearings (deg from north)", bearings), *_segment_rows(junction.info),
+                ("scored", "no - circle cut by the window edge" if junction.partial else "yes")]  # fmt: skip
+        title = f"REFERENCE intersection {junction.instance_id}" + (" - PARTIAL" if junction.partial else "")
+        tip = _table(title, rows)
+        east, north = junction.center
+        circle = Point(east, north).buffer(junction.radius_m)
+        out = [_feature(mapping(shapes.to_wgs84(circle, frame)), tip, color=color, fill=color, weight=2,
+                        dash="6 5" if junction.partial else None, fill_opacity=0.15)]  # fmt: skip
+        reach = 1.6 * junction.radius_m
+        rays = [[(east, north), (east + reach * math.sin(math.radians(b)), north + reach * math.cos(math.radians(b)))]
+                for b in junction.leg_bearings_deg]  # fmt: skip
+        if rays:
+            out.append(_feature(mapping(shapes.to_wgs84(MultiLineString(rays), frame)), tip, color=color, weight=3,
+                                dash="6 5" if junction.partial else None, fill_opacity=0.0))  # fmt: skip
+        return out
 
     def _mean_abs_error(self, records: list[WidthRecord]) -> str:
         errs = [abs(r.relative_error(self.statistic)) for r in records
@@ -511,8 +567,11 @@ class FeatureMapBuilder:
                 (layers.footprints, f"{vintage} window footprints ({len(layers.footprints)})", show, "v5tiles"),
                 (layers.gt_mask, f"{vintage} GT label mask", False, "v5masks"),
                 (layers.gt_features, f"{vintage} GT Stage A ({c['gt_roads']} roads, "
-                                     f"{c['gt_intersections']} intersections)", show, None),
+                                     f"{c['gt_intersections']} intersections)", show and not layers.reference, None),
             ]  # fmt: skip
+            if layers.reference:
+                spec.insert(1, (layers.reference, f"{vintage} reference - CSJ truth ({c['ref_roads']} roads, "
+                                                  f"{c['ref_intersections']} intersections)", show, None))  # fmt: skip
             if layers.pred_features or layers.pred_mask:
                 spec += [
                     (layers.pred_mask, f"{vintage} predicted mask", False, "v5masks"),
@@ -547,12 +606,16 @@ class FeatureMapBuilder:
         return folium.GeoJson({"type": "FeatureCollection", "features": features}, **kwargs)
 
     def _legend(self, title: str) -> str:
-        items = [(label, color, "line") for _, color, label in WIDTH_ERROR_BANDS]
+        items = [
+            ("REFERENCE (CSJ truth): centerline, junction circle + legs", REFERENCE_COLOR, "line"),
+            ("reference junction cut by the window edge (not scored)", PARTIAL_COLOR, "dash"),
+        ]
+        items += [(f"Stage A centerline, {label}", color, "line") for _, color, label in WIDTH_ERROR_BANDS]
         items += [
             ("width not compared (no recorded width / CSJ default / too few samples; see tooltip)",
              NOT_COMPARABLE_COLOR, "line"),
-            ("measured-width ticks (local width at a sample)", TICK_COLOR, "tick"),
-            ("intersection ring + extracted legs", LEG_COLOR, "line"),
+            ("width ticks (reference: recorded width; Stage A: measured at a sample)", TICK_COLOR, "tick"),
+            ("Stage A intersection ring + extracted legs", LEG_COLOR, "line"),
             ("false positive (prediction, no GT match)", FALSE_POSITIVE_COLOR, "dash"),
             ("missed GT road (no prediction match)", MISSED_COLOR, "dot"),
             ("GT label: road / intersection", LANDMARK_COLOR, "box"),

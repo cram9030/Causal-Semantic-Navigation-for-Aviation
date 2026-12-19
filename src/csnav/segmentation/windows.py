@@ -30,7 +30,9 @@ that cover it:
   bounds at the finest member tile's resolution. Imagery and per-tile model
   output are pasted onto it by nearest-neighbour sampling of pixel centres
   (`paste_nearest`); predicted instances split by a tile seam are joined
-  (`merge_seam_instances`). Ground truth is **re-rasterized** over the
+  (`merge_seam_instances`). Tile bounds do not land exactly on the window
+  grid, which leaves 1 px lines no tile covers; `fill_seam_gaps` closes them
+  before anything is joined or blanked. Ground truth is **re-rasterized** over the
   whole window from the same CSJ street file and builder settings as the
   per-tile labels (`WindowGroundTruth`), so a road is one instance across
   the window, as in the per-tile labels' own construction.
@@ -58,11 +60,12 @@ from shapely.geometry import box
 from shapely.strtree import STRtree
 
 from csnav.data.arcgis.models import Extent
-from csnav.data.arcgis.streets import segment_geometry, segments_from_geojson
+from csnav.data.arcgis.streets import StreetSegment, segment_geometry, segments_from_geojson
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
 from csnav.data.ground_truth.rasterize import BUFFER_PAD_M, GroundTruthBuilder
 from csnav.geometry.local_frame import LocalFrame
 from csnav.segmentation.config import SplitConfig
+from csnav.segmentation.reference import WindowReference, build_reference
 from csnav.segmentation.splits import (
     TileRecord,
     block_split,
@@ -221,6 +224,12 @@ def select_windows(
 #: longer of the two instances' runs along the seam.
 SEAM_MIN_CONTACT_FRACTION = 0.5
 
+#: Widest blank line (pixels) between pasted tiles treated as a rounding gap
+#: and filled (`fill_seam_gaps`). Real tiles' bounds do not land on the window
+#: grid, so a destination pixel centre can fall between two neighbours; a
+#: missing tile leaves a gap hundreds of pixels wide and is never filled.
+MAX_SEAM_GAP_PX = 2
+
 
 @dataclass(frozen=True)
 class WindowGrid:
@@ -284,6 +293,55 @@ def paste_nearest(
         return None
     dst[rows, cols] = src[src_rows[:, None], src_cols[None, :]]
     return rows, cols
+
+
+def fill_seam_gaps(covered: np.ndarray, *rasters: np.ndarray, max_gap_px: int = MAX_SEAM_GAP_PX) -> np.ndarray:
+    """Fill hairline gaps between pasted tiles from the nearest covered pixel (``rasters`` in place).
+
+    ``covered`` is the window's boolean coverage mask; ``rasters`` share its
+    first two dimensions (image frame, pixels). An uncovered run no longer
+    than ``max_gap_px`` along a column, then along a row, is copied from the
+    nearer end of the run; runs reaching the window edge count too. The second
+    pass also closes the pixels where a horizontal and a vertical gap cross.
+    Longer runs (missing tiles) stay uncovered. Returns the updated coverage
+    mask; ``covered`` itself is not modified.
+
+    Left unfilled, a one-pixel gap blanked into a label cuts every road and
+    junction it crosses in two, and the distance transform and skeleton then
+    describe the pieces instead of the road.
+    """
+    covered = covered.copy()
+    for axis in (0, 1):
+        pos = np.argwhere(~covered)
+        if not len(pos):
+            break
+        n = covered.shape[axis]
+        far = max_gap_px + 1
+        reach = {}  # steps to the nearest covered pixel (or the raster edge) each way, capped at `far`
+        source = {}  # whether that stop is a covered pixel, i.e. has a value to copy
+        for sign in (-1, 1):
+            steps = np.full(len(pos), far)
+            has_value = np.zeros(len(pos), dtype=bool)
+            for k in range(max_gap_px, 0, -1):
+                at = pos.copy()
+                at[:, axis] += sign * k
+                inside = (at[:, axis] >= 0) & (at[:, axis] < n)
+                at[:, axis] = np.clip(at[:, axis], 0, n - 1)
+                hit = covered[at[:, 0], at[:, 1]] & inside
+                stop = hit | ~inside
+                steps[stop] = k
+                has_value[stop] = hit[stop]
+            reach[sign], source[sign] = steps, has_value
+        short = (reach[-1] + reach[1] - 1 <= max_gap_px) & (source[-1] | source[1])
+        back = source[-1] & (~source[1] | (reach[-1] <= reach[1]))
+        offset = np.where(back, -reach[-1], reach[1])[short]
+        to = pos[short]
+        frm = to.copy()
+        frm[:, axis] += offset
+        for raster in rasters:
+            raster[to[:, 0], to[:, 1]] = raster[frm[:, 0], frm[:, 1]]
+        covered[to[:, 0], to[:, 1]] = True
+    return covered
 
 
 def merge_seam_instances(
@@ -407,7 +465,13 @@ class StitchedPrediction:
         self._tiles += 1
 
     def finish(self) -> tuple[np.ndarray, np.ndarray, dict[int, float]]:
-        """``(semantic, instance, scores)`` with seam-split instances joined (`merge_seam_instances`)."""
+        """``(semantic, instance, scores)``: hairline gaps filled, then seam-split instances joined.
+
+        The fill (`fill_seam_gaps`) comes first because `merge_seam_instances`
+        only joins instances that touch: a blank line between two tiles would
+        keep a road's halves apart.
+        """
+        fill_seam_gaps(self.owner >= 0, self.semantic, self.instance, self.owner)
         instance, scores = merge_seam_instances(self.semantic, self.instance, self.owner, self._scores)
         return self.semantic, instance, scores
 
@@ -465,12 +529,24 @@ class WindowGroundTruth:
             self._loaded = (path, segments, STRtree([segment_geometry(s) for s in segments]))
         return self._loaded[1], self._loaded[2]
 
-    def label(self, window: CalibrationWindow, grid: WindowGrid, level: int) -> PanopticLabel:
-        """The window's panoptic label on ``grid`` (WGS84), one instance per road run across the window."""
+    def _candidates(self, window: CalibrationWindow) -> list[StreetSegment]:
         segments, tree = self._streets(window.vintage)
         pad = query_pad_degrees(window.bounds)
         xmin, ymin, xmax, ymax = window.bounds
-        candidates = [segments[i] for i in tree.query(box(xmin - pad, ymin - pad, xmax + pad, ymax + pad))]
+        return [segments[i] for i in tree.query(box(xmin - pad, ymin - pad, xmax + pad, ymax + pad))]
+
+    def reference(self, window: CalibrationWindow) -> WindowReference:
+        """The window's true features, straight from the CSJ geometry (`csnav.segmentation.reference`).
+
+        Instance ids are those of :meth:`label`: both come from the same
+        candidates and builder.
+        """
+        return build_reference(self._builder, self._candidates(window), window.bounds)
+
+    def label(self, window: CalibrationWindow, grid: WindowGrid, level: int) -> PanopticLabel:
+        """The window's panoptic label on ``grid`` (WGS84), one instance per road run across the window."""
+        candidates = self._candidates(window)
+        xmin, ymin, xmax, ymax = window.bounds
         tile = TileRef(level=level, row=window.cells[0], col=window.cells[2],
                        bounds=Extent(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax))  # fmt: skip
         return self._builder.rasterize(candidates, tile, grid.width, grid.height, grid.transform,

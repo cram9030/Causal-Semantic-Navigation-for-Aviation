@@ -29,7 +29,8 @@ Writes under ``--out-dir``:
   window counts;
 * ``width_calibration.html`` - V6;
 * ``feature_map.html`` - V5, a folium review map like the Phase 2
-  ground-truth map: each reviewed window's imagery, label and predicted
+  ground-truth map: each reviewed window's imagery, the true features from
+  the CSJ geometry (`csnav.segmentation.reference`), label and predicted
   masks, and Stage A's centerlines (coloured by width error, grey with the
   reason when not compared), width ticks and intersection legs, with tooltips.
 
@@ -72,6 +73,7 @@ from csnav.segmentation.windows import (  # noqa: E402
     StitchedPrediction,
     WindowGroundTruth,
     blank_uncovered,
+    fill_seam_gaps,
     iter_window_tiles,
     paste_nearest,
     select_windows,
@@ -150,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
             if result is None:
                 counts["skipped_incomplete"] += 1
                 continue
-            meta, label, image, gt_frame, gt_records, prediction = result
+            meta, label, image, gt_frame, gt_records, prediction, reference = result
             counts["windows"] += 1
             counts[f"windows:{window.vintage}"] += 1
             counts["tiles"] += len(window.tiles)
@@ -158,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
             if prediction is not None:
                 writer.write(prediction.records)
             if cal_cfg.map_windows_per_vintage and not feature_map.full(window.vintage):
-                feature_map.add_window(meta, label, gt_frame, gt_records, image, prediction)
+                feature_map.add_window(meta, label, gt_frame, gt_records, image, prediction, reference)
             logger.info("%s: %d tiles, %d GT roads, %d records so far",
                         window.key, len(window.tiles), len(gt_frame.roads), writer.rows)  # fmt: skip
 
@@ -201,6 +203,7 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
         written = paste_nearest(image, grid.transform, rgb, transform)
         if written is not None:
             covered[written] = True
+    covered = fill_seam_gaps(covered, image)  # 1 px rounding gaps between tiles; missing tiles stay uncovered
     coverage = float(covered.mean())
     if coverage < cal_cfg.min_window_coverage:
         logger.warning("skipping %s: imagery covers %.1f%% < min_window_coverage %.1f%%",
@@ -208,6 +211,7 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
         return None
 
     label = blank_uncovered(ground_truth.label(window, grid, level), covered)
+    reference = ground_truth.reference(window)
     meta = TileMeta(key=window.key, vintage=window.vintage, role=window.role, spatial="test")
     gt_frame, gt_records = label_width_records(meta, label, feat_cfg)
 
@@ -228,7 +232,7 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
             meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
         )
         prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores)
-    return meta, label, image, gt_frame, gt_records, prediction
+    return meta, label, image, gt_frame, gt_records, prediction, reference
 
 
 if __name__ == "__main__":

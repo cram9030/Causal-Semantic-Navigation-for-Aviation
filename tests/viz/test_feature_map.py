@@ -20,6 +20,7 @@ from csnav.segmentation.feature_calibration import (
 from csnav.viz.feature_map import (
     FALSE_POSITIVE_COLOR,
     MISSED_COLOR,
+    PARTIAL_COLOR,
     TICK_COLOR,
     WIDTH_ERROR_BANDS,
     FeatureMapBuilder,
@@ -27,6 +28,7 @@ from csnav.viz.feature_map import (
     error_color,
     pixels_to_lonlat,
 )
+from tests.segmentation.san_jose import real_window
 from tests.segmentation.test_feature_calibration import HALF, LAT0, PX, _streets, _tile
 
 GREEN = WIDTH_ERROR_BANDS[0][1]
@@ -151,6 +153,37 @@ def test_grey_roads_say_why_they_are_not_compared():
     builder.add_window(meta, label, frame, records)
     lines = [f for f in _features(builder, "v2026", "gt_features") if f["geometry"]["type"] == "LineString"]
     assert sum(f["properties"]["color"] != "#9e9e9e" for f in lines) == len(lines) - 1
+
+
+def test_reference_layer_is_the_true_geometry_and_marks_cut_junctions():
+    w = real_window("cut_junction")
+    meta = TileMeta(key="v2026/w", vintage="v2026", role="holdout", spatial="test")
+    frame, records = label_width_records(meta, w.label)
+    builder = FeatureMapBuilder(max_windows=1, imagery_px=0)
+    builder.add_window(meta, w.label, frame, records, reference=w.reference)
+    feats = _features(builder, "v2026", "reference")
+    enu = w.reference.frame
+
+    def to_enu(coords):
+        return np.array([(p.east, p.north) for p in (enu.to_enu(lat, lon) for lon, lat in coords)])
+
+    road = w.reference.roads[0]
+    mine = [f for f in feats if f"REFERENCE road {road.instance_id}<" in f["properties"]["info"]]
+    (line,) = [f for f in mine if f["geometry"]["type"] == "LineString"]
+    assert road.offset_m(to_enu(line["geometry"]["coordinates"])).max() < 0.01
+    (ticks,) = [f for f in mine if f["geometry"]["type"] == "MultiLineString"]
+    for tick in ticks["geometry"]["coordinates"]:
+        a, b = to_enu(tick)
+        across = (b - a) / np.linalg.norm(b - a)
+        assert np.linalg.norm(b - a) == pytest.approx(road.width_m, abs=0.01)
+        assert abs(across @ road.tangent_at((a + b) / 2)) < 1e-3  # perpendicular on the ground, not in pixels
+
+    (junction,) = w.reference.intersections
+    circle = next(f for f in feats if f["geometry"]["type"] == "Polygon")
+    radii = np.linalg.norm(to_enu(circle["geometry"]["coordinates"][0]) - junction.center, axis=1)
+    assert radii == pytest.approx(junction.radius_m, abs=0.01)  # a true circle about the true centre
+    assert circle["properties"]["color"] == PARTIAL_COLOR and "PARTIAL" in circle["properties"]["info"]
+    assert "reference - CSJ truth (5 roads, 1 intersections)" in builder.build().get_root().render()
 
 
 def test_empty_builder_refuses_to_build():

@@ -16,6 +16,7 @@ from csnav.data.ground_truth.labels import PanopticClass
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.segmentation import windows as win
 from csnav.segmentation.config import SplitConfig
+from csnav.segmentation.features import match_instances
 from csnav.segmentation.splits import (
     TileRecord,
     block_split,
@@ -25,6 +26,7 @@ from csnav.segmentation.splits import (
     spatial_split_for_bounds,
 )
 from csnav.trajectory.coverage import TileRef
+from tests.segmentation.san_jose import real_window
 
 LAT0, LON0 = 37.3382, -121.8863
 CFG = SplitConfig()
@@ -272,3 +274,57 @@ def test_window_ground_truth_holds_each_road_whole(tmp_path):
     covered[:, :32] = False
     blanked = win.blank_uncovered(label, covered)
     assert (blanked.instance[:, :32] == 0).all() and np.array_equal(blanked.instance[:, 32:], label.instance[:, 32:])
+
+
+# ----------------------------------------------------------------------------- real tile grids
+
+
+def _coverage(w):
+    covered = np.zeros(w.grid.shape, dtype=bool)
+    for transform, rows, cols in w.tiles:
+        written = win.paste_nearest(np.zeros(w.grid.shape, np.uint8), w.grid.transform,
+                                    np.zeros((rows, cols), np.uint8), transform)  # fmt: skip
+        covered[written] = True
+    return covered
+
+
+def test_real_tile_grids_leave_hairline_gaps_and_the_fill_closes_them():
+    """Regression: these 1 px gaps, blanked into the label, cut every road and gave a -36 % GT width bias."""
+    w = real_window("dense_downtown")
+    covered = _coverage(w)
+    assert (~covered.any(axis=1)).sum() == 3 and (~covered.any(axis=0)).sum() == 4  # the defect is in the data
+    filled = win.fill_seam_gaps(covered)
+    assert filled.all() and not covered.all()  # closed, input untouched
+    assert win.blank_uncovered(w.label, filled) is w.label
+
+
+def test_seam_fill_copies_neighbours_and_leaves_missing_tiles_blank():
+    image = np.tile(np.arange(12, dtype=np.int32), (12, 1))
+    covered = np.ones((12, 12), dtype=bool)
+    covered[:, 4] = covered[7, :] = False  # crossing hairlines
+    covered[0, :] = False  # and one along the window edge
+    covered[9:12, 8:12] = False  # a missing tile
+    broken = np.where(covered, image, -1)
+    filled = win.fill_seam_gaps(covered, broken)
+    assert (~filled).sum() == 12 and not filled[9:12, 8:12].any()
+    assert (broken[9:12, 8:12] == -1).all()
+    assert (broken[filled] >= 0).all() and set(np.unique(broken[:9, 4])) <= {3, 5}
+
+
+@pytest.mark.parametrize("name", ["cut_junction", "dense_downtown", "curved_road"])
+def test_stitched_per_tile_masks_rebuild_the_real_label(name):
+    """Cut the real label into its ~100 real tiles and stitch it back: every instance must come back whole."""
+    w = real_window(name)
+    stitched = win.StitchedPrediction(w.grid)
+    for transform, rows, cols in w.tiles:
+        semantic, instance = np.zeros((rows, cols), np.uint8), np.zeros((rows, cols), np.int64)
+        win.paste_nearest(semantic, transform, w.label.semantic.astype(np.uint8), w.grid.transform)
+        win.paste_nearest(instance, transform, w.label.instance.astype(np.int64), w.grid.transform)
+        values, local = np.unique(instance, return_inverse=True)  # per-tile ids, as a model gives
+        local = local.reshape(instance.shape) + (values[0] != 0)
+        stitched.add(transform, semantic, local, {})
+    semantic, instance, _ = stitched.finish()
+    assert (semantic == w.label.semantic).mean() > 0.995
+    matches = match_instances(w.label.instance, instance)
+    big = {i for i, n in zip(*np.unique(w.label.instance, return_counts=True)) if i and n > 5000}
+    assert big <= {gt for gt, iou in matches.values() if iou > 0.95}
