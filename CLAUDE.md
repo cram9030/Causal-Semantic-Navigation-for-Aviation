@@ -126,6 +126,14 @@ docs/                 Integration plan, UML diagram, and other design references
   `--sample`, or scoping to a smaller precomputed set like one trajectory's manifest) rather
   than assuming "the whole label set" is ever the right amount of data to hand to one view.
 
+## Maps
+
+- **San José DPW imagery (`DPW_ImageryCached2025`) is the default basemap on every map.** Build
+  every folium map on `csnav.viz.map_view.base_map`; never call `folium.Map(...)` directly, because
+  folium's own default is OpenStreetMap. Esri World Imagery is the selectable fallback.
+- **Never add OpenStreetMap tiles, not even as an opt-in layer.** Their access rules block locally
+  generated pages like these (https://osm.wiki/Blocked), so the layer can never work here.
+
 ## Testing priorities
 
 Given where the risk actually is (per the integration plan's open-items list):

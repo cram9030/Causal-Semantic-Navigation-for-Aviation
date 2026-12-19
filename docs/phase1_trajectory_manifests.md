@@ -358,8 +358,8 @@ object literal rather than JSON, because layer references have to come out as
 the bare variable names folium declared — every string in it is escaped so a
 label can break out neither of the literal nor of the `<script>` element.
 
-The San Jose DPW 2025 imagery cache is available as a basemap layer (off by
-default in the layer control), addressed through the same `/tile/{z}/{y}/{x}`
+The San Jose DPW 2025 imagery cache is the default basemap (Esri World Imagery is
+the selectable fallback), addressed through the same `/tile/{z}/{y}/{x}`
 endpoint `ArcGISTileClient` fetches from — so what you see under a corridor is
 what the pipeline will see.
 

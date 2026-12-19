@@ -497,8 +497,9 @@ is bounded, so none of them grows with the full tile count.
    histograms and a reliability curve, and training curves.
 
 **Basemaps.** Both maps use the project's shared basemaps (`csnav.viz.map_view.base_map`):
-- Esri World Imagery is on by default;
-- OpenStreetMap and San José's own DPW imagery cache are optional layers.
+- San José's own DPW imagery cache is on by default;
+- Esri World Imagery is the selectable fallback. OpenStreetMap is not offered:
+  its tile servers block these pages.
 
 The maps need network access to those tile servers and to the Leaflet CDN
 when opened. Without it the overlays still draw, on a blank background.

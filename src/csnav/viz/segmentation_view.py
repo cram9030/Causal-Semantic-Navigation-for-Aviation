@@ -193,7 +193,7 @@ def _bounds_polygon(bounds) -> list[list[float]]:
 
 
 def _base_map(lons: Iterable[float], lats: Iterable[float]):
-    """A `csnav.viz.map_view.base_map` (Esri World Imagery, optional OSM and San Jose DPW layers) fitted to
+    """A `csnav.viz.map_view.base_map` (San Jose DPW imagery, Esri as fallback) fitted to
     the WGS84 extent of ``lons``/``lats`` (degrees).
 
     Uses the project's shared basemaps rather than a third-party style: CARTO's basemaps now require an API
@@ -227,7 +227,7 @@ def split_map(records: Iterable, block_tiles: int, canonical_level: int, vintage
     ``records`` is a streaming iterable of `TileRecord`s; only one vintage is
     drawn (``vintage``, default: the first seen) since every vintage shares the
     same geometry. Buffer tiles (up to ``max_tiles`` of them) are dissolved into one
-    band. Drawn over Esri World Imagery, with the San Jose DPW cache as an optional layer.
+    band. Drawn over the San Jose DPW imagery, with Esri World Imagery as the fallback layer.
     """
     folium = _folium()
     from shapely.geometry import box, mapping

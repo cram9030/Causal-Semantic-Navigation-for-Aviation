@@ -184,7 +184,7 @@ def test_reference_layer_is_the_true_geometry():
     assert radii == pytest.approx(junction.radius_m, abs=0.01)  # a true circle about the true centre
 
 
-def test_cut_intersections_are_in_no_feature_layer():
+def test_cut_intersections_are_in_no_layer():
     """`split_widths` intersection 10 has 17 % of its circle in the window: no extractor could get it right."""
     w = real_window("split_widths")
     meta = TileMeta(key="v2026/w", vintage="v2026", role="holdout", spatial="test")
@@ -195,6 +195,8 @@ def test_cut_intersections_are_in_no_feature_layer():
     builder.add_window(meta, w.label, frame, records, reference=w.reference)
     shown = builder.reference_features(False) + _features(builder, "v2026", "gt_features")
     tips = " ".join(f["properties"]["info"] for f in shown)
+    masks = " ".join(f["properties"]["info"] for f in _features(builder, "v2026", "gt_mask"))
+    assert "instance 10<" not in masks and "instance 11<" in masks
     assert "intersection 10<" not in tips and "intersection 11<" in tips and "intersection 12<" in tips
 
 

@@ -16,9 +16,9 @@ georeferenced label raster works) it shows:
   CSJ geometry and never from a mask (`csnav.segmentation.reference`). One
   shared pair of layers for all vintages, on by default: the centerlines are
   drawn above every extracted line, so any Stage A layer can be read against
-  them. Intersections the window edge cuts are left out of every layer but
-  the raw masks (`drop_cut_intersections`, applied by the caller to the
-  extracted frames). Vintages whose street geometry differs each get their own lines;
+  them. Intersections the window edge cuts are left out of every layer, masks
+  included (`drop_cut_intersections`, applied by the caller to the extracted
+  frames). Vintages whose street geometry differs each get their own lines;
 * the ground-truth label and, when a model ran, the predicted mask,
   vectorized back out of the rasters (what Stage A actually read);
 * Stage A's output on each: road centerlines **coloured by width error**
@@ -184,8 +184,13 @@ def _mask_features(
     describe: dict[int, str],
     road_fill: str,
     intersection_fill: str,
+    shown_intersections: set[int],
 ) -> list[dict[str, Any]]:
-    """Road/intersection polygons vectorized out of a panoptic raster, one GeoJSON Feature per piece."""
+    """Road/intersection polygons vectorized out of a panoptic raster, one GeoJSON Feature per piece.
+
+    Intersection instances not in ``shown_intersections`` (those cut by the
+    window edge, dropped from the extracted frame) are left out.
+    """
     mask = semantic != int(PanopticClass.BACKGROUND)
     if not mask.any():
         return []
@@ -194,6 +199,8 @@ def _mask_features(
         iid = int(value)
         pixels = instance == iid
         cls = int(np.bincount(semantic[pixels].astype(np.int64)).argmax()) if pixels.any() else 0
+        if cls == int(PanopticClass.INTERSECTION) and iid not in shown_intersections:
+            continue
         fill = road_fill if cls == int(PanopticClass.ROAD) else intersection_fill
         features.append(_feature(geometry, describe.get(iid, f"instance {iid}"), color=fill, fill=fill,
                                  weight=0.5, fill_opacity=0.35))  # fmt: skip
@@ -339,7 +346,8 @@ class FeatureMapBuilder:
         gt_by_id = {r.instance_id: r for r in gt_records}
         gt_desc = {iid: _table(f"GT label instance {iid}", _segment_rows(s)) for iid, s in segments.items()}
         layers.gt_mask.extend(_mask_features(label.semantic, label.instance, label.transform, gt_desc,
-                                             LANDMARK_COLOR, INTERSECTION_COLOR))  # fmt: skip
+                                             LANDMARK_COLOR, INTERSECTION_COLOR,
+                                             {j.instance_id for j in gt_frame.intersections}))  # fmt: skip
         for road in gt_frame.roads:
             layers.gt_features.extend(self._road(meta, "GT", road, geo, segments.get(road.instance_id),
                                                  gt_by_id.get(road.instance_id)))  # fmt: skip
@@ -376,7 +384,8 @@ class FeatureMapBuilder:
                     ("IoU", f"{iou:.2f}" if gt_id else "")]  # fmt: skip
             pred_desc[pid] = _table(f"predicted instance {pid}", rows + _segment_rows(segments.get(gt_id)))
         layers.pred_mask.extend(_mask_features(pred.semantic, pred.instance, label.transform, pred_desc,
-                                               PRED_ROAD_FILL, PRED_INTERSECTION_FILL))  # fmt: skip
+                                               PRED_ROAD_FILL, PRED_INTERSECTION_FILL,
+                                               {j.instance_id for j in pred.frame.intersections}))  # fmt: skip
         matched_gt = set()
         for road in pred.frame.roads:
             gt_id, iou = matches.get(road.instance_id, (0, 0.0))
