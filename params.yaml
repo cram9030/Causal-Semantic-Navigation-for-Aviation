@@ -368,8 +368,11 @@ causal_model:
   calibration:
     roles: [test, holdout]
     max_tiles: 2000
-    gallery_tiles: 24
-    gallery_fraction: 0.05
+    # V5 review map (out/phase3/features/feature_map.html): whole spatial
+    # blocks at this rate, capped per vintage; imagery embedded per tile.
+    map_tiles_per_vintage: 300
+    map_block_fraction: 0.1
+    map_imagery_px: 384
     gsd_edges_m: [0.05, 0.1, 0.2, 0.4]
     min_width_samples: 5
     reservoir_size: 5000

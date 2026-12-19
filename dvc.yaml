@@ -466,6 +466,9 @@ stages:
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/viz/feature_view.py
+      - src/csnav/viz/feature_map.py
+      - src/csnav/viz/map_view.py
+      - src/csnav/viz/style.py
       - src/csnav/viz/segmentation_view.py
       - src/csnav/viz/ground_truth_gallery.py
       - ${segmentation.output.models_dir}/best.pt
@@ -479,7 +482,7 @@ stages:
     outs:
       - ${causal_model.output.features_dir}/width_records.csv
       - ${causal_model.output.features_dir}/width_calibration.html
-      - ${causal_model.output.features_dir}/gallery
+      - ${causal_model.output.features_dir}/feature_map.html
     metrics:
       - ${causal_model.output.features_dir}/width_summary.json:
           cache: false

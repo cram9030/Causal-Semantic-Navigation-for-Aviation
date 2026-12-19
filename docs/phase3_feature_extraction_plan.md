@@ -644,7 +644,7 @@ frames takes a bounded selection (`--slices`, `--limit`, one window).
 
 | # | View | Why it's worth it |
 |---|---|---|
-| V5 | **Feature-extraction QA gallery** | Per frame: image, mask, skeleton, centerlines, width ticks, junction legs, measured width vs. `FOCWIDTH`. Bounded sample. |
+| V5 | **Feature-extraction review map** (folium, like the Phase 2 ground-truth map) | Per reviewed tile, in WGS84 over the basemaps: the tile's own-vintage imagery, the GT and predicted masks, Stage A's centerlines coloured by width error vs. `FOCWIDTH` (< 10 %, 10-25 %, >= 25 %, not comparable), measured-width ticks, intersection rings with extracted legs, false-positive and missed roads. Tooltips give measured median/p75 (m and px), recorded width, relative error, IQR/occlusion, length, samples, IoU/score and the CSJ OBJECTID. Layers grouped per vintage. Bounded: whole spatial blocks by stable hash (`map_block_fraction`), at most `map_tiles_per_vintage` per vintage. Written by `calibrate_features` as `feature_map.html` (`csnav.viz.feature_map`). |
 | V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. |
 | V7 | **Per-slice localization cost surface** | $`J_{\theta^\star}`$ over (e, n) at the solved height, with x̂_t, x_t and the truth marked. Shows the along-road valley and how an intersection closes it. |
 | V8 | **Filter-run dashboard** | Per slice: x̂_t and x_t error (along-track, cross-track, height), P_t, NEES, identified / correct / wrong / missed / false-positive counts, P_CA, PL_t vs. AL, I_t, active window. |
@@ -679,7 +679,8 @@ src/csnav/
 └── viz/
     ├── causal_view.py         # V1, V2, V3, V9 (Plotly)
     ├── fov_view.py            # V4, V7, V10, V11
-    └── feature_view.py        # V5, V6, V8
+    ├── feature_map.py         # V5 (folium review map)
+    └── feature_view.py        # V6, V8
 ```
 
 - **Dependencies**: a new `causal` extra holding `dowhy` (version pinned after

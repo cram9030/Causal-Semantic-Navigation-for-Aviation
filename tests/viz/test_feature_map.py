@@ -1,0 +1,130 @@
+"""V5 review map (csnav.viz.feature_map): geometry lands where Stage A measured it, and the layers say what they show."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from rasterio.transform import from_bounds
+from scipy import ndimage
+from shapely.geometry import LineString, shape
+from shapely.ops import unary_union
+
+from csnav.data.ground_truth.labels import PanopticClass
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.geometry.local_frame import LocalFrame
+from csnav.segmentation.feature_calibration import (
+    TileMeta,
+    label_width_records,
+    prediction_width_records,
+)
+from csnav.viz.feature_map import (
+    FALSE_POSITIVE_COLOR,
+    MISSED_COLOR,
+    TICK_COLOR,
+    WIDTH_ERROR_BANDS,
+    FeatureMapBuilder,
+    PredictionInput,
+    error_color,
+    pixels_to_lonlat,
+)
+from tests.segmentation.test_feature_calibration import HALF, LAT0, PX, _streets, _tile
+
+GREEN = WIDTH_ERROR_BANDS[0][1]
+
+
+def _tile_inputs(vintage="v2026", lat0=LAT0, key="t0"):
+    tile, transform = _tile(lat0=lat0)
+    label = GroundTruthBuilder().rasterize(_streets(lat0=lat0), tile, PX, PX, transform)
+    meta = TileMeta(key=f"{vintage}/{key}", vintage=vintage, role="holdout", spatial="test")
+    frame, records = label_width_records(meta, label)
+    return meta, label, frame, records
+
+
+def _prediction(meta, label):
+    """GT with the first road widened, the last road dropped, and a false-positive blob added."""
+    sem, ins = label.semantic.copy(), label.instance.copy()
+    roads = [s.instance_id for s in label.segments if s.class_id == int(PanopticClass.ROAD)]
+    grow = ndimage.binary_dilation(ins == roads[0], iterations=6) & (sem == 0)
+    sem[grow], ins[grow] = PanopticClass.ROAD, roads[0]
+    drop = ins == roads[-1]
+    sem[drop], ins[drop] = 0, 0
+    sem[20:60, 400:500], ins[20:60, 400:500] = PanopticClass.ROAD, 99
+    scores = {k: 0.9 for k in range(100)}
+    frame, records = prediction_width_records(meta, label, sem, ins, scores)
+    return PredictionInput(sem, ins, frame, records, scores), roads
+
+
+def _features(builder, vintage, layer):
+    return getattr(builder._vintages[vintage], layer)
+
+
+def test_pixels_to_lonlat_uses_pixel_centres():
+    tr = from_bounds(-122.0, 37.0, -121.0, 38.0, 10, 10)  # 0.1 deg pixels
+    (lon, lat), = pixels_to_lonlat(tr, [[0, 0]])
+    assert (lon, lat) == pytest.approx((-121.95, 37.95))
+
+
+def test_error_color_bands():
+    assert error_color(0.05) == GREEN and error_color(-0.05) == GREEN
+    assert error_color(0.2) == WIDTH_ERROR_BANDS[1][1]
+    assert error_color(-0.6) == WIDTH_ERROR_BANDS[2][1]
+    assert error_color(None) == error_color(float("nan")) != GREEN
+
+
+def test_gt_centerlines_sit_inside_their_roads_and_ticks_span_the_recorded_width():
+    """The map's WGS84 geometry is Stage A's pixel geometry, placed and scaled correctly."""
+    meta, label, frame, records = _tile_inputs()
+    builder = FeatureMapBuilder(max_tiles=5, imagery_px=0)
+    assert builder.add_tile(meta, label, frame, records)
+    roads = unary_union([shape(f["geometry"]) for f in _features(builder, "v2026", "gt_mask")])
+    feats = _features(builder, "v2026", "gt_features")
+    lines = [f for f in feats if f["geometry"]["type"] == "LineString"]
+    ticks = [f for f in feats if f["properties"]["color"] == TICK_COLOR]
+    assert len(lines) == len(frame.roads) == 3 and len(ticks) == 3
+    pixel_deg = 2 * HALF / PX
+    for f in lines:
+        assert roads.buffer(pixel_deg).contains(LineString(f["geometry"]["coordinates"]))
+        assert f["properties"]["color"] == GREEN  # GT pass: extractor within 10 % of the recorded width
+    recorded = {r.instance_id: r.recorded_width_m for r in records}
+    enu = LocalFrame(origin_lat=LAT0, origin_lon=-121.8863)
+    for road, f in zip(frame.roads, ticks):
+        lengths = []
+        for (lon0, lat0), (lon1, lat1) in f["geometry"]["coordinates"]:
+            a, b = enu.to_enu(lat0, lon0), enu.to_enu(lat1, lon1)
+            lengths.append(np.hypot(a.east - b.east, a.north - b.north))
+        assert np.median(lengths) == pytest.approx(recorded[road.instance_id], rel=0.1)
+
+
+def test_prediction_layer_marks_false_positives_and_missed_roads():
+    meta, label, frame, records = _tile_inputs()
+    pred, roads = _prediction(meta, label)
+    builder = FeatureMapBuilder(max_tiles=5, imagery_px=0)
+    builder.add_tile(meta, label, frame, records, prediction=pred)
+    feats = _features(builder, "v2026", "pred_features")
+    fp = [f for f in feats if f["properties"]["color"] == FALSE_POSITIVE_COLOR and f["geometry"]["type"] == "LineString"]
+    missed = [f for f in feats if f["properties"]["color"] == MISSED_COLOR and f["properties"].get("dash") == "2 6"]
+    assert len(fp) == 1 and "FALSE POSITIVE" in fp[0]["properties"]["info"]
+    assert len(missed) == 1 and f"GT road {roads[-1]}" in missed[0]["properties"]["info"]
+    widened = next(f for f in feats if f["geometry"]["type"] == "LineString" and f"road {roads[0]}<" in f["properties"]["info"])
+    assert widened["properties"]["color"] != GREEN  # the widened road reads as a width error
+    counts = builder._vintages["v2026"].counts
+    assert counts["false_positive_roads"] == 1 and counts["missed_roads"] == 1
+
+
+def test_cap_is_per_vintage_and_map_renders_grouped_layers():
+    builder = FeatureMapBuilder(max_tiles=1, imagery_px=32)
+    image = np.full((PX, PX, 3), 90, dtype=np.uint8)
+    m1 = _tile_inputs("v2026", key="a")
+    assert builder.add_tile(*m1, image=image)
+    assert not builder.add_tile(*_tile_inputs("v2026", lat0=LAT0 + 2 * HALF, key="b"), image=image)
+    assert builder.add_tile(*_tile_inputs("v2016", key="c"), image=image)
+    assert builder.tiles == 2
+    html = builder.build().get_root().render()
+    assert "vintage v2016" in html and "vintage v2026" in html
+    assert html.count("data:image/jpeg;base64,") == 2
+    assert "groupedLayers" in html or "GroupedLayer" in html
+
+
+def test_empty_builder_refuses_to_build():
+    with pytest.raises(ValueError):
+        FeatureMapBuilder(max_tiles=1).build()

@@ -108,15 +108,19 @@ class CalibrationConfig:
     ``roles`` are split-manifest roles to read (never ``train``: a width
     learned from the tiles the segmenter trained on would flatter it).
     ``max_tiles`` bounds the pass (CLAUDE.md's large-N rule; ``None`` = every
-    selected tile, still streamed). ``gallery_tiles`` caps V5 panels, chosen by
-    a stable hash at rate ``gallery_fraction`` so the same tiles are picked
-    each run. ``gsd_edges_m`` are the V6 GSD band edges (m/px).
+    selected tile, still streamed). The V5 review map takes whole spatial
+    blocks, picked by a stable hash of the block at rate ``map_block_fraction``
+    (so a run shows contiguous ground, and the same blocks in every vintage),
+    up to ``map_tiles_per_vintage`` tiles per vintage, with each tile's imagery
+    embedded at ``map_imagery_px`` on its longest side (0 = none).
+    ``gsd_edges_m`` are the V6 GSD band edges (m/px).
     """
 
     roles: tuple[str, ...] = ("test", "holdout")
     max_tiles: int | None = 2000
-    gallery_tiles: int = 24
-    gallery_fraction: float = 0.05
+    map_tiles_per_vintage: int = 300
+    map_block_fraction: float = 0.1
+    map_imagery_px: int = 384
     gsd_edges_m: tuple[float, ...] = (0.05, 0.1, 0.2, 0.4)
     min_width_samples: int = 5
     reservoir_size: int = 5000
@@ -127,8 +131,12 @@ class CalibrationConfig:
             raise ValueError("calibration must not read training tiles (role 'train')")
         if self.max_tiles is not None and self.max_tiles < 1:
             raise ValueError("max_tiles must be >= 1 or null")
-        if not 0.0 < self.gallery_fraction <= 1.0:
-            raise ValueError("gallery_fraction must be in (0, 1]")
+        if not 0.0 < self.map_block_fraction <= 1.0:
+            raise ValueError("map_block_fraction must be in (0, 1]")
+        if self.map_tiles_per_vintage < 1:
+            raise ValueError("map_tiles_per_vintage must be >= 1")
+        if self.map_imagery_px < 0:
+            raise ValueError("map_imagery_px must be >= 0")
         if list(self.gsd_edges_m) != sorted(self.gsd_edges_m):
             raise ValueError("gsd_edges_m must be ascending")
 

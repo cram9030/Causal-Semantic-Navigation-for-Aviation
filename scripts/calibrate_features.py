@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""N3 Stage A width calibration and QA gallery (Phase 3, V5 + V6), streaming.
+"""N3 Stage A width calibration and review map (Phase 3, V5 + V6), streaming.
 
 Plan reference: ``docs/phase3_feature_extraction_plan.md`` §5 (F2), §8 (V5,
 V6) and §11 step 3. Reads the split manifest's evaluation tiles
@@ -18,11 +18,15 @@ Writes under ``--out-dir``:
 * ``width_summary.json`` - relative-error bias/RMSE per (source, vintage,
   GSD band, statistic), plus the recommended width statistic for Stage B;
 * ``width_calibration.html`` - V6;
-* ``gallery/index.html`` + PNGs - V5, at most
-  ``causal_model.calibration.gallery_tiles`` tiles picked by a stable hash.
+* ``feature_map.html`` - V5, a folium review map like the Phase 2
+  ground-truth map: each reviewed tile's imagery, label and predicted masks,
+  and Stage A's centerlines (coloured by width error), width ticks and
+  intersection legs, with tooltips. Tiles come from whole spatial blocks
+  picked by a stable hash (``map_block_fraction``), at most
+  ``map_tiles_per_vintage`` per vintage.
 
 Memory: tiles stream through (batches of ``segmentation.eval.batch_size``
-for inference); the summary is fixed-size and the gallery is capped.
+for inference); the summary is fixed-size and the map is capped.
 
 Example::
 
@@ -55,16 +59,9 @@ from csnav.segmentation.feature_calibration import (  # noqa: E402
 )
 from csnav.segmentation.features import FeatureConfig  # noqa: E402
 from csnav.segmentation.splits import TileRecord, read_split_manifest, stable_fraction  # noqa: E402
-from csnav.viz.feature_view import (  # noqa: E402
-    record_captions,
-    render_comparison_panels,
-    render_feature_panel,
-    save_panel,
-    write_calibration_report,
-    write_feature_gallery,
-)
+from csnav.viz.feature_map import FeatureMapBuilder, PredictionInput, save_feature_map  # noqa: E402
+from csnav.viz.feature_view import write_calibration_report  # noqa: E402
 from csnav.viz.ground_truth_gallery import read_imagery_rgb  # noqa: E402
-from csnav.viz.segmentation_view import GalleryEntry  # noqa: E402
 
 logger = logging.getLogger("calibrate_features")
 
@@ -94,10 +91,11 @@ def main(argv: list[str] | None = None) -> int:
     limit = args.max_tiles if args.max_tiles is not None else cal_cfg.max_tiles
 
     out_dir = Path(args.out_dir)
-    gallery_dir = out_dir / "gallery"
-    (gallery_dir / "images").mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     summary = cal_cfg.summary()
-    entries: list[GalleryEntry] = []
+    feature_map = FeatureMapBuilder(
+        max_tiles=cal_cfg.map_tiles_per_vintage, iou_thresh=seg.eval.iou_thresh, imagery_px=cal_cfg.map_imagery_px
+    )
 
     model = None
     if args.checkpoint:
@@ -125,39 +123,44 @@ def main(argv: list[str] | None = None) -> int:
                 meta = TileMeta(key=rec.key, vintage=rec.vintage, role=rec.role, spatial=rec.spatial)
                 gt_frame, gt_records = label_width_records(meta, label, feat_cfg)
                 writer.write(gt_records)
-                pred_frame, pred_records = None, []
+                prediction = None
                 if pred is not None:
                     pred_frame, pred_records = prediction_width_records(
                         meta, label, pred.semantic, pred.instance, pred.scores, feat_cfg, seg.eval.iou_thresh
                     )
                     writer.write(pred_records)
-                if (
-                    len(entries) < cal_cfg.gallery_tiles
-                    and gt_frame.roads
-                    and stable_fraction(rec.key, cal_cfg.seed) < cal_cfg.gallery_fraction
-                ):
-                    if image is None:
+                    prediction = PredictionInput(
+                        pred.semantic, pred.instance, pred_frame, pred_records, dict(pred.scores or {})
+                    )
+                if _on_map(rec, cal_cfg) and not feature_map.full(rec.vintage):
+                    if image is None and cal_cfg.map_imagery_px > 0:
                         image = read_imagery_rgb(seg.vintages[rec.vintage].imagery_dir / f"{rec.stem}.tif")
-                    panels = [("ground truth", render_feature_panel(label.semantic, gt_frame, image))]
-                    if pred_frame is not None:
-                        panels.append(("prediction", render_feature_panel(pred.semantic, pred_frame, image)))
-                    name = f"images/{rec.key.replace('/', '__')}.png"
-                    save_panel(render_comparison_panels(panels), gallery_dir / name)
-                    entries.append(GalleryEntry(rec.key, name, record_captions([*gt_records, *pred_records])))
+                    feature_map.add_tile(meta, label, gt_frame, gt_records, image, prediction)
             if tiles % 500 < len(batch):
                 logger.info("%d tiles, %d records", tiles, writer.rows)
 
     info = summary.to_dict()
     info["tiles"] = tiles
     info["predictions"] = model is not None
+    info["map_tiles"] = feature_map.tiles
     (out_dir / "width_summary.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     write_calibration_report(summary, out_dir / "width_calibration.html")
-    write_feature_gallery(entries, gallery_dir, "V5 - Stage A feature extraction")
+    if not feature_map.tiles:
+        raise SystemExit(
+            f"no calibration tile fell in a V5 map block (map_block_fraction={cal_cfg.map_block_fraction}); "
+            "raise causal_model.calibration.map_block_fraction"
+        )
+    save_feature_map(feature_map.build(), out_dir / "feature_map.html")
     logger.info(
         "done: %d tiles, %d records, recommended width statistic: %s",
         tiles, writer.rows, info["recommended_statistic"],
     )  # fmt: skip
     return 0
+
+
+def _on_map(rec: TileRecord, cfg: CalibrationConfig) -> bool:
+    """Whether ``rec``'s spatial block is one the V5 map shows (stable hash, same blocks in every vintage)."""
+    return stable_fraction(f"block:{rec.block[0]}:{rec.block[1]}", cfg.seed) < cfg.map_block_fraction
 
 
 def _batches(items: Iterator[TileRecord], size: int) -> Iterator[list[TileRecord]]:
