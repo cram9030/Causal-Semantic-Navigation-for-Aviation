@@ -161,7 +161,7 @@ def test_reference_layer_is_the_true_geometry_and_marks_cut_junctions():
     frame, records = label_width_records(meta, w.label)
     builder = FeatureMapBuilder(max_windows=1, imagery_px=0)
     builder.add_window(meta, w.label, frame, records, reference=w.reference)
-    feats = _features(builder, "v2026", "reference")
+    feats = builder.reference_features(True) + builder.reference_features(False)
     enu = w.reference.frame
 
     def to_enu(coords):
@@ -183,7 +183,31 @@ def test_reference_layer_is_the_true_geometry_and_marks_cut_junctions():
     radii = np.linalg.norm(to_enu(circle["geometry"]["coordinates"][0]) - junction.center, axis=1)
     assert radii == pytest.approx(junction.radius_m, abs=0.01)  # a true circle about the true centre
     assert circle["properties"]["color"] == PARTIAL_COLOR and "PARTIAL" in circle["properties"]["info"]
-    assert "reference - CSJ truth (5 roads, 1 intersections)" in builder.build().get_root().render()
+
+
+def test_reference_is_one_shared_layer_above_every_vintages_extraction():
+    w = real_window("cut_junction")
+    builder = FeatureMapBuilder(max_windows=1, imagery_px=0)
+    for vintage in ("v2016", "v2026"):
+        meta = TileMeta(key=f"{vintage}/block_1_2", vintage=vintage, role="holdout", spatial="test")
+        frame, records = label_width_records(meta, w.label)
+        builder.add_window(meta, w.label, frame, records, reference=w.reference)
+    lines = builder.reference_features(centerlines=True)
+    assert len(lines) == len(w.reference.roads)  # same streets in both vintages: drawn once, naming both
+    assert all("v2016, v2026" in f["properties"]["info"] for f in lines)
+
+    # Different street geometry in another vintage is kept apart, not hidden behind the first.
+    other = real_window("skewed_cross")
+    meta = TileMeta(key="v2001/block_1_2", vintage="v2001", role="holdout", spatial="test")
+    frame, records = label_width_records(meta, other.label)
+    builder.add_window(meta, other.label, frame, records, reference=other.reference)
+    assert len(builder.reference_features(True)) == len(w.reference.roads) + len(other.reference.roads)
+
+    fmap = builder.build()
+    groups = {c.layer_name: c for c in fmap._children.values() if getattr(c, "layer_name", "").startswith("reference")}
+    assert len(groups) == 2 and all(g.show for g in groups.values())
+    z = {c.name: c.z_index for c in fmap._children.values() if type(c).__name__ == "CustomPane"}
+    assert z["v5refshapes"] < 400 < z["v5reflines"]  # 400: Leaflet's overlay pane, where Stage A is drawn
 
 
 def test_empty_builder_refuses_to_build():
