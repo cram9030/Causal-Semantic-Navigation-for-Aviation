@@ -74,8 +74,8 @@ def test_error_color_bands():
 def test_gt_centerlines_sit_inside_their_roads_and_ticks_span_the_recorded_width():
     """The map's WGS84 geometry is Stage A's pixel geometry, placed and scaled correctly."""
     meta, label, frame, records = _tile_inputs()
-    builder = FeatureMapBuilder(max_tiles=5, imagery_px=0)
-    assert builder.add_tile(meta, label, frame, records)
+    builder = FeatureMapBuilder(max_windows=5, imagery_px=0)
+    assert builder.add_window(meta, label, frame, records)
     roads = unary_union([shape(f["geometry"]) for f in _features(builder, "v2026", "gt_mask")])
     feats = _features(builder, "v2026", "gt_features")
     lines = [f for f in feats if f["geometry"]["type"] == "LineString"]
@@ -98,8 +98,8 @@ def test_gt_centerlines_sit_inside_their_roads_and_ticks_span_the_recorded_width
 def test_prediction_layer_marks_false_positives_and_missed_roads():
     meta, label, frame, records = _tile_inputs()
     pred, roads = _prediction(meta, label)
-    builder = FeatureMapBuilder(max_tiles=5, imagery_px=0)
-    builder.add_tile(meta, label, frame, records, prediction=pred)
+    builder = FeatureMapBuilder(max_windows=5, imagery_px=0)
+    builder.add_window(meta, label, frame, records, prediction=pred)
     feats = _features(builder, "v2026", "pred_features")
     fp = [f for f in feats if f["properties"]["color"] == FALSE_POSITIVE_COLOR and f["geometry"]["type"] == "LineString"]
     missed = [f for f in feats if f["properties"]["color"] == MISSED_COLOR and f["properties"].get("dash") == "2 6"]
@@ -112,19 +112,47 @@ def test_prediction_layer_marks_false_positives_and_missed_roads():
 
 
 def test_cap_is_per_vintage_and_map_renders_grouped_layers():
-    builder = FeatureMapBuilder(max_tiles=1, imagery_px=32)
+    builder = FeatureMapBuilder(max_windows=1, imagery_px=32)
     image = np.full((PX, PX, 3), 90, dtype=np.uint8)
     m1 = _tile_inputs("v2026", key="a")
-    assert builder.add_tile(*m1, image=image)
-    assert not builder.add_tile(*_tile_inputs("v2026", lat0=LAT0 + 2 * HALF, key="b"), image=image)
-    assert builder.add_tile(*_tile_inputs("v2016", key="c"), image=image)
-    assert builder.tiles == 2
+    assert builder.add_window(*m1, image=image)
+    assert not builder.add_window(*_tile_inputs("v2026", lat0=LAT0 + 2 * HALF, key="b"), image=image)
+    assert builder.add_window(*_tile_inputs("v2016", key="c"), image=image)
+    assert builder.windows == 2
     html = builder.build().get_root().render()
     assert "vintage v2016" in html and "vintage v2026" in html
     assert html.count("data:image/jpeg;base64,") == 2
     assert "groupedLayers" in html or "GroupedLayer" in html
 
 
+def test_grey_roads_say_why_they_are_not_compared():
+    """Grey on the map means "not in V6": the tooltip names the exclusion (default width, too few samples)."""
+    import dataclasses
+
+    tile, transform = _tile()
+    label = GroundTruthBuilder().rasterize(_streets(), tile, PX, PX, transform)
+    roads = [s for s in label.segments if s.class_id == int(PanopticClass.ROAD)]
+    fallback = roads[0].instance_id
+    label.segments = tuple(dataclasses.replace(s, default_width_used=True) if s.instance_id == fallback else s
+                           for s in label.segments)  # fmt: skip
+    meta = TileMeta(key="v2026/w", vintage="v2026", role="holdout", spatial="test")
+    frame, records = label_width_records(meta, label)
+
+    builder = FeatureMapBuilder(max_windows=1, imagery_px=0, min_width_samples=10**6)
+    builder.add_window(meta, label, frame, records)
+    lines = [f for f in _features(builder, "v2026", "gt_features") if f["geometry"]["type"] == "LineString"]
+    assert lines and all(f["properties"]["color"] == "#9e9e9e" for f in lines)
+    tips = [f["properties"]["info"] for f in lines]
+    assert sum("CSJ default fallback, not a measured width" in t for t in tips) == 1
+    assert sum("min_width_samples" in t for t in tips) == len(tips) - 1
+
+    # With V6's real threshold the measured roads are compared (coloured) again.
+    builder = FeatureMapBuilder(max_windows=1, imagery_px=0, min_width_samples=5)
+    builder.add_window(meta, label, frame, records)
+    lines = [f for f in _features(builder, "v2026", "gt_features") if f["geometry"]["type"] == "LineString"]
+    assert sum(f["properties"]["color"] != "#9e9e9e" for f in lines) == len(lines) - 1
+
+
 def test_empty_builder_refuses_to_build():
     with pytest.raises(ValueError):
-        FeatureMapBuilder(max_tiles=1).build()
+        FeatureMapBuilder(max_windows=1).build()

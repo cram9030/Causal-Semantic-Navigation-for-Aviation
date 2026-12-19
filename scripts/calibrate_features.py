@@ -1,32 +1,41 @@
 #!/usr/bin/env python3
-"""N3 Stage A width calibration and review map (Phase 3, V5 + V6), streaming.
+"""N3 Stage A width calibration and review map (Phase 3, V5 + V6), on stitched windows.
 
 Plan reference: ``docs/phase3_feature_extraction_plan.md`` §5 (F2), §8 (V5,
-V6) and §11 step 3. Reads the split manifest's evaluation tiles
-(``causal_model.calibration.roles``, never ``train``), one tile at a time:
+V6) and §11 step 3.
 
-1. **GT pass**: Stage A on each tile's ground-truth label. Its measured width
-   should match the width the label was rasterized from (near-exact); a bias
-   here is an extractor problem.
-2. **Prediction pass** (when ``--checkpoint`` is given): Stage A on the
-   Mask2Former prediction for the same tiles, each predicted road matched to
-   its GT instance (IoU >= ``segmentation.eval.iou_thresh``).
+Stage A runs on **windows**, not single tiles: a native tile is ~15 m of
+ground, too small to hold a wide road or an intersection whole, while the
+camera sees ~200 m. A window is a held-out spatial block plus a ring of
+``causal_model.calibration.window_margin_cells`` canonical cells (about
+150 m with the default split), stitched from the tiles that cover it, with
+no trained-on pixel in it (`csnav.segmentation.windows`). Per window:
+
+1. **GT pass**: the window's label is re-rasterized from the vintage's CSJ
+   street file with the ``ground_truth`` settings (one instance per road
+   across the window) and Stage A runs on it. Its measured width should
+   match the width it was rasterized from; a bias here is an extractor
+   problem.
+2. **Prediction pass** (when ``--checkpoint`` is given): Mask2Former runs
+   per tile, as it was trained, and the tile outputs are stitched onto the
+   window with instances split by a seam joined; Stage A runs on that, each
+   predicted road matched to its GT instance (IoU >= ``segmentation.eval.iou_thresh``).
 
 Writes under ``--out-dir``:
 
 * ``width_records.csv`` - one row per measured road (written as it goes);
 * ``width_summary.json`` - relative-error bias/RMSE per (source, vintage,
-  GSD band, statistic), plus the recommended width statistic for Stage B;
+  GSD band, statistic), plus the recommended width statistic for Stage B and
+  window counts;
 * ``width_calibration.html`` - V6;
 * ``feature_map.html`` - V5, a folium review map like the Phase 2
-  ground-truth map: each reviewed tile's imagery, label and predicted masks,
-  and Stage A's centerlines (coloured by width error), width ticks and
-  intersection legs, with tooltips. Tiles come from whole spatial blocks
-  picked by a stable hash (``map_block_fraction``), at most
-  ``map_tiles_per_vintage`` per vintage.
+  ground-truth map: each reviewed window's imagery, label and predicted
+  masks, and Stage A's centerlines (coloured by width error, grey with the
+  reason when not compared), width ticks and intersection legs, with tooltips.
 
-Memory: tiles stream through (batches of ``segmentation.eval.batch_size``
-for inference); the summary is fixed-size and the map is capped.
+Memory: windows are selected in two streaming passes over the manifest and
+processed one at a time (one window's tiles resident); the summary is
+fixed-size and the map is capped at ``map_windows_per_vintage``.
 
 Example::
 
@@ -41,14 +50,15 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Iterator
+from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.ground_truth.labels import PanopticLabel  # noqa: E402
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder  # noqa: E402
 from csnav.segmentation.config import load_params  # noqa: E402
 from csnav.segmentation.feature_calibration import (  # noqa: E402
     CalibrationConfig,
@@ -58,19 +68,32 @@ from csnav.segmentation.feature_calibration import (  # noqa: E402
     prediction_width_records,
 )
 from csnav.segmentation.features import FeatureConfig  # noqa: E402
-from csnav.segmentation.splits import TileRecord, read_split_manifest, stable_fraction  # noqa: E402
+from csnav.segmentation.windows import (  # noqa: E402
+    StitchedPrediction,
+    WindowGroundTruth,
+    blank_uncovered,
+    iter_window_tiles,
+    paste_nearest,
+    select_windows,
+    window_grid,
+)
 from csnav.viz.feature_map import FeatureMapBuilder, PredictionInput, save_feature_map  # noqa: E402
 from csnav.viz.feature_view import write_calibration_report  # noqa: E402
-from csnav.viz.ground_truth_gallery import read_imagery_rgb  # noqa: E402
 
 logger = logging.getLogger("calibrate_features")
 
 
-def _bounded(records: Iterator[TileRecord], limit: int | None) -> Iterator[TileRecord]:
-    for i, rec in enumerate(records):
-        if limit is not None and i >= limit:
-            return
-        yield rec
+def _ground_truth(raw: dict, seg, params_path: Path) -> WindowGroundTruth:
+    """Window label source from ``params.yaml``'s ``ground_truth`` section (same settings as the per-tile labels)."""
+    gt = raw.get("ground_truth", {}) or {}
+    builder_kwargs = {k: float(gt[k]) for k in ("default_width_m", "intersection_radius_m", "intersection_snap_m")
+                      if k in gt}  # fmt: skip
+    root = params_path.resolve().parent
+    streets = {}
+    for key, spec in seg.vintages.items():
+        path = Path(spec.streets_source)
+        streets[key] = path if path.is_absolute() else root / path
+    return WindowGroundTruth(streets, GroundTruthBuilder(**builder_kwargs))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -79,23 +102,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", required=True, help="split manifest (JSONL) from make_splits")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--checkpoint", default=None, help="Mask2Former checkpoint; omit for the GT pass only")
-    parser.add_argument("--max-tiles", type=int, default=None, help="override causal_model.calibration.max_tiles")
+    parser.add_argument(
+        "--max-windows", type=int, default=None, help="override causal_model.calibration.max_windows_per_vintage"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
-    raw = yaml.safe_load(Path(args.params).read_text(encoding="utf-8"))
+    params_path = Path(args.params)
+    raw = yaml.safe_load(params_path.read_text(encoding="utf-8"))
     seg = load_params(args.params)
     cm = raw.get("causal_model", {}) or {}
     feat_cfg = FeatureConfig.from_dict(cm.get("features"))
     cal_cfg = CalibrationConfig.from_dict(cm.get("calibration"))
-    limit = args.max_tiles if args.max_tiles is not None else cal_cfg.max_tiles
+    per_vintage = args.max_windows if args.max_windows is not None else cal_cfg.max_windows_per_vintage
+    level = seg.split.canonical_level
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = cal_cfg.summary()
     feature_map = FeatureMapBuilder(
-        max_tiles=cal_cfg.map_tiles_per_vintage, iou_thresh=seg.eval.iou_thresh, imagery_px=cal_cfg.map_imagery_px
+        max_windows=max(cal_cfg.map_windows_per_vintage, 1),
+        iou_thresh=seg.eval.iou_thresh,
+        imagery_px=cal_cfg.map_imagery_px,
+        min_width_samples=cal_cfg.min_width_samples,
     )
+    ground_truth = _ground_truth(raw, seg, params_path)
 
     model = None
     if args.checkpoint:
@@ -103,75 +134,101 @@ def main(argv: list[str] | None = None) -> int:
 
         model, _ = Mask2FormerModel.load(args.checkpoint)
 
-    records = _bounded(read_split_manifest(args.manifest, roles=cal_cfg.roles), limit)
-    tiles = 0
+    windows = select_windows(
+        args.manifest, seg.split, cal_cfg.roles, per_vintage, cal_cfg.window_margin_cells, cal_cfg.seed
+    )
+    logger.info("%d calibration windows selected over %d vintages", len(windows), len({w.vintage for w in windows}))
+    counts: Counter = Counter()
     with (out_dir / "width_records.csv").open("w", encoding="utf-8", newline="") as fh:
         writer = WidthRecordWriter(fh, summary)
-        for batch in _batches(records, seg.eval.batch_size if model is not None else 1):
-            images, labels = [], []
-            for rec in batch:
-                spec = seg.vintages[rec.vintage]
-                labels.append(PanopticLabel.load(spec.labels_dir / f"{rec.stem}.tif"))
-                images.append(read_imagery_rgb(spec.imagery_dir / f"{rec.stem}.tif") if model is not None else None)
-            preds = (
-                model.infer(images, seg.eval.score_thresh, seg.eval.mask_thresh, seg.eval.overlap_thresh)
-                if model is not None
-                else [None] * len(batch)
-            )
-            for rec, label, image, pred in zip(batch, labels, images, preds):
-                tiles += 1
-                meta = TileMeta(key=rec.key, vintage=rec.vintage, role=rec.role, spatial=rec.spatial)
-                gt_frame, gt_records = label_width_records(meta, label, feat_cfg)
-                writer.write(gt_records)
-                prediction = None
-                if pred is not None:
-                    pred_frame, pred_records = prediction_width_records(
-                        meta, label, pred.semantic, pred.instance, pred.scores, feat_cfg, seg.eval.iou_thresh
-                    )
-                    writer.write(pred_records)
-                    prediction = PredictionInput(
-                        pred.semantic, pred.instance, pred_frame, pred_records, dict(pred.scores or {})
-                    )
-                if _on_map(rec, cal_cfg) and not feature_map.full(rec.vintage):
-                    if image is None and cal_cfg.map_imagery_px > 0:
-                        image = read_imagery_rgb(seg.vintages[rec.vintage].imagery_dir / f"{rec.stem}.tif")
-                    feature_map.add_tile(meta, label, gt_frame, gt_records, image, prediction)
-            if tiles % 500 < len(batch):
-                logger.info("%d tiles, %d records", tiles, writer.rows)
+        for window in windows:
+            if window.has_training_tiles():
+                counts["skipped_training_tiles"] += 1
+                logger.warning("skipping %s: it holds a training tile", window.key)
+                continue
+            result = _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg)
+            if result is None:
+                counts["skipped_incomplete"] += 1
+                continue
+            meta, label, image, gt_frame, gt_records, prediction = result
+            counts["windows"] += 1
+            counts[f"windows:{window.vintage}"] += 1
+            counts["tiles"] += len(window.tiles)
+            writer.write(gt_records)
+            if prediction is not None:
+                writer.write(prediction.records)
+            if cal_cfg.map_windows_per_vintage and not feature_map.full(window.vintage):
+                feature_map.add_window(meta, label, gt_frame, gt_records, image, prediction)
+            logger.info("%s: %d tiles, %d GT roads, %d records so far",
+                        window.key, len(window.tiles), len(gt_frame.roads), writer.rows)  # fmt: skip
 
     info = summary.to_dict()
-    info["tiles"] = tiles
+    info["windows"] = counts["windows"]
+    info["windows_per_vintage"] = {k.split(":", 1)[1]: v for k, v in sorted(counts.items()) if k.startswith("windows:")}
+    info["windows_skipped"] = {k: counts[k] for k in ("skipped_incomplete", "skipped_training_tiles") if counts[k]}
+    info["tiles"] = counts["tiles"]
+    info["window_margin_cells"] = cal_cfg.window_margin_cells
     info["predictions"] = model is not None
-    info["map_tiles"] = feature_map.tiles
+    info["map_windows"] = feature_map.windows
     (out_dir / "width_summary.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     write_calibration_report(summary, out_dir / "width_calibration.html")
-    if not feature_map.tiles:
+    if not counts["windows"]:
         raise SystemExit(
-            f"no calibration tile fell in a V5 map block (map_block_fraction={cal_cfg.map_block_fraction}); "
-            "raise causal_model.calibration.map_block_fraction"
+            "no usable calibration window: check that the manifest has spatial-test blocks with imagery for "
+            f"roles {list(cal_cfg.roles)} (skipped: {info['windows_skipped'] or 'none'})"
         )
-    save_feature_map(feature_map.build(), out_dir / "feature_map.html")
+    if feature_map.windows:
+        save_feature_map(feature_map.build(), out_dir / "feature_map.html")
+    else:  # map_windows_per_vintage: 0 - keep the declared output present
+        (out_dir / "feature_map.html").write_text("<p>V5 map disabled (map_windows_per_vintage: 0)</p>\n")
     logger.info(
-        "done: %d tiles, %d records, recommended width statistic: %s",
-        tiles, writer.rows, info["recommended_statistic"],
+        "done: %d windows (%d tiles), %d records, recommended width statistic: %s",
+        counts["windows"], counts["tiles"], writer.rows, info["recommended_statistic"],
     )  # fmt: skip
     return 0
 
 
-def _on_map(rec: TileRecord, cfg: CalibrationConfig) -> bool:
-    """Whether ``rec``'s spatial block is one the V5 map shows (stable hash, same blocks in every vintage)."""
-    return stable_fraction(f"block:{rec.block[0]}:{rec.block[1]}", cfg.seed) < cfg.map_block_fraction
+def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
+    """Stitch one window, run Stage A on its GT (and prediction); ``None`` when its imagery is incomplete."""
+    spec = seg.vintages[window.vintage]
+    tiles = list(iter_window_tiles(window, spec.imagery_dir))  # this window's tiles only (~100 at 6 cm/px)
+    if not tiles:
+        return None
+    grid = window_grid(window.bounds, [(t.a, t.e) for _, _, t in tiles])
+    image = np.zeros((grid.height, grid.width, 3), dtype=np.uint8)
+    covered = np.zeros(grid.shape, dtype=bool)
+    for _, rgb, transform in tiles:
+        written = paste_nearest(image, grid.transform, rgb, transform)
+        if written is not None:
+            covered[written] = True
+    coverage = float(covered.mean())
+    if coverage < cal_cfg.min_window_coverage:
+        logger.warning("skipping %s: imagery covers %.1f%% < min_window_coverage %.1f%%",
+                       window.key, 100 * coverage, 100 * cal_cfg.min_window_coverage)  # fmt: skip
+        return None
 
+    label = blank_uncovered(ground_truth.label(window, grid, level), covered)
+    meta = TileMeta(key=window.key, vintage=window.vintage, role=window.role, spatial="test")
+    gt_frame, gt_records = label_width_records(meta, label, feat_cfg)
 
-def _batches(items: Iterator[TileRecord], size: int) -> Iterator[list[TileRecord]]:
-    batch: list[TileRecord] = []
-    for item in items:
-        batch.append(item)
-        if len(batch) >= size:
-            yield batch
-            batch = []
-    if batch:
-        yield batch
+    prediction = None
+    if model is not None:
+        stitched = StitchedPrediction(grid)
+        batch = max(1, seg.eval.batch_size)
+        for i in range(0, len(tiles), batch):
+            chunk = tiles[i : i + batch]
+            preds = model.infer([rgb for _, rgb, _ in chunk], seg.eval.score_thresh, seg.eval.mask_thresh,
+                                seg.eval.overlap_thresh)  # fmt: skip
+            for (_, _, transform), pred in zip(chunk, preds):
+                stitched.add(transform, pred.semantic, pred.instance, dict(pred.scores or {}))
+        semantic, instance, scores = stitched.finish()
+        semantic = np.where(covered, semantic, 0).astype(semantic.dtype)
+        instance = np.where(covered, instance, 0).astype(instance.dtype)
+        pred_frame, pred_records = prediction_width_records(
+            meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
+        )
+        prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores)
+    return meta, label, image, gt_frame, gt_records, prediction
 
 
 if __name__ == "__main__":

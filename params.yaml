@@ -363,16 +363,21 @@ causal_model:
     leg_ring: [1.2, 2.0]        # ring (x disc radius) where intersection legs are counted
     min_leg_pixels: 2
 
-  # V5/V6 width calibration (scripts/calibrate_features.py). Reads only
-  # evaluation tiles - never `train` - bounded by max_tiles.
+  # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
+  # stitched windows, not single ~15 m tiles: one per spatial-test block,
+  # widened by window_margin_cells canonical cells (<= segmentation.split.
+  # buffer_tiles, so no trained-on pixel) - 10 x 10 cells, ~150 m, with the
+  # default split. `roles` never includes `train`. See
+  # docs/phase3_feature_extraction_plan.md §5.
   calibration:
     roles: [test, holdout]
-    max_tiles: 2000
-    # V5 review map (out/phase3/features/feature_map.html): whole spatial
-    # blocks at this rate, capped per vintage; imagery embedded per tile.
-    map_tiles_per_vintage: 300
-    map_block_fraction: 0.1
-    map_imagery_px: 384
+    max_windows_per_vintage: 20
+    window_margin_cells: 1
+    min_window_coverage: 0.98   # skip windows with missing imagery tiles
+    # V5 review map (out/phase3/features/feature_map.html): the first windows
+    # of each vintage (same blocks in every vintage); imagery per window.
+    map_windows_per_vintage: 10
+    map_imagery_px: 1024
     gsd_edges_m: [0.05, 0.1, 0.2, 0.4]
     min_width_samples: 5
     reservoir_size: 5000

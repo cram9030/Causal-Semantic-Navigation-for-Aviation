@@ -3,8 +3,10 @@
 Plan reference: ``docs/phase3_feature_extraction_plan.md`` §5 (F2) and §8 (V6).
 
 Stage A measures a road's width in pixels (`csnav.segmentation.features`).
-This module turns that into meters for a *native imagery tile* and compares
-it with the width the ground-truth label recorded for the same instance
+This module turns that into meters for a labelled raster - a stitched
+calibration window of native imagery (`csnav.segmentation.windows`) in the
+calibration stage, though any georeferenced label works - and compares it
+with the width the ground-truth label recorded for the same instance
 (`SegmentInfo.width_m`, from CSJ ``FOCWIDTH``-style fields). Two passes use
 the same record type:
 
@@ -103,24 +105,29 @@ def perpendicular_scale_m(jacobian: np.ndarray, direction_px: tuple[float, float
 
 @dataclass(frozen=True)
 class CalibrationConfig:
-    """``params.yaml`` ``causal_model.calibration``: which tiles V5/V6 read, and how they summarise.
+    """``params.yaml`` ``causal_model.calibration``: which ground V5/V6 read, and how they summarise.
 
-    ``roles`` are split-manifest roles to read (never ``train``: a width
-    learned from the tiles the segmenter trained on would flatter it).
-    ``max_tiles`` bounds the pass (CLAUDE.md's large-N rule; ``None`` = every
-    selected tile, still streamed). The V5 review map takes whole spatial
-    blocks, picked by a stable hash of the block at rate ``map_block_fraction``
-    (so a run shows contiguous ground, and the same blocks in every vintage),
-    up to ``map_tiles_per_vintage`` tiles per vintage, with each tile's imagery
+    Stage A runs on stitched **windows** (`csnav.segmentation.windows`), not
+    single tiles: a held-out spatial block widened by ``window_margin_cells``
+    canonical cells (<= the split's ``buffer_tiles``, so no trained-on
+    pixel), about 150 m across with the default split. ``roles`` are the
+    split-manifest roles a window's block must hold (never ``train``: a
+    width learned from the tiles the segmenter trained on would flatter it).
+    ``max_windows_per_vintage`` bounds the pass (CLAUDE.md's large-N rule).
+    A window whose stitched imagery covers less than ``min_window_coverage``
+    of its pixels (missing tiles) is skipped. The V5 review map shows the
+    first ``map_windows_per_vintage`` windows of each vintage (the same
+    blocks in every vintage where they have imagery), each with its imagery
     embedded at ``map_imagery_px`` on its longest side (0 = none).
     ``gsd_edges_m`` are the V6 GSD band edges (m/px).
     """
 
     roles: tuple[str, ...] = ("test", "holdout")
-    max_tiles: int | None = 2000
-    map_tiles_per_vintage: int = 300
-    map_block_fraction: float = 0.1
-    map_imagery_px: int = 384
+    max_windows_per_vintage: int = 20
+    window_margin_cells: int = 1
+    min_window_coverage: float = 0.98
+    map_windows_per_vintage: int = 10
+    map_imagery_px: int = 1024
     gsd_edges_m: tuple[float, ...] = (0.05, 0.1, 0.2, 0.4)
     min_width_samples: int = 5
     reservoir_size: int = 5000
@@ -129,12 +136,14 @@ class CalibrationConfig:
     def __post_init__(self) -> None:
         if "train" in self.roles:
             raise ValueError("calibration must not read training tiles (role 'train')")
-        if self.max_tiles is not None and self.max_tiles < 1:
-            raise ValueError("max_tiles must be >= 1 or null")
-        if not 0.0 < self.map_block_fraction <= 1.0:
-            raise ValueError("map_block_fraction must be in (0, 1]")
-        if self.map_tiles_per_vintage < 1:
-            raise ValueError("map_tiles_per_vintage must be >= 1")
+        if self.max_windows_per_vintage < 1:
+            raise ValueError("max_windows_per_vintage must be >= 1")
+        if self.window_margin_cells < 0:
+            raise ValueError("window_margin_cells must be >= 0")
+        if not 0.0 < self.min_window_coverage <= 1.0:
+            raise ValueError("min_window_coverage must be in (0, 1]")
+        if self.map_windows_per_vintage < 0:
+            raise ValueError("map_windows_per_vintage must be >= 0")
         if self.map_imagery_px < 0:
             raise ValueError("map_imagery_px must be >= 0")
         if list(self.gsd_edges_m) != sorted(self.gsd_edges_m):
@@ -165,7 +174,7 @@ class CalibrationConfig:
 
 @dataclass(frozen=True)
 class TileMeta:
-    """Where a calibration record came from: tile key, vintage, split role and spatial split."""
+    """Where a calibration record came from: tile or window key, vintage, split role and spatial split."""
 
     key: str
     vintage: str = ""
@@ -280,7 +289,7 @@ def _record(
 def label_width_records(
     meta: TileMeta, label: PanopticLabel, config: FeatureConfig = DEFAULT_FEATURE_CONFIG
 ) -> tuple[FrameObservation, list[WidthRecord]]:
-    """GT pass for one tile: Stage A on the label, one record per road with a recorded width."""
+    """GT pass for one labelled raster (tile or window): Stage A on the label, one record per road with a recorded width."""
     frame = extract_frame_features(label.semantic, label.instance, None, config)
     jac = pixel_jacobian_enu(label.transform, label.semantic.shape)
     records = [
@@ -300,7 +309,7 @@ def prediction_width_records(
     config: FeatureConfig = DEFAULT_FEATURE_CONFIG,
     iou_thresh: float = 0.5,
 ) -> tuple[FrameObservation, list[WidthRecord]]:
-    """Prediction pass for one tile: Stage A on a prediction, each road matched to its GT instance.
+    """Prediction pass for one labelled raster (tile or window): Stage A on a prediction, each road matched to its GT instance.
 
     Unmatched predicted roads (false positives at this IoU) produce no record.
     """

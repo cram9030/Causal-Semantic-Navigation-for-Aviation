@@ -270,6 +270,45 @@ pixels) measured width matches `SegmentInfo.width_m` within one pixel.
 
 The output is a `FrameObservation` in image coordinates.
 
+**Calibrating Stage A on real imagery needs camera-scale frames.** A native
+imagery tile is 256 px at ~6 cm/px, about 15 m of ground: narrower than a
+wide arterial and half an intersection. Run per tile, Stage A finds no road
+interior once border samples are excluded (widths go grey, or are measured
+across a sliver) and draws one intersection ring per tile piece with legs
+missing. The first V5 run on real data showed exactly that. So V5/V6 run on
+**stitched windows** (`csnav.segmentation.windows`):
+
+- **Ground.** One window per spatial-`test` block of the Phase 2 split
+  (level-21 blocks of `block_tiles` cells), widened by
+  `causal_model.calibration.window_margin_cells` cells on every side, in
+  every vintage (training vintages' test tiles and hold-out vintages alike:
+  hold-out vintage × spatial test). Buffer cells sit on the train side of a
+  split boundary, so a ring no wider than `buffer_tiles` holds no
+  trained-on pixel; a window holding a `train`-role tile is rejected. With
+  8-cell blocks and a 1-cell ring a window is 10 × 10 cells, about 150 m:
+  the dev camera's footprint is ~210 × 150 m. A wider ring would reach
+  trained-on tiles, and runs of adjacent test blocks are too rare to rely on.
+- **Selection.** Blocks are ranked by a stable hash that ignores the
+  vintage; the lowest `max_windows_per_vintage` per vintage are used, so
+  vintages are compared on the same ground. Selection streams the split
+  manifest twice and keeps only the selected windows' tile records.
+- **Pixels.** A north-up WGS84 grid over the window's exact cell bounds at
+  the finest member tile's resolution. Imagery is pasted by nearest
+  sampling of pixel centres; a window whose imagery covers less than
+  `min_window_coverage` is skipped (missing tiles), and any uncovered pixel
+  is blanked in the label too.
+- **GT** is re-rasterized over the whole window from the vintage's CSJ
+  street file with the `ground_truth` builder settings - the same inputs as
+  the per-tile labels, but one instance per road run across the window.
+- **Predictions** come from Mask2Former per tile, as it was trained. The
+  tile outputs are pasted onto the window, and instances of the same class
+  that touch across a tile seam are joined (transitively; score =
+  area-weighted mean). Without the join a road would arrive as ~10 tile
+  fragments, none matching its GT instance.
+
+The flight frames of step 4 are already camera-scale mosaics, so this only
+changes how calibration reads the Phase 2 data, not Stage A itself.
+
 **Stage B: metric, given x̂_t.**
 `FrameObservation.to_metric(x̂_t, a_t, camera)` applies the projection of
 §6.4. The output is a `MetricObservation` for N4. The pixel observations u_d
@@ -644,8 +683,8 @@ frames takes a bounded selection (`--slices`, `--limit`, one window).
 
 | # | View | Why it's worth it |
 |---|---|---|
-| V5 | **Feature-extraction review map** (folium, like the Phase 2 ground-truth map) | Per reviewed tile, in WGS84 over the basemaps: the tile's own-vintage imagery, the GT and predicted masks, Stage A's centerlines coloured by width error vs. `FOCWIDTH` (< 10 %, 10-25 %, >= 25 %, not comparable), measured-width ticks, intersection rings with extracted legs, false-positive and missed roads. Tooltips give measured median/p75 (m and px), recorded width, relative error, IQR/occlusion, length, samples, IoU/score and the CSJ OBJECTID. Layers grouped per vintage. Bounded: whole spatial blocks by stable hash (`map_block_fraction`), at most `map_tiles_per_vintage` per vintage. Written by `calibrate_features` as `feature_map.html` (`csnav.viz.feature_map`). |
-| V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. |
+| V5 | **Feature-extraction review map** (folium, like the Phase 2 ground-truth map) | Per reviewed calibration window (§5: a stitched held-out block, ~150 m), in WGS84 over the basemaps: the window's own-vintage imagery, the GT and predicted masks, Stage A's centerlines coloured by width error vs. `FOCWIDTH` (< 10 %, 10-25 %, >= 25 %, or grey = not compared, with the reason in the tooltip: no recorded width, CSJ default fallback, or fewer than `min_width_samples` samples, exactly V6's exclusions), measured-width ticks, intersection rings with extracted legs, false-positive and missed roads. Tooltips give measured median/p75 (m and px), recorded width, relative error, IQR/occlusion, length, samples, IoU/score and the CSJ OBJECTID. Layers grouped per vintage. Bounded: the first `map_windows_per_vintage` windows of each vintage (the same blocks in every vintage). Written by `calibrate_features` as `feature_map.html` (`csnav.viz.feature_map`). |
+| V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. Records come from the stitched calibration windows of §5, not single tiles. |
 | V7 | **Per-slice localization cost surface** | $`J_{\theta^\star}`$ over (e, n) at the solved height, with x̂_t, x_t and the truth marked. Shows the along-road valley and how an intersection closes it. |
 | V8 | **Filter-run dashboard** | Per slice: x̂_t and x_t error (along-track, cross-track, height), P_t, NEES, identified / correct / wrong / missed / false-positive counts, P_CA, PL_t vs. AL, I_t, active window. |
 | V9 | **Slice-decoupling check** | Perturb slice *t+5* and plot slice *t* before and after: it should be identical. |
@@ -661,7 +700,8 @@ src/csnav/
 ├── geometry/
 │   └── camera.py              # + pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
 ├── segmentation/
-│   └── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
+│   ├── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
+│   └── windows.py             # V5/V6 calibration windows: held-out blocks stitched to ~150 m (§5)
 ├── sim/
 │   ├── tracks.py              # true-track sampler; records true state and x̂_t per slice
 │   └── frames.py              # footprint -> streamed tile mosaic -> camera-grid frame

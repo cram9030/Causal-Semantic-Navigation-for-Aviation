@@ -445,9 +445,13 @@ stages:
   # script imports (CLAUDE.md's DVC rule).
   # ---------------------------------------------------------------------------
 
-  # N3 Stage A width calibration (V6) + feature QA gallery (V5) on evaluation
-  # tiles only (never `train`), streamed and bounded by
-  # causal_model.calibration.max_tiles. GT pass and prediction pass; the
+  # N3 Stage A width calibration (V6) + review map (V5) on stitched windows
+  # (~150 m) of held-out ground - spatial-test blocks plus a never-trained
+  # ring, never `train` - bounded by causal_model.calibration.
+  # max_windows_per_vintage. GT is re-rasterized per window from the CSJ
+  # street file with the `ground_truth` settings (tracked through the
+  # ground-truth label directory, which is rebuilt whenever that file
+  # changes, and the `ground_truth` params). GT pass and prediction pass; the
   # summary's recommended_statistic picks the width statistic Stage B uses.
   calibrate_features:
     cmd: >-
@@ -459,12 +463,20 @@ stages:
       - scripts/calibrate_features.py
       - src/csnav/segmentation/features.py
       - src/csnav/segmentation/feature_calibration.py
+      - src/csnav/segmentation/windows.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/splits.py
       - src/csnav/segmentation/model.py
       - src/csnav/segmentation/dataset.py
       - src/csnav/data/ground_truth/labels.py
+      - src/csnav/data/ground_truth/rasterize.py
+      - src/csnav/data/arcgis/streets.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/intersections.py
+      - src/csnav/geometry/shapes.py
       - src/csnav/geometry/local_frame.py
+      - src/csnav/trajectory/coverage.py
       - src/csnav/viz/feature_view.py
       - src/csnav/viz/feature_map.py
       - src/csnav/viz/map_view.py
@@ -479,6 +491,8 @@ stages:
       - causal_model.features
       - causal_model.calibration
       - segmentation.eval
+      - segmentation.split
+      - ground_truth
     outs:
       - ${causal_model.output.features_dir}/width_records.csv
       - ${causal_model.output.features_dir}/width_calibration.html

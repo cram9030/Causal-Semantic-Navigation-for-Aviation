@@ -5,9 +5,11 @@ geographic counterpart of the Phase 2 ground-truth review map
 (`csnav.viz.ground_truth_view`, ``out/viz_ground_truth/current_map.html``):
 the same basemaps, one toggleable ``GeoJson`` layer per kind of geometry and
 tooltips on everything, but drawing what **N3 Stage A extracted** rather than
-the rasterized labels alone. For every reviewed tile it shows:
+the rasterized labels alone. For every reviewed **window** (a stitched
+held-out block of native imagery, `csnav.segmentation.windows`; any
+georeferenced label raster works) it shows:
 
-* the tile's own imagery (the vintage it was labelled/predicted on, not the
+* the window's own imagery (the vintage it was labelled/predicted on, not the
   2025 basemap) as an image overlay, and its footprint;
 * the ground-truth label and, when a model ran, the predicted mask,
   vectorized back out of the rasters (what Stage A actually read);
@@ -21,6 +23,8 @@ Tooltips carry the numbers to check a feature against: measured width
 (median / p75, meters and pixels), recorded width and relative error, length,
 sample count, IQR / occlusion flag, IoU and score for predictions, legs and
 radius for intersections, and the CSJ OBJECTID / name behind each instance.
+A grey centerline's tooltip says why its width is not compared (no recorded
+width, CSJ default fallback, or fewer than ``min_width_samples`` samples).
 
 Frames: Stage A works in image pixels ``(u, v)`` with integer pixel centres;
 every pixel coordinate is mapped to WGS84 (lon, lat) through the label's own
@@ -28,12 +32,11 @@ affine at ``(u + 0.5, v + 0.5)``. Meters come from the label affine's ENU
 Jacobian (`csnav.segmentation.feature_calibration.pixel_jacobian_enu`), never
 from degrees.
 
-Size: `FeatureMapBuilder` keeps only small per-tile GeoJSON dicts and one
-downsampled JPEG per tile, and refuses tiles beyond ``max_tiles`` per vintage - the
-caller streams tiles through `add_tile` (CLAUDE.md's per-tile rule) and
-chooses the bounded subset (``scripts/calibrate_features.py`` takes whole
-spatial blocks so the map shows contiguous ground, the same blocks in every
-vintage).
+Size: `FeatureMapBuilder` keeps only small per-window GeoJSON dicts and one
+downsampled JPEG per window, and refuses windows beyond ``max_windows`` per
+vintage - the caller streams windows through `add_window` (CLAUDE.md's
+per-tile rule) and chooses the bounded subset (``scripts/calibrate_features.py``
+takes the same held-out blocks in every vintage).
 """
 
 from __future__ import annotations
@@ -73,7 +76,7 @@ WIDTH_ERROR_BANDS: tuple[tuple[float, str, str], ...] = (
     (0.25, "#fdae61", "width error 10-25 %"),
     (math.inf, "#d73027", "width error >= 25 %"),
 )
-NOT_COMPARABLE_COLOR = "#9e9e9e"  # no recorded width, or CSJ's default-width fallback
+NOT_COMPARABLE_COLOR = "#9e9e9e"  # no recorded width, CSJ default fallback, or too few width samples
 FALSE_POSITIVE_COLOR = "#e040fb"
 MISSED_COLOR = "#d73027"
 TICK_COLOR = "#ffffff"
@@ -137,14 +140,14 @@ def _pct(v: float | None) -> str:
 
 
 @dataclass
-class _TileGeometry:
-    """Pixel -> metric helpers for one tile (label affine; ENU Jacobian at the tile centre)."""
+class _FrameGeometry:
+    """Pixel -> metric helpers for one label raster (its affine; ENU Jacobian at the raster centre)."""
 
     transform: Affine
     jacobian: np.ndarray
 
     @classmethod
-    def of(cls, label: PanopticLabel) -> _TileGeometry:
+    def of(cls, label: PanopticLabel) -> _FrameGeometry:
         return cls(label.transform, pixel_jacobian_enu(label.transform, label.semantic.shape))
 
     @property
@@ -200,7 +203,7 @@ def _segment_rows(info: SegmentInfo | None) -> list[tuple[str, Any]]:
 
 @dataclass
 class PredictionInput:
-    """A model's output for one tile: panoptic rasters (label pixel grid) and Stage A's features on them."""
+    """A model's output for one window: panoptic rasters (label pixel grid) and Stage A's features on them."""
 
     semantic: np.ndarray
     instance: np.ndarray
@@ -212,7 +215,7 @@ class PredictionInput:
 @dataclass
 class _VintageLayers:
     imagery: list[tuple[str, list[list[float]]]] = field(default_factory=list)
-    tiles: list[dict[str, Any]] = field(default_factory=list)
+    footprints: list[dict[str, Any]] = field(default_factory=list)
     gt_mask: list[dict[str, Any]] = field(default_factory=list)
     gt_features: list[dict[str, Any]] = field(default_factory=list)
     pred_mask: list[dict[str, Any]] = field(default_factory=list)
@@ -221,45 +224,49 @@ class _VintageLayers:
 
 
 class FeatureMapBuilder:
-    """Accumulates Stage A features tile by tile and renders the V5 review map.
+    """Accumulates Stage A features window by window and renders the V5 review map.
 
     ``statistic`` (``"median"`` or ``"p75"``) is the width statistic used for
     colouring; tooltips show both. ``iou_thresh`` matches predicted to
-    ground-truth instances (>= 0.5). ``imagery_px`` is the longest side of the
-    embedded per-tile imagery (``0`` disables it). At most ``max_tiles`` tiles
-    are kept **per vintage**; `add_tile` returns ``False`` for a vintage that
-    is already full.
+    ground-truth instances (>= 0.5). ``min_width_samples`` is V6's
+    threshold: a road with fewer width samples is drawn grey (not compared),
+    as V6 excludes it. ``imagery_px`` is the longest side of the embedded
+    per-window imagery (``0`` disables it). At most ``max_windows`` windows
+    are kept **per vintage**; `add_window` returns ``False`` for a vintage
+    that is already full.
     """
 
     def __init__(
         self,
-        max_tiles: int,
+        max_windows: int,
         statistic: str = "median",
         iou_thresh: float = 0.5,
-        imagery_px: int = 384,
+        imagery_px: int = 1024,
         ticks_per_road: int = TICKS_PER_ROAD,
+        min_width_samples: int = 5,
     ) -> None:
-        if max_tiles < 1:
-            raise ValueError("max_tiles must be >= 1")
+        if max_windows < 1:
+            raise ValueError("max_windows must be >= 1")
         if statistic not in ("median", "p75"):
             raise ValueError(f"unknown width statistic {statistic!r}")
-        self.max_tiles = max_tiles
+        self.max_windows = max_windows
         self.statistic = statistic
         self.iou_thresh = iou_thresh
         self.imagery_px = imagery_px
         self.ticks_per_road = ticks_per_road
-        self.tiles = 0
+        self.min_width_samples = min_width_samples
+        self.windows = 0
         self._vintages: dict[str, _VintageLayers] = {}
         self._bounds = [math.inf, math.inf, -math.inf, -math.inf]
 
     def full(self, vintage: str) -> bool:
-        """Whether ``vintage`` already holds ``max_tiles`` tiles."""
+        """Whether ``vintage`` already holds ``max_windows`` windows."""
         layers = self._vintages.get(vintage or "-")
-        return layers is not None and layers.counts["tiles"] >= self.max_tiles
+        return layers is not None and layers.counts["windows"] >= self.max_windows
 
-    # ------------------------------------------------------------------ tiles
+    # ------------------------------------------------------------------ windows
 
-    def add_tile(
+    def add_window(
         self,
         meta: TileMeta,
         label: PanopticLabel,
@@ -268,13 +275,13 @@ class FeatureMapBuilder:
         image: np.ndarray | None = None,
         prediction: PredictionInput | None = None,
     ) -> bool:
-        """Add one tile's features (WGS84 GeoJSON); ``False`` (nothing added) if its vintage is full."""
+        """Add one window's features (WGS84 GeoJSON); ``False`` (nothing added) if its vintage is full."""
         if self.full(meta.vintage):
             return False
-        self.tiles += 1
+        self.windows += 1
         layers = self._vintages.setdefault(meta.vintage or "-", _VintageLayers())
-        layers.counts["tiles"] += 1
-        geo = _TileGeometry.of(label)
+        layers.counts["windows"] += 1
+        geo = _FrameGeometry.of(label)
         segments = {s.instance_id: s for s in label.segments}
         rows, cols = label.semantic.shape
         corners = pixels_to_lonlat(label.transform, [[-0.5, -0.5], [cols - 0.5, -0.5], [cols - 0.5, rows - 0.5],
@@ -298,7 +305,7 @@ class FeatureMapBuilder:
             layers.gt_features.extend(self._intersection(meta, "GT", junction, geo, segments.get(junction.instance_id)))
         layers.counts["gt_roads"] += len(gt_frame.roads)
         layers.counts["gt_intersections"] += len(gt_frame.intersections)
-        tile_rows: list[tuple[str, Any]] = [
+        window_rows: list[tuple[str, Any]] = [
             ("vintage", meta.vintage), ("role", meta.role), ("spatial split", meta.spatial),
             ("GSD", f"{geo.gsd_m * 100:.1f} cm/px"), ("GT roads / intersections",
                                                         f"{len(gt_frame.roads)} / {len(gt_frame.intersections)}"),
@@ -306,13 +313,13 @@ class FeatureMapBuilder:
         ]  # fmt: skip
 
         if prediction is not None:
-            self._add_prediction(meta, label, geo, segments, gt_frame, prediction, layers, tile_rows)
+            self._add_prediction(meta, label, geo, segments, gt_frame, prediction, layers, window_rows)
 
-        layers.tiles.append(_feature({"type": "Polygon", "coordinates": [corners]}, _table(meta.key, tile_rows),
+        layers.footprints.append(_feature({"type": "Polygon", "coordinates": [corners]}, _table(meta.key, window_rows),
                                      color=TILE_COLOR, fill=TILE_COLOR, weight=1.0, fill_opacity=0.0))  # fmt: skip
         return True
 
-    def _add_prediction(self, meta, label, geo, segments, gt_frame, pred, layers, tile_rows) -> None:
+    def _add_prediction(self, meta, label, geo, segments, gt_frame, pred, layers, window_rows) -> None:
         matches = match_instances(label.instance, pred.instance, self.iou_thresh)
         rec_by_id = {r.instance_id: r for r in pred.records}
         pred_desc = {}
@@ -343,7 +350,7 @@ class FeatureMapBuilder:
         missed = [r for r in gt_frame.roads if r.instance_id not in matched_gt]
         for road in missed:
             info = _table(f"MISSED - GT road {road.instance_id} (no prediction with IoU >= {self.iou_thresh})",
-                          [("tile", meta.key)] + _segment_rows(segments.get(road.instance_id)))  # fmt: skip
+                          [("window", meta.key)] + _segment_rows(segments.get(road.instance_id)))  # fmt: skip
             layers.pred_features.append(_feature(_line(geo.transform, road.polyline_px), info, color=MISSED_COLOR,
                                                  weight=4, dash="2 6", fill_opacity=0.0))  # fmt: skip
         n_fp = sum(1 for r in pred.frame.roads if r.instance_id not in matches)
@@ -351,28 +358,28 @@ class FeatureMapBuilder:
         layers.counts["pred_intersections"] += len(pred.frame.intersections)
         layers.counts["false_positive_roads"] += n_fp
         layers.counts["missed_roads"] += len(missed)
-        tile_rows += [
+        window_rows += [
             ("predicted roads / intersections", f"{len(pred.frame.roads)} / {len(pred.frame.intersections)}"),
             ("false-positive / missed roads", f"{n_fp} / {len(missed)}"),
             ("prediction mean |width error|", self._mean_abs_error(pred.records)),
         ]
 
     def _mean_abs_error(self, records: list[WidthRecord]) -> str:
-        errs = [abs(r.relative_error(self.statistic)) for r in records if not r.default_width_used]
+        errs = [abs(r.relative_error(self.statistic)) for r in records
+                if not r.default_width_used and r.n_width_samples >= self.min_width_samples]  # fmt: skip
         errs = [e for e in errs if np.isfinite(e)]
         return f"{np.mean(errs):.1%} over {len(errs)} roads" if errs else "-"
 
-    def _road(self, meta, source, road: RoadObservation, geo: _TileGeometry, info: SegmentInfo | None,
+    def _road(self, meta, source, road: RoadObservation, geo: _FrameGeometry, info: SegmentInfo | None,
               record: WidthRecord | None, match: tuple[int, float] | None = None, score: float | None = None):  # fmt: skip
         across = geo.across_m(road.direction_px)
         along = geo.along_m(road.direction_px)
-        rel = None
-        if record is not None and not record.default_width_used:
-            rel = record.relative_error(self.statistic)
         is_fp = match is not None and not match[0]
+        reason = None if is_fp else self._not_comparable(info, record, road)
+        rel = record.relative_error(self.statistic) if (record is not None and reason is None) else None
         color = FALSE_POSITIVE_COLOR if is_fp else error_color(rel)
         title = f"{source} road {road.instance_id}" + (" - FALSE POSITIVE (no GT match)" if is_fp else "")
-        rows: list[tuple[str, Any]] = [("tile", meta.key), ("vintage", meta.vintage)]
+        rows: list[tuple[str, Any]] = [("window", meta.key), ("vintage", meta.vintage)]
         if match is not None:
             rows += [("score", f"{score:.2f}" if score is not None else ""),
                      ("matched GT instance", match[0] or "none"), ("IoU", f"{match[1]:.2f}" if match[0] else "")]  # fmt: skip
@@ -380,12 +387,13 @@ class FeatureMapBuilder:
         rows += [
             ("measured width (median)", f"{road.width_px_median * across:.2f} m ({road.width_px_median:.1f} px)"),
             ("measured width (p75)", f"{road.width_px_p75 * across:.2f} m ({road.width_px_p75:.1f} px)"),
-            (f"width error ({self.statistic})", _pct(rel) if rel is not None else "not comparable"),
+            (f"width error ({self.statistic})", _pct(rel) if rel is not None else "not compared"),
+            ("why not compared (grey)", reason or ""),
             ("width IQR", f"{road.width_px_iqr * across:.2f} m" + ("  (occlusion suspected)"
                                                                    if road.occlusion_suspected else "")),
             ("width samples", road.n_width_samples),
             ("length", f"{road.length_px * along:.1f} m ({road.length_px:.0f} px)"),
-            ("touches tile border", "yes" if road.touches_border else "no"),
+            ("touches window edge", "yes" if road.touches_border else "no"),
             ("touches intersections", ", ".join(map(str, road.intersection_ids)) or "none"),
             ("across-road scale", f"{across * 100:.2f} cm/px"),
         ]  # fmt: skip
@@ -400,6 +408,27 @@ class FeatureMapBuilder:
                                 dash="8 6" if is_fp else None, fill_opacity=0.0))  # fmt: skip
         return out
 
+    def _not_comparable(self, info: SegmentInfo | None, record: WidthRecord | None, road: RoadObservation) -> str | None:
+        """Why a (non-false-positive) road's width is not compared with CSJ, or ``None`` when it is.
+
+        Mirrors `WidthCalibrationSummary`'s exclusions, so grey on the map
+        means "not in V6" too.
+        """
+        if info is None:
+            return "no ground-truth segment behind this instance"
+        if info.class_id != int(PanopticClass.ROAD):
+            return "matched ground-truth instance is an intersection, not a road"
+        if info.width_m is None:
+            return "CSJ record has no width"
+        if info.default_width_used:
+            return "recorded width is the CSJ default fallback, not a measured width"
+        if road.n_width_samples < self.min_width_samples:
+            return (f"{road.n_width_samples} width sample(s) < min_width_samples ({self.min_width_samples}): "
+                    "too little centerline clear of intersections and the window edge")  # fmt: skip
+        if record is None or not np.isfinite(record.relative_error(self.statistic)):
+            return "no width measurement"
+        return None
+
     def _ticks(self, road: RoadObservation, transform: Affine) -> list[list[list[float]]]:
         pts = np.asarray(road.width_sample_points_px, dtype=float).reshape(-1, 2)
         widths = np.asarray(road.width_samples_px, dtype=float)
@@ -411,18 +440,18 @@ class FeatureMapBuilder:
         return [pixels_to_lonlat(transform, [pts[i] - 0.5 * widths[i] * n, pts[i] + 0.5 * widths[i] * n])
                 for i in idx]  # fmt: skip
 
-    def _intersection(self, meta, source, junction: IntersectionObservation, geo: _TileGeometry,
+    def _intersection(self, meta, source, junction: IntersectionObservation, geo: _FrameGeometry,
                       info: SegmentInfo | None, match: tuple[int, float] | None = None, gt_legs: int | None = None):  # fmt: skip
         is_fp = match is not None and not match[0]
         color = FALSE_POSITIVE_COLOR if is_fp else LEG_COLOR
         title = f"{source} intersection {junction.instance_id}" + (" - FALSE POSITIVE" if is_fp else "")
         legs = f"{junction.legs}" + (f" (GT {gt_legs})" if gt_legs is not None else "")
-        rows: list[tuple[str, Any]] = [("tile", meta.key), ("vintage", meta.vintage), ("legs extracted", legs)]
+        rows: list[tuple[str, Any]] = [("window", meta.key), ("vintage", meta.vintage), ("legs extracted", legs)]
         if match is not None:
             rows += [("score", f"{junction.score:.2f}"), ("matched GT instance", match[0] or "none"),
                      ("IoU", f"{match[1]:.2f}" if match[0] else "")]  # fmt: skip
         rows += [("equivalent radius", f"{junction.radius_px * geo.gsd_m:.2f} m ({junction.radius_px:.1f} px)"),
-                 ("touches tile border", "yes" if junction.touches_border else "no")] + _segment_rows(info)  # fmt: skip
+                 ("touches window edge", "yes" if junction.touches_border else "no")] + _segment_rows(info)  # fmt: skip
         tip = _table(title, rows)
         c = np.asarray(junction.centroid_px, dtype=float)
         r = max(float(junction.radius_px), 1.0)
@@ -449,8 +478,8 @@ class FeatureMapBuilder:
 
     def build(self, title: str = "V5 - Stage A feature extraction"):
         """The folium map: basemaps, then per-vintage layer groups (only the first vintage shown initially)."""
-        if not self.tiles:
-            raise ValueError("no tiles added")
+        if not self.windows:
+            raise ValueError("no windows added")
         folium = _folium()
         from folium.plugins import GroupedLayerControl
 
@@ -458,7 +487,7 @@ class FeatureMapBuilder:
 
         xmin, ymin, xmax, ymax = self._bounds
         fmap = base_map(((ymin + ymax) / 2, (xmin + xmax) / 2), zoom=18, include_imagery=True)
-        # Tiles are tens of meters across: allow zooming past the basemaps' native levels (upscaled).
+        # Native imagery is ~6 cm/px: allow zooming past the basemaps' native levels (upscaled).
         fmap.options["max_zoom"] = MAX_ZOOM
         for child in fmap._children.values():
             if isinstance(child, folium.TileLayer):
@@ -474,12 +503,12 @@ class FeatureMapBuilder:
             c = layers.counts
             members = []
             if layers.imagery:
-                fg = folium.FeatureGroup(name=f"{vintage} imagery ({len(layers.imagery)} tiles)", show=show)
+                fg = folium.FeatureGroup(name=f"{vintage} imagery ({len(layers.imagery)} windows)", show=show)
                 for url, bounds in layers.imagery:
                     folium.raster_layers.ImageOverlay(image=url, bounds=bounds, opacity=1.0, pane="v5imagery").add_to(fg)
                 members.append(fg)
             spec = [
-                (layers.tiles, f"{vintage} tile footprints ({len(layers.tiles)})", show, "v5tiles"),
+                (layers.footprints, f"{vintage} window footprints ({len(layers.footprints)})", show, "v5tiles"),
                 (layers.gt_mask, f"{vintage} GT label mask", False, "v5masks"),
                 (layers.gt_features, f"{vintage} GT Stage A ({c['gt_roads']} roads, "
                                      f"{c['gt_intersections']} intersections)", show, None),
@@ -520,7 +549,8 @@ class FeatureMapBuilder:
     def _legend(self, title: str) -> str:
         items = [(label, color, "line") for _, color, label in WIDTH_ERROR_BANDS]
         items += [
-            ("width not comparable (no recorded width / CSJ default)", NOT_COMPARABLE_COLOR, "line"),
+            ("width not compared (no recorded width / CSJ default / too few samples; see tooltip)",
+             NOT_COMPARABLE_COLOR, "line"),
             ("measured-width ticks (local width at a sample)", TICK_COLOR, "tick"),
             ("intersection ring + extracted legs", LEG_COLOR, "line"),
             ("false positive (prediction, no GT match)", FALSE_POSITIVE_COLOR, "dash"),
@@ -541,7 +571,7 @@ class FeatureMapBuilder:
             '<div style="position:fixed;bottom:24px;left:24px;z-index:9999;background:white;padding:8px 10px;'
             'border:1px solid #999;font:12px sans-serif;color:#222;max-width:340px">'
             f"<b>{html.escape(title)}</b><div style='margin:2px 0 4px'>Centerline colour: {self.statistic} width "
-            f"vs. CSJ recorded width. {self.tiles} tiles. Hover any feature for its numbers.</div>{rows}</div>"
+            f"vs. CSJ recorded width. {self.windows} windows. Hover any feature for its numbers.</div>{rows}</div>"
         )
 
 
