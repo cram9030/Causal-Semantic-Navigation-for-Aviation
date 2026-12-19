@@ -9,8 +9,12 @@
 # above the WGS84 ellipsoid; time_s in seconds from flight-plan start; every
 # distance/radius in meters; every angle in degrees.
 #
-# The heights below sit ~310 m above San Jose's ~35 m ground elevation, i.e.
-# ~1000 ft AGL - inside the 200-4000 ft AGL envelope the project targets.
+# The heights below (350-400 m above the WGS84 ellipsoid) sit ~358-408 m
+# (~1175-1340 ft) above the ground: the ground at the AOI centre is ~25 m NAVD88
+# (USGS 3DEP), which is ~-8.4 m ellipsoidal (GEOID18 N ~ -32.6 m, NAD83(2011) ->
+# WGS84 ~ -0.5 m; see params.yaml vertical_datum). Inside the 200-4000 ft AGL
+# envelope the project targets. This comment used to say ~310 m (~1000 ft) AGL
+# over ~35 m ground, treating the NAVD88 elevation as ellipsoidal.
 # Waypoint times assume ~45 m/s (~87 kt) ground speed.
 #
 # Note what is NOT here: transition geometry. A transition is not known before

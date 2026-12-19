@@ -120,7 +120,9 @@ lidar:
 # NAD83(2011) -> WGS84 Helmert chain. In San Jose: N ~ -32.6 m, frame
 # shift ~ -0.5 m.
 #   target_crs - geographic 3D CRS of a WGS84 realization
-#                (EPSG:10605 = WGS 84 (G2296), the current one).
+#                (EPSG:10605 = WGS 84 (G2296), the current one). Not
+#                EPSG:4979: that is the datum ensemble, which PROJ reaches with
+#                a null transform, so it is refused.
 #   epoch      - coordinate epoch (decimal year) of the NAD83(2011) -> WGS84 step.
 vertical_datum:
   target_crs: EPSG:10605

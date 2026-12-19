@@ -963,6 +963,10 @@ None of these blocks getting the components working.
   matching the ~25 m published elevation, not the ~-8 m an ellipsoidal
   height would give. Before the fix, AGL from 3DEP came out ~33 m too *low*
   (waypoint height minus a ground value that was ~33 m too large).
+  Follow-up: a WGS84 datum-ensemble target (EPSG:4979) is refused, because
+  PROJ reaches it with a null 2 m transform that drops the frame shift, and so
+  is any frame step rated worse than 0.1 m. `san_jose_downtown.yaml`'s AGL
+  comment now reads ~358-408 m (it assumed ~35 m ellipsoidal ground).
 - **Imagery AOI vs. scenario coverage.** The ~0.9 × 0.8 km imagery AOI covers
   only the start of `san_jose_downtown.yaml`. v1 uses a dev scenario inside
   the AOI.

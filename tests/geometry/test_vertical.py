@@ -89,6 +89,30 @@ def test_target_must_be_a_wgs84_geographic_3d_crs(crs):
         Navd88ToWgs84(VerticalDatumConfig(target_crs=crs))
 
 
+def test_wgs84_datum_ensemble_is_refused():
+    """EPSG:4979 passes the 3D and ellipsoid checks, but PROJ reaches it with a null 2 m transform."""
+    with pytest.raises(VerticalDatumError, match="datum ensemble"):
+        Navd88ToWgs84(VerticalDatumConfig(target_crs="EPSG:4979"))
+
+
+@needs_grid
+def test_frame_step_worse_than_the_accuracy_limit_is_refused(monkeypatch):
+    # The G2296 Helmert chain is rated 0.01 m; a tighter limit must reject it rather than pass it through.
+    monkeypatch.setattr(vertical, "MAX_FRAME_ACCURACY_M", 0.001)
+    with pytest.raises(VerticalDatumError, match="accuracy"):
+        Navd88ToWgs84()
+
+
+@needs_grid
+def test_another_wgs84_realization_keeps_the_frame_shift():
+    """G2139 and G2296 agree to a centimetre; both differ from the plain NAD83(2011) height by ~0.5 m."""
+    g2296 = Navd88ToWgs84().ellipsoidal_height(LON, LAT, H_NAVD88)
+    g2139 = Navd88ToWgs84(VerticalDatumConfig(target_crs="EPSG:9754")).ellipsoidal_height(LON, LAT, H_NAVD88)
+    _, _, h_nad83 = Navd88ToWgs84()._geoid.transform(LON, LAT, H_NAVD88)
+    assert g2139 == pytest.approx(g2296, abs=0.01)
+    assert g2296 - h_nad83 == pytest.approx(-0.52, abs=0.1)
+
+
 def test_config_from_dict():
     assert VerticalDatumConfig.from_dict(None) == VerticalDatumConfig()
     cfg = VerticalDatumConfig.from_dict({"target_crs": "EPSG:10605", "epoch": "2025.5"})

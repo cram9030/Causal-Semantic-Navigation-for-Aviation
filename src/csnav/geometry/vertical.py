@@ -25,6 +25,13 @@ and the geoid step must name the GEOID18 grid, or construction raises
 `VerticalDatumError` with the command that installs the grid
 (``uv run pyproj sync --file us_noaa_g2018u0``).
 
+The frame step has the same trap one level up. ``EPSG:4979`` ("WGS 84") is
+the WGS 84 *datum ensemble*, not a realization, and PROJ reaches it from
+NAD83(2011) with "NAD83(2011) to WGS 84 (1)": a null transformation of 2 m
+stated accuracy that silently drops the ~0.5 m shift. A datum-ensemble target
+is therefore refused, and so is any frame step PROJ rates worse than
+`MAX_FRAME_ACCURACY_M` (or does not rate at all).
+
 Horizontal position: inputs are lon/lat in decimal degrees as stored here
 (EPSG:4326). They are fed to both steps as NAD83(2011) coordinates; the
 ~1.5 m horizontal difference between the two frames changes the geoid value
@@ -50,6 +57,10 @@ NAD83_2011_3D_CRS = "EPSG:6319"
 GEOID18_GRID = "us_noaa_g2018u0.tif"
 #: How to install the grid into PROJ's user data directory.
 GEOID18_INSTALL_HINT = "uv run pyproj sync --file us_noaa_g2018u0"
+#: Worst stated accuracy (m) accepted for the NAD83(2011) -> WGS84 step. The
+#: Helmert chains to WGS 84 realizations are rated 0.01 m; a null transform is
+#: rated 2 m, and a step of unknown accuracy is refused too.
+MAX_FRAME_ACCURACY_M = 0.1
 
 
 class VerticalDatumError(RuntimeError):
@@ -60,8 +71,9 @@ class VerticalDatumError(RuntimeError):
 class VerticalDatumConfig:
     """Where ellipsoidal heights are expressed.
 
-    ``target_crs`` must be a geographic 3D CRS on the WGS84 ellipsoid (a WGS84
-    realization, e.g. ``EPSG:10605`` = WGS 84 (G2296)). ``epoch`` is the
+    ``target_crs`` must be a geographic 3D CRS of a WGS84 *realization*, e.g.
+    ``EPSG:10605`` = WGS 84 (G2296); the datum ensemble ``EPSG:4979`` is
+    refused (module docstring). ``epoch`` is the
     coordinate epoch in decimal years for the time-dependent NAD83(2011) ->
     WGS84 step (affects heights at the centimetre level over decades).
     """
@@ -83,8 +95,14 @@ def _operation_grids(transformer: Transformer) -> set[str]:
     return {g.short_name for op in (transformer.operations or ()) for g in op.grids}
 
 
-def _exact_transformer(source: str, target: str, *, required_grid: str | None = None) -> Transformer:
-    """The best non-ballpark operation from ``source`` to ``target`` (lon/lat order), or raise."""
+def _exact_transformer(
+    source: str, target: str, *, required_grid: str | None = None, max_accuracy_m: float | None = None
+) -> Transformer:
+    """The best non-ballpark operation from ``source`` to ``target`` (lon/lat order), or raise.
+
+    ``max_accuracy_m`` (meters), when given, also refuses an operation whose
+    stated accuracy is worse than that or unknown (PROJ reports -1).
+    """
     group = TransformerGroup(source, target, always_xy=True, allow_ballpark=False)
     missing = [op.name for op in group.unavailable_operations]
     if not group.transformers:
@@ -97,6 +115,12 @@ def _exact_transformer(source: str, target: str, *, required_grid: str | None = 
         raise VerticalDatumError(
             f"{source} -> {target} would use {best.description!r}, not the {required_grid} grid "
             f"(unavailable: {missing}). Install the grid: `{GEOID18_INSTALL_HINT}`."
+        )
+    if max_accuracy_m is not None and not 0.0 <= best.accuracy <= max_accuracy_m:
+        stated = "unknown" if best.accuracy < 0 else f"{best.accuracy} m"
+        raise VerticalDatumError(
+            f"{source} -> {target} would use {best.description!r}, of {stated} accuracy "
+            f"(at most {max_accuracy_m} m accepted): the height would not be converted exactly"
         )
     return best
 
@@ -116,9 +140,15 @@ class Navd88ToWgs84:
             raise VerticalDatumError(f"{self.config.target_crs} ({target.name}) is not a geographic 3D CRS")
         if target.ellipsoid is None or target.ellipsoid.name != "WGS 84":
             raise VerticalDatumError(f"{self.config.target_crs} ({target.name}) is not on the WGS 84 ellipsoid")
+        if target.datum is not None and target.datum.type_name == "Datum Ensemble":
+            raise VerticalDatumError(
+                f"{self.config.target_crs} ({target.name}) is the WGS 84 datum ensemble, not a realization: PROJ "
+                "reaches it from NAD83(2011) with a null transformation that drops the ~0.5 m frame shift. "
+                "Use a realization, e.g. EPSG:10605 = WGS 84 (G2296)."
+            )
         self.target_name = target.name
         self._geoid = _exact_transformer(NAVD88_COMPOUND_CRS, NAD83_2011_3D_CRS, required_grid=GEOID18_GRID)
-        self._frame = _exact_transformer(NAD83_2011_3D_CRS, self.config.target_crs)
+        self._frame = _exact_transformer(NAD83_2011_3D_CRS, self.config.target_crs, max_accuracy_m=MAX_FRAME_ACCURACY_M)
 
     def ellipsoidal_height(self, lon: Any, lat: Any, orthometric_m: Any) -> Any:
         """Height above the WGS84 ellipsoid (m) for NAVD88 height(s) ``orthometric_m`` (m).
