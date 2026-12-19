@@ -121,7 +121,9 @@ class ReferenceIntersection:
     circle's radius, both unaffected by the window edge. ``leg_bearings_deg``
     is the bearing from the centre to each point where a centerline leaves the
     circle, ascending. ``partial`` marks a circle the window edge cuts: such
-    junctions are shown but not scored.
+    junctions are neither shown nor scored (`WindowReference.whole_intersections`,
+    `csnav.segmentation.feature_calibration.drop_cut_intersections`). They stay
+    in ``WindowReference.intersections`` because their discs still hide road.
     """
 
     info: SegmentInfo
@@ -147,6 +149,11 @@ class WindowReference:
     window: Polygon
     roads: tuple[ReferenceRoad, ...]
     intersections: tuple[ReferenceIntersection, ...]
+
+    @property
+    def whole_intersections(self) -> tuple[ReferenceIntersection, ...]:
+        """The junctions whose circle lies entirely inside the window: the ones to show and score."""
+        return tuple(j for j in self.intersections if not j.partial)
 
     def road(self, instance_id: int) -> ReferenceRoad:
         return next(r for r in self.roads if r.instance_id == instance_id)

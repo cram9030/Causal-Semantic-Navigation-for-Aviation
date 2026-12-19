@@ -18,8 +18,8 @@ import numpy as np
 import pytest
 from shapely.geometry import LineString
 
-from csnav.segmentation.feature_calibration import perpendicular_scale_m, pixel_jacobian_enu
-from csnav.segmentation.features import extract_from_label
+from csnav.segmentation.feature_calibration import drop_cut_intersections, perpendicular_scale_m, pixel_jacobian_enu
+from csnav.segmentation.features import extract_frame_features, extract_from_label
 from tests.segmentation.san_jose import NAMES, pixels_to_enu, real_window
 
 #: Roads with at least this much centerline (m) clear of junctions and the window edge must be measured.
@@ -141,3 +141,29 @@ def test_f7_topology(name):
         true = {j.instance_id for j in w.reference.intersections
                 if set(j.info.intersection_segment_ids) & set(r.info.segment_ids)}  # fmt: skip
         assert set(o.intersection_ids) == true, r.info.name
+
+
+CUT = {"cut_junction": {6}, "skewed_cross": set(), "dense_downtown": set(), "split_widths": {10}, "curved_road": set()}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_intersections_cut_by_the_window_edge_are_left_out(name):
+    w = real_window(name)
+    frame = _extracted(name)
+    kept, n = drop_cut_intersections(frame, w.grid.transform, w.reference)
+    assert {j.instance_id for j in frame.intersections} - {j.instance_id for j in kept.intersections} == CUT[name]
+    assert n == len(CUT[name])
+    assert {j.instance_id for j in kept.intersections} == {j.instance_id for j in w.reference.whole_intersections}
+    assert not any(set(r.intersection_ids) & CUT[name] for r in kept.roads)
+    assert len(kept.roads) == len(frame.roads)  # the roads themselves stay
+
+
+def test_a_predicted_disc_stopping_short_of_the_edge_is_left_out_with_its_cut_junction():
+    """A prediction need not reach the last pixel row; it must still not be compared with a cut junction."""
+    w = real_window("cut_junction")
+    semantic, instance = w.label.semantic.copy(), w.label.instance.copy()
+    semantic[-12:], instance[-12:] = 0, 0
+    frame = extract_frame_features(semantic, instance)
+    (junction,) = frame.intersections
+    assert not junction.touches_border
+    assert drop_cut_intersections(frame, w.grid.transform, w.reference)[0].intersections == ()

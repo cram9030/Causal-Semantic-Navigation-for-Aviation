@@ -16,7 +16,9 @@ georeferenced label raster works) it shows:
   CSJ geometry and never from a mask (`csnav.segmentation.reference`). One
   shared pair of layers for all vintages, on by default: the centerlines are
   drawn above every extracted line, so any Stage A layer can be read against
-  them. Vintages whose street geometry differs each get their own lines;
+  them. Intersections the window edge cuts are left out of every layer but
+  the raw masks (`drop_cut_intersections`, applied by the caller to the
+  extracted frames). Vintages whose street geometry differs each get their own lines;
 * the ground-truth label and, when a model ran, the predicted mask,
   vectorized back out of the rasters (what Stage A actually read);
 * Stage A's output on each: road centerlines **coloured by width error**
@@ -93,7 +95,6 @@ MISSED_COLOR = "#d73027"
 TICK_COLOR = "#ffffff"
 LEG_COLOR = "#00e5ff"
 REFERENCE_COLOR = "#ffe600"  # the true features, from CSJ geometry
-PARTIAL_COLOR = "#9e9e9e"  # a true junction cut by the window edge: drawn, never scored
 PRED_ROAD_FILL = "#0072B2"
 PRED_INTERSECTION_FILL = "#56B4E9"
 
@@ -326,7 +327,7 @@ class FeatureMapBuilder:
 
         if reference is not None:
             found = [f for road in reference.roads for f in self._reference_road(road, reference.frame)]
-            found += [f for junction in reference.intersections
+            found += [f for junction in reference.whole_intersections
                       for f in self._reference_intersection(junction, reference.frame)]  # fmt: skip
             block = meta.key.rsplit("/", 1)[-1]
             for item in found:
@@ -352,6 +353,10 @@ class FeatureMapBuilder:
                                                         f"{len(gt_frame.roads)} / {len(gt_frame.intersections)}"),
             ("GT mean |width error|", self._mean_abs_error(gt_records)),
         ]  # fmt: skip
+
+        if reference is not None:
+            n_cut = len(reference.intersections) - len(reference.whole_intersections)
+            window_rows.append(("intersections cut by the window edge (left out)", n_cut))
 
         if prediction is not None:
             self._add_prediction(meta, label, geo, segments, gt_frame, prediction, layers, window_rows)
@@ -428,23 +433,21 @@ class FeatureMapBuilder:
 
     def _reference_intersection(self, junction: ReferenceIntersection, frame: LocalFrame) -> list[_ReferenceFeature]:
         """True junction circle and a ray along each true leg, starting at the true centre."""
-        color = PARTIAL_COLOR if junction.partial else REFERENCE_COLOR
-        dash = "6 5" if junction.partial else None
+        color = REFERENCE_COLOR
         bearings = ", ".join(f"{b:.0f}" for b in junction.leg_bearings_deg)
-        title = f"REFERENCE intersection {junction.instance_id}" + (" - PARTIAL" if junction.partial else "")
-        rows = [("legs", junction.legs), ("leg bearings (deg from north)", bearings), *_segment_rows(junction.info),
-                ("scored", "no - circle cut by the window edge" if junction.partial else "yes")]  # fmt: skip
+        title = f"REFERENCE intersection {junction.instance_id}"
+        rows = [("legs", junction.legs), ("leg bearings (deg from north)", bearings), *_segment_rows(junction.info)]
         east, north = junction.center
         circle = mapping(shapes.to_wgs84(Point(east, north).buffer(junction.radius_m), frame))
-        out = [_ReferenceFeature(circle, title, list(rows), {"color": color, "fill": color, "weight": 2, "dash": dash,
+        out = [_ReferenceFeature(circle, title, list(rows), {"color": color, "fill": color, "weight": 2,
                                                              "fill_opacity": 0.15}, False)]  # fmt: skip
         reach = 1.6 * junction.radius_m
         rays = [[(east, north), (east + reach * math.sin(math.radians(b)), north + reach * math.cos(math.radians(b)))]
                 for b in junction.leg_bearings_deg]  # fmt: skip
         if rays:
             geometry = mapping(shapes.to_wgs84(MultiLineString(rays), frame))
-            out.append(_ReferenceFeature(geometry, title, list(rows), {"color": color, "weight": 2, "dash": dash,
-                                                                       "fill_opacity": 0.0}, False))  # fmt: skip
+            out.append(_ReferenceFeature(geometry, title, list(rows), {"color": color, "weight": 2, "fill_opacity": 0.0},
+                                         False))  # fmt: skip
         return out
 
     def _mean_abs_error(self, records: list[WidthRecord]) -> str:
@@ -644,7 +647,6 @@ class FeatureMapBuilder:
     def _legend(self, title: str) -> str:
         items = [
             ("REFERENCE (CSJ truth): centerline, width ticks, junction circle + legs", REFERENCE_COLOR, "line"),
-            ("reference junction cut by the window edge (not scored)", PARTIAL_COLOR, "dash"),
         ]
         items += [(f"Stage A centerline, {label}", color, "line") for _, color, label in WIDTH_ERROR_BANDS]
         items += [

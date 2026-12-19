@@ -36,9 +36,9 @@ import csv
 import math
 import random
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
 import numpy as np
 from rasterio.transform import Affine
@@ -53,6 +53,9 @@ from csnav.segmentation.features import (
     extract_frame_features,
     match_instances,
 )
+
+if TYPE_CHECKING:
+    from csnav.segmentation.reference import WindowReference
 
 #: Width statistics Stage A reports; V6 picks which one N3 Stage B uses.
 WIDTH_STATISTICS = ("median", "p75")
@@ -325,6 +328,38 @@ def prediction_width_records(
         if rec is not None:
             records.append(rec)
     return frame, records
+
+
+def drop_cut_intersections(
+    frame: FrameObservation, transform: Affine, reference: WindowReference
+) -> tuple[FrameObservation, int]:
+    """``frame`` without the intersections the window edge cuts, and how many were dropped.
+
+    A cut disc has the wrong centroid and radius and is missing legs whatever
+    the extractor does, so it is neither shown nor scored. The same rule
+    serves the ground-truth mask and a prediction: an intersection goes when
+    its own pixels touch the window edge, or when its centroid lies in a true
+    junction circle the edge cuts (`ReferenceIntersection.partial`), so a
+    predicted disc that stops just short of the edge is not compared with a
+    junction that was left out. ``transform`` maps image pixels to WGS84
+    degrees. Dropped ids are removed from the roads' ``intersection_ids`` too.
+    """
+    partial = [j for j in reference.intersections if j.partial]
+
+    def is_cut(junction) -> bool:
+        if junction.touches_border:
+            return True
+        u, v = junction.centroid_px
+        lon, lat = transform @ (u + 0.5, v + 0.5)
+        p = reference.frame.to_enu(lat, lon)
+        return any(math.hypot(p.east - j.center[0], p.north - j.center[1]) <= j.radius_m for j in partial)
+
+    cut = {j.instance_id for j in frame.intersections if is_cut(j)}
+    if not cut:
+        return frame, 0
+    roads = tuple(replace(r, intersection_ids=tuple(i for i in r.intersection_ids if i not in cut)) for r in frame.roads)
+    kept = tuple(j for j in frame.intersections if j.instance_id not in cut)
+    return replace(frame, roads=roads, intersections=kept), len(cut)
 
 
 def iter_label_width_records(

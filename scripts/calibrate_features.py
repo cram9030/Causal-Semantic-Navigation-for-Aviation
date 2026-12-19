@@ -65,6 +65,7 @@ from csnav.segmentation.feature_calibration import (  # noqa: E402
     CalibrationConfig,
     TileMeta,
     WidthRecordWriter,
+    drop_cut_intersections,
     label_width_records,
     prediction_width_records,
 )
@@ -152,7 +153,9 @@ def main(argv: list[str] | None = None) -> int:
             if result is None:
                 counts["skipped_incomplete"] += 1
                 continue
-            meta, label, image, gt_frame, gt_records, prediction, reference = result
+            meta, label, image, gt_frame, gt_records, prediction, reference, n_cut = result
+            counts["cut_intersections"] += n_cut
+            counts["whole_intersections"] += len(gt_frame.intersections)
             counts["windows"] += 1
             counts[f"windows:{window.vintage}"] += 1
             counts["tiles"] += len(window.tiles)
@@ -169,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     info["windows_per_vintage"] = {k.split(":", 1)[1]: v for k, v in sorted(counts.items()) if k.startswith("windows:")}
     info["windows_skipped"] = {k: counts[k] for k in ("skipped_incomplete", "skipped_training_tiles") if counts[k]}
     info["tiles"] = counts["tiles"]
+    info["gt_intersections"] = {"whole": counts["whole_intersections"], "cut_by_window_edge": counts["cut_intersections"]}
     info["window_margin_cells"] = cal_cfg.window_margin_cells
     info["predictions"] = model is not None
     info["map_windows"] = feature_map.windows
@@ -214,6 +218,7 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
     reference = ground_truth.reference(window)
     meta = TileMeta(key=window.key, vintage=window.vintage, role=window.role, spatial="test")
     gt_frame, gt_records = label_width_records(meta, label, feat_cfg)
+    gt_frame, n_cut = drop_cut_intersections(gt_frame, label.transform, reference)
 
     prediction = None
     if model is not None:
@@ -231,8 +236,9 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
         pred_frame, pred_records = prediction_width_records(
             meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
         )
+        pred_frame, _ = drop_cut_intersections(pred_frame, label.transform, reference)
         prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores)
-    return meta, label, image, gt_frame, gt_records, prediction, reference
+    return meta, label, image, gt_frame, gt_records, prediction, reference, n_cut
 
 
 if __name__ == "__main__":

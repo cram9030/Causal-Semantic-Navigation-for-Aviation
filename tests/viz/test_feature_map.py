@@ -14,13 +14,13 @@ from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.geometry.local_frame import LocalFrame
 from csnav.segmentation.feature_calibration import (
     TileMeta,
+    drop_cut_intersections,
     label_width_records,
     prediction_width_records,
 )
 from csnav.viz.feature_map import (
     FALSE_POSITIVE_COLOR,
     MISSED_COLOR,
-    PARTIAL_COLOR,
     TICK_COLOR,
     WIDTH_ERROR_BANDS,
     FeatureMapBuilder,
@@ -155,8 +155,8 @@ def test_grey_roads_say_why_they_are_not_compared():
     assert sum(f["properties"]["color"] != "#9e9e9e" for f in lines) == len(lines) - 1
 
 
-def test_reference_layer_is_the_true_geometry_and_marks_cut_junctions():
-    w = real_window("cut_junction")
+def test_reference_layer_is_the_true_geometry():
+    w = real_window("skewed_cross")
     meta = TileMeta(key="v2026/w", vintage="v2026", role="holdout", spatial="test")
     frame, records = label_width_records(meta, w.label)
     builder = FeatureMapBuilder(max_windows=1, imagery_px=0)
@@ -178,11 +178,24 @@ def test_reference_layer_is_the_true_geometry_and_marks_cut_junctions():
         assert np.linalg.norm(b - a) == pytest.approx(road.width_m, abs=0.01)
         assert abs(across @ road.tangent_at((a + b) / 2)) < 1e-3  # perpendicular on the ground, not in pixels
 
-    (junction,) = w.reference.intersections
+    junction = w.reference.intersections[0]
     circle = next(f for f in feats if f["geometry"]["type"] == "Polygon")
     radii = np.linalg.norm(to_enu(circle["geometry"]["coordinates"][0]) - junction.center, axis=1)
     assert radii == pytest.approx(junction.radius_m, abs=0.01)  # a true circle about the true centre
-    assert circle["properties"]["color"] == PARTIAL_COLOR and "PARTIAL" in circle["properties"]["info"]
+
+
+def test_cut_intersections_are_in_no_feature_layer():
+    """`split_widths` intersection 10 has 17 % of its circle in the window: no extractor could get it right."""
+    w = real_window("split_widths")
+    meta = TileMeta(key="v2026/w", vintage="v2026", role="holdout", spatial="test")
+    frame, records = label_width_records(meta, w.label)
+    frame, n_cut = drop_cut_intersections(frame, w.label.transform, w.reference)
+    assert n_cut == 1
+    builder = FeatureMapBuilder(max_windows=1, imagery_px=0)
+    builder.add_window(meta, w.label, frame, records, reference=w.reference)
+    shown = builder.reference_features(False) + _features(builder, "v2026", "gt_features")
+    tips = " ".join(f["properties"]["info"] for f in shown)
+    assert "intersection 10<" not in tips and "intersection 11<" in tips and "intersection 12<" in tips
 
 
 def test_reference_is_one_shared_layer_above_every_vintages_extraction():
