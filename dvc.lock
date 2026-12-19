@@ -155,16 +155,16 @@ stages:
     deps:
     - path: scripts/fetch_lidar_elevation.py
       hash: md5
-      md5: 354cf25e74a5d61ee090673a44a4ab20
-      size: 3313
+      md5: d4d4a1a96f06a26a8258003692a4734b
+      size: 3520
     - path: src/csnav/data/arcgis/models.py
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
     - path: src/csnav/data/lidar.py
       hash: md5
-      md5: 4f26a6bdd0681aa9383787c1d2eb37b5
-      size: 7767
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
     params:
       params.yaml:
         aoi.max_lat: 37.342
@@ -178,8 +178,8 @@ stages:
     outs:
     - path: data/raw/lidar/aoi_dem.tif
       hash: md5
-      md5: cffba4aedf3716dd44df74575d9895c7
-      size: 1049710
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
   build_manifests:
     cmd: python scripts/build_manifests.py --scenario 
       configs/scenarios/san_jose_downtown.yaml --streets-geojson 
@@ -287,8 +287,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -317,8 +317,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/current_ground_truth_check_report.json
@@ -404,8 +404,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -456,8 +456,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -508,8 +508,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -560,8 +560,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -612,8 +612,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -664,8 +664,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -716,8 +716,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -768,8 +768,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -820,8 +820,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -872,8 +872,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -924,8 +924,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -976,8 +976,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -1028,8 +1028,8 @@ stages:
       size: 12423
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     - path: src/csnav/geometry/local_frame.py
       hash: md5
@@ -1058,8 +1058,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2001_ground_truth_check_report.json
@@ -1083,8 +1083,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2006_ground_truth_check_report.json
@@ -1108,8 +1108,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2011_ground_truth_check_report.json
@@ -1133,8 +1133,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2016_ground_truth_check_report.json
@@ -1158,8 +1158,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2017_ground_truth_check_report.json
@@ -1183,8 +1183,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2018_ground_truth_check_report.json
@@ -1208,8 +1208,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2019_ground_truth_check_report.json
@@ -1233,8 +1233,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2020_ground_truth_check_report.json
@@ -1258,8 +1258,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2021_ground_truth_check_report.json
@@ -1283,8 +1283,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2022_ground_truth_check_report.json
@@ -1308,8 +1308,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2023_ground_truth_check_report.json
@@ -1333,8 +1333,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2024_ground_truth_check_report.json
@@ -1358,8 +1358,8 @@ stages:
       isexec: true
     - path: src/csnav/data/ground_truth
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
+      md5: 49b9527688c3f566e9c5aef5fbeda865.dir
+      size: 97270
       nfiles: 8
     outs:
     - path: data/ground_truth/v2026_ground_truth_check_report.json
@@ -2394,3 +2394,381 @@ stages:
       md5: 24f12b6d288989aff7cc77872f8e8e5a.dir
       size: 13576437
       nfiles: 58
+  simulate_flights:
+    cmd: python scripts/simulate_flights.py --params params.yaml --output 
+      data/phase3/sim/tracks.parquet --summary 
+      data/phase3/sim/tracks_summary.json
+    deps:
+    - path: configs/scenarios/san_jose_dev_block.yaml
+      hash: md5
+      md5: b434cb9cfcfd42f980ecc5a25415f5fa
+      size: 3137
+    - path: data/raw/lidar/aoi_dem.tif
+      hash: md5
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
+    - path: scripts/simulate_flights.py
+      hash: md5
+      md5: abfd4fa5151e5ea784a71755cb884b87
+      size: 4811
+      isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 344719528ddbe23a1215b900a0146908
+      size: 8332
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: bb766cd55e8065cf49d6ffae3d0d5620
+      size: 4162
+    - path: src/csnav/sim/track_io.py
+      hash: md5
+      md5: 68a5937c5765e0ee4b19e1344b2288af
+      size: 7252
+    - path: src/csnav/sim/tracks.py
+      hash: md5
+      md5: d24b1ea867c562696133e0c688d8b23a
+      size: 7131
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 9b5f704020164d955cbbb4b05898ef78
+      size: 29091
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    params:
+      params.yaml:
+        causal_model.sim:
+          scenario: configs/scenarios/san_jose_dev_block.yaml
+          seed: 0
+          n_tracks: 20
+          dt_s: 1.0
+          tube_radius_m:
+          wander:
+            cross_track_sigma_m: 10.0
+            vertical_sigma_m: 5.0
+            correlation_time_s: 20.0
+            speed_sigma_frac: 0.05
+            roll_sigma_deg: 2.0
+            pitch_sigma_deg: 2.0
+            yaw_sigma_deg: 2.0
+        lidar.output: data/raw/lidar/aoi_dem.tif
+        vertical_datum:
+          target_crs: EPSG:10605
+          epoch: 2026.0
+    outs:
+    - path: data/phase3/sim/tracks.parquet
+      hash: md5
+      md5: 62e7397ff261a504dcf9bcd6f7a72f18
+      size: 201595
+    - path: data/phase3/sim/tracks_summary.json
+      hash: md5
+      md5: 3d98057145bb0ec4cf66e5e175c5f76d
+      size: 206
+  calibrate_features:
+    cmd: python scripts/calibrate_features.py --params params.yaml --manifest 
+      data/segmentation/splits.jsonl --checkpoint models/mask2former/best.pt 
+      --out-dir out/phase3/features
+    deps:
+    - path: data/ground_truth
+      hash: md5
+      md5: 2b4c4018bc354e422e139434e7cfa0c9.dir
+      size: 257038577
+      nfiles: 80230
+    - path: data/raw/dpw_imagery
+      hash: md5
+      md5: 6180d5c860a670e1298c293b2181c96c.dir
+      size: 7683445114
+      nfiles: 40108
+    - path: data/segmentation/splits.jsonl
+      hash: md5
+      md5: 17fc0c8499645fad85fde04fd1803b73
+      size: 12278080
+    - path: models/mask2former/best.pt
+      hash: md5
+      md5: 5b010e0975fe35f931197b12e93048e7
+      size: 189931751
+    - path: scripts/calibrate_features.py
+      hash: md5
+      md5: 9c30f5b4a9eb92c738ed4310ac45e5df
+      size: 13592
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/segmentation/config.py
+      hash: md5
+      md5: 9bbd6421e64d43f5fc034ed050b39b6d
+      size: 9424
+    - path: src/csnav/segmentation/dataset.py
+      hash: md5
+      md5: cfba16f2c71afe3f7a45525384b7f705
+      size: 8913
+    - path: src/csnav/segmentation/feature_calibration.py
+      hash: md5
+      md5: 6eafb6c35d9631964ffd41939a53667c
+      size: 20543
+    - path: src/csnav/segmentation/feature_errors.py
+      hash: md5
+      md5: 6534da6e4e11a5738691c5b9ed67a76f
+      size: 11621
+    - path: src/csnav/segmentation/features.py
+      hash: md5
+      md5: afe1425ff91e26161c11e0d3d51898f7
+      size: 38409
+    - path: src/csnav/segmentation/model.py
+      hash: md5
+      md5: 37c044d6898cec87bd3cda5f4bbfe101
+      size: 8823
+    - path: src/csnav/segmentation/reference.py
+      hash: md5
+      md5: 7fbf82eceb0054fb13f3b6bc3b8212b3
+      size: 11672
+    - path: src/csnav/segmentation/splits.py
+      hash: md5
+      md5: 694aa5869982372e80d4a0e0f459135e
+      size: 20087
+    - path: src/csnav/segmentation/windows.py
+      hash: md5
+      md5: ff977e6712ccd81fab6f66614cc8f0bf
+      size: 27064
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/viz/feature_map.py
+      hash: md5
+      md5: 2117216591d1ca3ddcda1dae0549b3b2
+      size: 39441
+    - path: src/csnav/viz/feature_view.py
+      hash: md5
+      md5: 7031ee73f60cb852915aadc75a365db1
+      size: 6353
+    - path: src/csnav/viz/ground_truth_gallery.py
+      hash: md5
+      md5: 552fa1f27a99265a1034939aa4ae8fdf
+      size: 21503
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/segmentation_view.py
+      hash: md5
+      md5: 4ebc414de0cd3631f5a24c9a9b2630aa
+      size: 32522
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    params:
+      params.yaml:
+        causal_model.calibration:
+          roles:
+          - test
+          - holdout
+          max_windows_per_vintage: 20
+          window_margin_cells: 1
+          min_window_coverage: 0.98
+          map_windows_per_vintage: 10
+          map_imagery_px: 1024
+          gsd_edges_m:
+          - 0.05
+          - 0.1
+          - 0.2
+          - 0.4
+          min_width_samples: 5
+          reservoir_size: 5000
+          seed: 0
+        causal_model.features:
+          max_degree: 3
+          degree_rel_tol: 0.1
+          degree_abs_tol_m: 0.05
+          min_curve_aspect: 1.5
+          section_spacing_px: 4.0
+          cut_gap_px: 3.0
+          min_sections: 5
+          width_tol: 0.15
+          poor_fit_frac: 0.05
+          max_outside_frac: 0.2
+          min_road_area_px: 64
+          max_centerline_points: 40
+          leg_ring:
+          - 1.1
+          - 1.5
+          leg_merge_deg: 15.0
+        ground_truth:
+          vintages:
+            current:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2025
+            v2001:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2001
+            v2006:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2006
+            v2011:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2011
+            v2016:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2016
+            v2017:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2017
+            v2018:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2018
+            v2019:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2019
+            v2020:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2020
+            v2021:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2021
+            v2022:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2022
+            v2023:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2023
+            v2024:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2024
+            v2026:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2026
+          default_width_m: 6.0
+          intersection_radius_m: 3.0
+          intersection_snap_m: 2.0
+          output_dir: data/ground_truth
+          viz_output_dir: out/viz_ground_truth
+          viz_sample: 500
+          check_report: ground_truth_check_report.json
+        segmentation.eval:
+          score_thresh: 0.5
+          mask_thresh: 0.5
+          overlap_thresh: 0.8
+          iou_thresh: 0.5
+          edge_ignore_px: 3
+          batch_size: 8
+        segmentation.split:
+          block_tiles: 8
+          buffer_tiles: 1
+          fractions:
+          - 0.7
+          - 0.15
+          - 0.15
+          seed: 0
+          canonical_level: 21
+          min_intersections: 10
+    outs:
+    - path: out/phase3/features/feature_map.html
+      hash: md5
+      md5: 32c3856f500fe9eddd27d624f4e2ab64
+      size: 118925288
+    - path: out/phase3/features/intersection_errors.csv
+      hash: md5
+      md5: 1e86a58a4d0de1b0cd512b2736e1c97c
+      size: 26929
+    - path: out/phase3/features/road_errors.csv
+      hash: md5
+      md5: 0c2d38909862e2e86aa17236c5c7f29d
+      size: 181350
+    - path: out/phase3/features/width_calibration.html
+      hash: md5
+      md5: 961ccaff48a62e9aa07c8c71b83725f3
+      size: 4496504
+    - path: out/phase3/features/width_records.csv
+      hash: md5
+      md5: 37d5c5cf7a1fe8ff042e11877c6da2b8
+      size: 245511
+    - path: out/phase3/features/width_summary.json
+      hash: md5
+      md5: c8ff0c127ac193d50030bffbd6e33b7a
+      size: 66923
