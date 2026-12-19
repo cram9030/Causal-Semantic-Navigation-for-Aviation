@@ -84,7 +84,7 @@ src/csnav/
   segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
                         (N3 Stage A) and its scoring against CSJ geometry
   sim/                  offline only: simulated tracks, camera frames, segmentation sources
-  scene_graph/          per-slice evidence: N1 predict; N2 lookup and N3 Stage B (planned)
+  scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         (planned) N4 match with DoWhy-GCM, N5 localization and integrity, filter loop
   viz/                  folium maps, Plotly figures, review pages
   baseline_slam/        (planned) modified SLAM baseline, RANSAC removed

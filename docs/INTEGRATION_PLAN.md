@@ -11,7 +11,7 @@
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, N1 Predict, the image-frame half of N3 Features, simulation. Not started: the metric half of N3, N2, N4, N5 and the filter loop |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features. Not started: N4, N5 and the filter loop |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -150,9 +150,9 @@ These manifests are consumed both by the ground-truth builder (to scope which im
   block split; priors are fitted on hold-out-vintage x spatial-test tiles.)
 
 **Phase 3 — Slice-local SCM** *(in progress)*
-- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames
-- *Next:* N3 Stage B (metric features through the predicted state), expected features, N2 lookup
-- *Then:* encode the per-slice DAG (§3.4) in DoWhy-GCM and fit N4's mechanisms; N5 localization and integrity; the filter loop that chains slices via `x(t-1) → x(t)`
+- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`)
+- *Next:* encode the per-slice DAG (§3.4) in DoWhy-GCM and fit N4's mechanisms
+- *Then:* N5 localization and integrity; the filter loop that chains slices via `x(t-1) → x(t)`
 
 **Phase 4 — Integrity metric + SLAM baseline comparison** *(not started)*
 - Derive a continuous integrity risk from N5's association probability, protection level and residuals at each slice
@@ -183,6 +183,8 @@ src/csnav/
 │   ├── camera.py, fov.py      # camera model: pixel <-> ground, GSD, footprint
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal heights
 │   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
+│   ├── polyline.py            # perpendicular foot, offset, normal, bearing of a centerline (ENU)
+│   ├── frame_change.py        # horizontal rotation between two ENU frames
 │   └── angles.py              # bearing arithmetic
 ├── trajectory/                # T, t_p, x_0, tube, transitions, scenario config, offline manifests
 ├── segmentation/
@@ -195,9 +197,10 @@ src/csnav/
 ├── sim/                       # offline only: true tracks, camera frames, segmentation sources
 ├── scene_graph/
 │   ├── predict.py             # N1
-│   ├── metric.py              # planned: N3 Stage B, FrameObservation + x̂_t -> MetricObservation
-│   ├── expected.py            # planned: candidate + x̂_t -> expected features
-│   └── slice_builder.py       # planned: runs N1 -> N2 -> N3 for one slice
+│   ├── slice_pose.py          # x̂_t's camera geometry in the slice frame (anchored below x̂_t)
+│   ├── metric.py              # N3 Stage B: FrameObservation + x̂_t -> MetricObservation
+│   ├── expected.py            # candidate + x̂_t -> expected features
+│   └── slice_builder.py       # runs N1 -> N2 -> N3 for one slice
 ├── causal_model/              # planned
 │   ├── slice_dag_spec.py      #   static per-slice DAG N1..N5
 │   ├── mechanisms.py          #   deterministic and fitted mechanisms
@@ -405,14 +408,25 @@ Three decisions worth recording here, with the rationale in
   strata from a mosaic/resample-to-flight-GSD follow-up slot into the same
   schema.
 
-**Implementation note (Phase 3, so far):** steps 1-4 of the Phase 3 plan are
+**Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
 built, with two DVC stages (`calibrate_features`, `simulate_flights`) and
 `params.yaml`'s `causal_model:` block. Decisions that shape the rest:
 
 - **N3 is split at the predicted state.** Stage A (`segmentation/features.py`)
   is a pure function of the mask, so it can be tested and calibrated on real
-  imagery with no aircraft state. Stage B (`scene_graph/metric.py`, planned)
-  applies `x̂_t`. N5 reuses Stage A's pixels with its own candidate states.
+  imagery with no aircraft state. Stage B (`scene_graph/metric.py`) applies
+  `x̂_t`. N5 reuses Stage A's pixels with its own candidate states.
+- **Each slice has its own ENU frame, anchored on the ground below `x̂_t`.**
+  N2, Stage B and the expected features all work in it (`SlicePose`), so the
+  camera geometry carries no tangent-plane tilt from a distant anchor and
+  matches the frame the simulator renders in. Results leave it in WGS84.
+- **Observed and expected road geometry share one definition.** Offset,
+  normal and bearing are taken at the foot of the perpendicular from
+  nadir(`x̂_t`) (`geometry/polyline.py`) for both the detection and the
+  manifest road, so N4 compares like with like.
+- **N2 checks the tube radius instead of assuming it.** The footprint is
+  dilated by the radius the pinned manifest was built at, and the lookup
+  refuses a manifest whose radius differs from the one behind N1's prior.
 - **Stage A is scored against CSJ geometry, not against itself.** The same code
   runs on the ground-truth mask (the extractor's own error) and the predicted
   mask (plus segmentation error). On ground truth the median centerline offset
@@ -723,21 +737,35 @@ class Prediction {
   +float arc_length_m
   +Array covariance_enu
 }
+class SlicePose {
+  +Prediction prediction
+  +Attitude attitude
+  +float ground_height_m
+  +LocalFrame frame
+  +project(points_px) Array
+  +footprint_enu() Polygon
+}
 class MetricObservation {
-  <<planned>>
-  +List roads
-  +List intersections
+  +SlicePose pose
+  +Tuple~MetricRoad~ roads
+  +Tuple~MetricIntersection~ intersections
   +FrameObservation pixels
 }
 class ExpectedFeatures {
-  <<planned>>
-  +for_candidate(landmark, prediction) Features
+  +for_candidate(landmark, pose) ExpectedRoad or ExpectedIntersection
+}
+class Candidates {
+  +Polygon dilated_footprint_enu
+  +Tuple~ExpectedRoad~ roads
+  +Tuple~ExpectedIntersection~ intersections
 }
 class SliceBuilder {
-  <<planned>>
-  +predict(x_prev, trajectory, dt_s) Prediction
-  +lookup_candidates(prediction, manifest) Candidates
-  +observe(image, prediction) MetricObservation
+  +predict(previous_lat, previous_lon, trajectory, dt_s) Prediction
+  +pose(prediction, attitude, trajectory) SlicePose
+  +manifest_for(bundle, prediction) LandmarkManifest
+  +lookup_candidates(pose, manifest) Candidates
+  +observe(panoptic, pose) MetricObservation
+  +build(prediction, attitude, manifest, panoptic) SliceEvidence
 }
 class SliceDAGSpec {
   <<planned>>
@@ -779,23 +807,27 @@ class MetricsComparator {
 predict --> Prediction : creates
 predict ..> Trajectory : constant-velocity progress
 SliceBuilder ..> predict : N1
+SliceBuilder --> SlicePose : x̂_t geometry
 SliceBuilder ..> LandmarkManifest : N2, lookup only
-SliceBuilder ..> Mask2FormerModel : N3
+SliceBuilder --> Candidates : N2
+SliceBuilder ..> Mask2FormerModel : N3 input (its PanopticResult)
 SliceBuilder ..> features : N3 Stage A
 SliceBuilder --> MetricObservation : N3 Stage B
+SlicePose ..> Camera : pixel to ground
 MetricObservation ..> FrameObservation : converts and keeps
-MetricObservation ..> Camera : pixel to ground
+MetricObservation ..> SlicePose : through x̂_t
+Candidates ..> ExpectedFeatures : per candidate
 ExpectedFeatures ..> LandmarkManifest : candidate geometry
 GCMFitter ..> SliceDAGSpec : fits mechanisms of
 GCMFitter ..> NoisePriors : detection priors
 GCMFitter ..> MetricObservation : scores
-GCMFitter ..> ExpectedFeatures : against
+GCMFitter ..> Candidates : against
 Association ..> GCMFitter : N4 likelihoods
 Localization ..> Association : hypotheses
 Localization ..> Camera : reprojects pixels
 Localization ..> ConopsConfig : alert limit, thresholds
 Localization --> PosteriorState : N5
-FilterLoop ..> ManifestBundle : picks window by arc length
+FilterLoop ..> ManifestBundle : window by arc length (SliceBuilder.manifest_for)
 FilterLoop ..> SliceBuilder : orchestrates
 FilterLoop ..> Association : orchestrates
 FilterLoop ..> Localization : orchestrates

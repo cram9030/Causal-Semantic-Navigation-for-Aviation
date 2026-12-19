@@ -1,16 +1,16 @@
 # Phase 3 plan: road-feature extraction and the slice-local SCM
 
-**Status (2026-12-19): revision 3, partly built.** Steps 1-4 of §11 are done:
-camera projection, N3 Stage A with its calibration, simulation, and N1. Next is
-step 5, N3 Stage B with expected features and N2. N4, N5 and the filter loop are
-not started. §6 is the mathematical reference they are implemented against.
+**Status (2026-12-19): revision 3, partly built.** Steps 1-5 of §11 are done:
+camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
+of the slice's evidence: N3 Stage B, the expected candidate features and the N2
+lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is the mathematical reference they are implemented against.
 Three of its choices are still marked **pending confirmation**; §12 lists them.
 
 | Node | Built | Missing |
 |---|---|---|
 | N1 Predict | `scene_graph/predict.py` | coasting when I_{t-1} = 0 (§12, item 1) |
-| N2 Possible roads | `LandmarkManifest.query`, `query_intersections` | the dilated footprint and the call from `SliceBuilder` |
-| N3 Features | Stage A, `segmentation/features.py` | Stage B, `scene_graph/metric.py` |
+| N2 Possible roads | `SliceBuilder.lookup_candidates` (dilated footprint over `LandmarkManifest.query`, `query_intersections`); expected features in `scene_graph/expected.py` | none |
+| N3 Features | Stage A, `segmentation/features.py`; Stage B, `scene_graph/metric.py` | none |
 | N4 Match | none | all |
 | N5 Posterior | none (integrity settings are in `conops`) | all |
 
@@ -370,7 +370,7 @@ This is the reference for implementation. Equations use GitHub math.
 
 | Symbol | Meaning | Units / frame | Source |
 |---|---|---|---|
-| $`x = (e, n, h)`$ | aircraft state | m, window-local ENU (`trajectory.local_frame`); converted to WGS84 at N5's output | estimated |
+| $`x = (e, n, h)`$ | aircraft state | m, the slice frame: ENU anchored on the ground below $`\hat{x}_t`$ (`SlicePose.frame`, origin height 0, so $`h`$ is ellipsoidal); converted to WGS84 at N5's output | estimated |
 | $`s`$ | arc length along the active trajectory $`\tau`$ | m | N1 |
 | $`a_t`$ | attitude (roll, pitch, yaw) | deg | AHRS / trajectory tangent; known |
 | $`z_g(e, n)`$ | ground elevation | m, same vertical reference as $`h`$ | 3DEP |
@@ -424,6 +424,13 @@ $`C_t`$ splits into candidate roads $`R_t`$ and intersections $`Q_t`$. This is
 `LandmarkManifest.query` / `query_intersections` with the dilated footprint.
 It is a lookup only, never a live query.
 
+**As built** (`SliceBuilder.lookup_candidates`): $`F`$ is buffered in the
+slice frame and converted to WGS84 for the query. $`r_{\mathrm{tube}}`$ is the
+radius the pinned manifest records; the lookup refuses a manifest whose
+radius differs from the one behind N1's prior ($`2.448\,\sigma_{\mathrm{lat}}`$),
+because its candidate set would not cover $`F^{+}`$. `SliceBuilder.manifest_for`
+picks the window manifest by arc length.
+
 ### 6.4 N3 Features: pixel to ground through the predicted state
 
 Camera intrinsics and the ray through pixel $`u = (u, v)`$:
@@ -460,6 +467,39 @@ q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d 
 Here $`u^{\pm}_{d,i}`$ are the two edge points of Stage A's cross-section
 $`i`$ (`RoadObservation.width_sections_px`).
 
+**As built** (`scene_graph/metric.py`, `scene_graph/slice_pose.py`):
+- **The slice frame.** π⁻¹ runs in an ENU frame anchored on the ground below
+  $`\hat{x}_t`$, with the aircraft at $`(0, 0, \hat{h})`$ and nadir at the
+  origin. A frame anchored at the trajectory's first waypoint would add its
+  tangent-plane tilt to the camera geometry (tens of cm a few km out). It is
+  also the frame the simulator renders in. $`z_g`$ is the WGS84 ellipsoidal
+  ground height below $`\hat{x}_t`$, one flat plane per frame.
+- **Width** is the component of each chord along the road's local ground
+  normal, $`|\mathbf{n}_d^{\top}(\pi^{-1}(u^{+}) - \pi^{-1}(u^{-}))|`$. Stage A's
+  sections are perpendicular in the image, which off nadir is not
+  perpendicular on the ground; both ends still lie on the two parallel road
+  edges, so this component is the curb-to-curb width. At nadir it equals the
+  norm above. Median and p75 are both kept until V6 picks one.
+- **Offset, normal and bearing** are taken at the foot of the perpendicular
+  from nadir to the projected centerline, extended straight past a free end
+  (`geometry/polyline.line_foot`). The tangent is oriented to a bearing in
+  $`[0^\circ, 180^\circ)`$ and the normal is that tangent turned 90°
+  counter-clockwise. The expected features use the same function, so
+  $`o_d`$ and $`o_k`$ share a definition; `offset_along(n_k)` puts $`o_d`$ in
+  $`\mathbf{n}_k`$'s sign, which matters for bearings near 0°/180°.
+- **No centerline** (Stage A's `poly_degree == 0`): the detection is passed on
+  with nan width, bearing and offset, not filled in.
+- **Cut intersections.** With no reference at runtime, a junction is `cut`
+  when its mask touches the border or its fitted circle reaches past it; its
+  leg count may be low.
+- **How $`\hat{x}_t`$'s error enters** (exact on flat ground, any attitude, §10
+  test 4): every projected point is
+  $`\operatorname{nadir}(\hat{x}_t) + \rho_h\,(p - \operatorname{nadir}(x_t))`$
+  with $`\rho_h = \hat{h}^{\mathrm{AGL}} / h^{\mathrm{AGL}}`$. Widths and
+  distances from nadir scale by $`\rho_h`$; a horizontal error
+  $`\Delta = (\hat{x}_t - x_t)_{EN}`$ moves every point by exactly $`\Delta`$,
+  leaving $`o_d`$ unchanged, so $`o_d - o_k(\hat{x}_t) = \mathbf{n}_k^{\top}\Delta`$.
+
 ### 6.5 N4 Match / identity (fitted DoWhy-GCM mechanisms)
 
 **Latent identity.** Each detection $`d`$ has an identity
@@ -472,8 +512,8 @@ true state, which simulation provides (§7):
 
 ```math
 \begin{aligned}
-W_d^{\mathrm{obs}} &= W_k\,\rho_h + \varepsilon_W,\quad \rho_h = \frac{h_t^{\mathrm{AGL}}}{\hat{h}_t^{\mathrm{AGL}}},\quad \varepsilon_W \sim \operatorname{SkewNormal}(\xi_W, \omega_W, \alpha_W)\\
-o_d^{\mathrm{obs}} &= o_k(x_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t)_{EN} + \varepsilon_o,\quad \varepsilon_o \sim \mathcal{N}(0, \sigma_o^2)\\
+W_d^{\mathrm{obs}} &= W_k\,\rho_h + \varepsilon_W,\quad \rho_h = \frac{\hat{h}_t^{\mathrm{AGL}}}{h_t^{\mathrm{AGL}}},\quad \varepsilon_W \sim \operatorname{SkewNormal}(\xi_W, \omega_W, \alpha_W)\\
+o_d^{\mathrm{obs}} &= o_k(\hat{x}_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t)_{EN} + \varepsilon_o,\quad \varepsilon_o \sim \mathcal{N}(0, \sigma_o^2)\\
 \beta_d &= \beta_k + \varepsilon_\beta,\quad \varepsilon_\beta \sim \text{wrapped }\mathcal{N}(0, \sigma_\beta^2)\\
 q_d^{\mathrm{obs}} &= q_j + (\hat{x}_t - x_t)_{EN} + \varepsilon_q,\quad \varepsilon_q \sim \mathcal{N}(0, \Sigma_q);\qquad
 P(\mathrm{legs}_d \mid L_j) = \Lambda[L_j, \mathrm{legs}_d]
@@ -483,6 +523,16 @@ P(\mathrm{legs}_d \mid L_j) = \Lambda[L_j, \mathrm{legs}_d]
 Here $`\mathbf{n}_k`$ is the unit normal of $`\mathcal{C}_k`$, and
 $`o_k(x)`$ is the signed perpendicular distance from $`\operatorname{nadir}(x)`$
 to $`\mathcal{C}_k`$.
+
+**Corrected in step 5** (checked against Stage B's tests): r3 had
+$`\rho_h = h/\hat{h}`$ and $`o_k(x_t)`$ in the offset mechanism. Projecting
+through $`\hat{x}_t`$ gives $`W_d = W_k\,\hat{h}^{\mathrm{AGL}}/h^{\mathrm{AGL}}`$
+(a prediction that is too high reads roads too wide), and
+$`o_d = o_k(x_t) = o_k(\hat{x}_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t)_{EN}`$;
+the gating term below already used the corrected form. Offsets and
+positions also scale by $`\rho_h`$ about nadir (§6.4 "as built"); the
+mechanisms above take $`\rho_h \approx 1`$ there. Step 6 decides whether to
+keep that factor, which is about 4 % at $`\sigma_v = 10`$ m and 250 m AGL.
 
 **Identity likelihood: the GCM interventional query.** For each candidate
 $`k`$, set $`do(L_d = k)`$ and marginalize the latent true state. This is
@@ -760,6 +810,8 @@ src/csnav/
 │   ├── camera.py              # pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal ground heights
 │   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
+│   ├── polyline.py            # perpendicular foot, offset, normal, bearing of a centerline (§6.4)
+│   ├── frame_change.py        # horizontal rotation between two ENU frames
 │   └── angles.py              # merging near-equal bearings
 ├── segmentation/
 │   ├── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
@@ -774,9 +826,10 @@ src/csnav/
 │   └── streets.py             # synthetic street grid for tests
 ├── scene_graph/
 │   ├── predict.py             # N1
-│   ├── metric.py              # planned: N3 Stage B, FrameObservation + x̂_t -> MetricObservation
-│   ├── expected.py            # planned: candidate + x̂_t -> expected features (§6.5)
-│   └── slice_builder.py       # planned: SliceBuilder (UML), N1 -> N2 -> N3
+│   ├── slice_pose.py          # SlicePose: x̂_t's camera geometry in the slice frame
+│   ├── metric.py              # N3 Stage B, FrameObservation + x̂_t -> MetricObservation
+│   ├── expected.py            # candidate + x̂_t -> expected features (§6.5)
+│   └── slice_builder.py       # SliceBuilder (UML), N1 -> N2 -> N3
 ├── causal_model/              # planned
 │   ├── slice_dag_spec.py      #   SliceDAGSpec.to_networkx(): N1..N5 + plates
 │   ├── mechanisms.py          #   deterministic FCMs; class-tied noise models with densities
@@ -813,8 +866,9 @@ src/csnav/
 
 ## 10. Tests
 
-Ordered by CLAUDE.md's testing priorities. Items 1-3 are in place, under
-`tests/geometry/` and `tests/segmentation/`; 4-8 come with their nodes.
+Ordered by CLAUDE.md's testing priorities. Items 1-4 are in place, under
+`tests/geometry/`, `tests/segmentation/` and `tests/scene_graph/`; 5-8 come
+with their nodes.
 
 1. **Projection** (§6.4): `ground_to_pixel(pixel_to_ground(p)) == p`; nadir GSD
    equals $`2h^{\mathrm{AGL}}\tan(\mathrm{HFOV}/2)/N_x`$; ENU ↔ WGS84 at the
@@ -829,7 +883,14 @@ Ordered by CLAUDE.md's testing priorities. Items 1-3 are in place, under
    feature is also checked against the CSJ reference, on the true mask and on
    ragged, occluded and broken ones.
 4. **Stage B**: a +10 % height error in x̂_t scales widths by +10 %; a
-   horizontal error shifts offsets by exactly that vector.
+   horizontal error shifts every projected point by exactly that vector, so
+   $`o_d - o_k(\hat{x}_t) = \mathbf{n}_k^{\top}\Delta`$. Both for a nadir and a
+   tilted camera (`tests/scene_graph/test_metric.py`). Also: the true state
+   recovers the recorded widths (3 %) and manifest offsets, bearings and
+   junction positions; N2's candidates are exactly the manifest roads within
+   $`r_{\mathrm{tube}}`$ of the footprint at three radii; a whole slice with a
+   35 m prediction error keeps every visible road among the candidates
+   (`test_slice_builder.py`).
 5. **N4**:
    - On a synthetic frame with distinct candidates, the true landmark has the
      highest π_{d,k}.
@@ -860,8 +921,10 @@ Ordered by CLAUDE.md's testing priorities. Items 1-3 are in place, under
    replaced the skeleton, and both masks are scored against CSJ geometry (§5).
 4. **Simulation**: track sampler and frame renderer, on a **dev scenario
    sized to the current imagery AOI**. **Done**, with N1, which it needs.
-5. **N3 Stage B, expected features and N2. Next.**
-6. **N4**: SliceDAGSpec, mechanisms, GCM fit, association, with **V1, V3 and
+5. **N3 Stage B, expected features and N2. Done** (§6.3-§6.4 "as built").
+   The `extract_slice_features` DVC stage is left to step 6, which is the
+   first reader of its rows.
+6. **N4** (next): SliceDAGSpec, mechanisms, GCM fit, association, with **V1, V3 and
    V11**. Its detection priors need camera-scale counts: the per-tile Phase 2
    rates do not describe what §5 measures on stitched windows.
 7. **N5**: localization and integrity, with **V7**.
