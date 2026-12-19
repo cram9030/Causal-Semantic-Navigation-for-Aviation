@@ -141,7 +141,7 @@ def test_empty_mask_yields_nothing():
 def test_tiny_road_is_skipped():
     sem, ins = empty()
     ribbon(sem, ins, 1, (100, 100), (104, 100), width=4)
-    assert extract_frame_features(sem, ins, config=FeatureConfig(min_road_pixels=8)).roads == ()
+    assert extract_frame_features(sem, ins, config=FeatureConfig(min_road_area_px=64)).roads == ()
 
 
 def test_width_statistic_selector():

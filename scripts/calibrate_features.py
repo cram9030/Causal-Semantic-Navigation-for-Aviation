@@ -27,6 +27,10 @@ Writes under ``--out-dir``:
 * ``width_summary.json`` - relative-error bias/RMSE per (source, vintage,
   GSD band, statistic), plus the recommended width statistic for Stage B and
   window counts;
+* ``road_errors.csv``, ``intersection_errors.csv`` - every road and whole
+  intersection of both passes against the reference (the CSJ geometry):
+  centerline offset, heading, coverage, width, position, legs. Summarised per
+  source and vintage under ``features`` in ``width_summary.json``;
 * ``width_calibration.html`` - V6;
 * ``feature_map.html`` - V5, a folium review map like the Phase 2
   ground-truth map: each reviewed window's imagery, the true features from
@@ -69,7 +73,14 @@ from csnav.segmentation.feature_calibration import (  # noqa: E402
     label_width_records,
     prediction_width_records,
 )
-from csnav.segmentation.features import FeatureConfig  # noqa: E402
+from csnav.segmentation.feature_errors import (  # noqa: E402
+    ErrorWriter,
+    FeatureErrorSummary,
+    IntersectionError,
+    RoadError,
+    compare_to_reference,
+)
+from csnav.segmentation.features import FeatureConfig, match_instances  # noqa: E402
 from csnav.segmentation.windows import (  # noqa: E402
     StitchedPrediction,
     WindowGroundTruth,
@@ -142,8 +153,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     logger.info("%d calibration windows selected over %d vintages", len(windows), len({w.vintage for w in windows}))
     counts: Counter = Counter()
-    with (out_dir / "width_records.csv").open("w", encoding="utf-8", newline="") as fh:
+    errors = FeatureErrorSummary()
+    with (
+        (out_dir / "width_records.csv").open("w", encoding="utf-8", newline="") as fh,
+        (out_dir / "road_errors.csv").open("w", encoding="utf-8", newline="") as road_fh,
+        (out_dir / "intersection_errors.csv").open("w", encoding="utf-8", newline="") as junction_fh,
+    ):
         writer = WidthRecordWriter(fh, summary)
+        road_writer, junction_writer = ErrorWriter(road_fh, RoadError), ErrorWriter(junction_fh, IntersectionError)
         for window in windows:
             if window.has_training_tiles():
                 counts["skipped_training_tiles"] += 1
@@ -153,7 +170,11 @@ def main(argv: list[str] | None = None) -> int:
             if result is None:
                 counts["skipped_incomplete"] += 1
                 continue
-            meta, label, image, gt_frame, gt_records, prediction, reference, n_cut = result
+            meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored = result
+            for road_errors, junction_errors in scored:
+                road_writer.write(road_errors)
+                junction_writer.write(junction_errors)
+                errors.add(road_errors + junction_errors)
             counts["cut_intersections"] += n_cut
             counts["whole_intersections"] += len(gt_frame.intersections)
             counts["windows"] += 1
@@ -163,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             if prediction is not None:
                 writer.write(prediction.records)
             if cal_cfg.map_windows_per_vintage and not feature_map.full(window.vintage):
-                feature_map.add_window(meta, label, gt_frame, gt_records, image, prediction, reference)
+                feature_map.add_window(meta, label, gt_frame, gt_records, image, prediction, reference,
+                                       [e for pair in scored for errs in pair for e in errs])  # fmt: skip
             logger.info("%s: %d tiles, %d GT roads, %d records so far",
                         window.key, len(window.tiles), len(gt_frame.roads), writer.rows)  # fmt: skip
 
@@ -173,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     info["windows_skipped"] = {k: counts[k] for k in ("skipped_incomplete", "skipped_training_tiles") if counts[k]}
     info["tiles"] = counts["tiles"]
     info["gt_intersections"] = {"whole": counts["whole_intersections"], "cut_by_window_edge": counts["cut_intersections"]}
+    info["features"] = errors.to_dict()
     info["window_margin_cells"] = cal_cfg.window_margin_cells
     info["predictions"] = model is not None
     info["map_windows"] = feature_map.windows
@@ -220,6 +243,8 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
     gt_frame, gt_records = label_width_records(meta, label, feat_cfg)
     gt_frame, n_cut = drop_cut_intersections(gt_frame, label.transform, reference)
 
+    scored = [compare_to_reference(meta.key, meta.vintage, "gt", gt_frame, reference, label.transform)]
+
     prediction = None
     if model is not None:
         stitched = StitchedPrediction(grid)
@@ -237,8 +262,10 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
             meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
         )
         pred_frame, _ = drop_cut_intersections(pred_frame, label.transform, reference)
+        matches = {pid: gid for pid, (gid, _) in match_instances(label.instance, instance, seg.eval.iou_thresh).items()}
+        scored.append(compare_to_reference(meta.key, meta.vintage, "pred", pred_frame, reference, label.transform, matches))
         prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores)
-    return meta, label, image, gt_frame, gt_records, prediction, reference, n_cut
+    return meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored
 
 
 if __name__ == "__main__":

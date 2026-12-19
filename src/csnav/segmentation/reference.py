@@ -47,6 +47,7 @@ from csnav.data.ground_truth.rasterize import (
     _segment_id,
 )
 from csnav.geometry import shapes
+from csnav.geometry.angles import merge_bearings
 from csnav.geometry.local_frame import LocalFrame
 
 #: Two directions leaving a junction closer than this (degrees) are one leg:
@@ -65,7 +66,9 @@ class ReferenceRoad:
     ``centerline`` is the whole CSJ run, beyond the window too; ``in_window``
     its part inside the window (empty when only the road's edge reaches in);
     ``measurable`` further excludes junction circles, i.e. where the label
-    shows this road's own full band. ``width_m`` is the width the label was
+    shows this road's own full band. ``edges_in_view_m`` is how much of its left
+    and right edge the label shows against background; with one side near
+    zero no extractor can measure a width. ``width_m`` is the width the label was
     drawn with (``default_width_used`` when CSJ records none).
     """
 
@@ -73,6 +76,7 @@ class ReferenceRoad:
     centerline: BaseGeometry
     in_window: BaseGeometry
     measurable: BaseGeometry
+    edges_in_view_m: tuple[float, float] = (0.0, 0.0)
 
     @property
     def instance_id(self) -> int:
@@ -174,27 +178,6 @@ def _bearing_deg(de: float, dn: float) -> float:
     return math.degrees(math.atan2(de, dn)) % 360.0
 
 
-def merge_bearings(bearings_deg: Sequence[float], merge_deg: float = LEG_MERGE_DEG) -> tuple[float, ...]:
-    """Bearings (degrees) with any run of neighbours closer than ``merge_deg`` replaced by its circular mean."""
-    ordered = sorted(b % 360.0 for b in bearings_deg)
-    if len(ordered) < 2:
-        return tuple(ordered)
-    gaps = [(ordered[(i + 1) % len(ordered)] - b) % 360.0 for i, b in enumerate(ordered)]
-    start = int(np.argmax(gaps)) + 1  # cut the circle at its widest gap, so no group wraps around
-    groups: list[list[float]] = []
-    for i in range(len(ordered)):
-        b = ordered[(start + i) % len(ordered)]
-        if groups and (b - groups[-1][-1]) % 360.0 < merge_deg:
-            groups[-1].append(b)
-        else:
-            groups.append([b])
-    means = []
-    for group in groups:
-        rad = np.radians(group)
-        means.append(math.degrees(math.atan2(np.sin(rad).mean(), np.cos(rad).mean())) % 360.0)
-    return tuple(sorted(means))
-
-
 def _junction_center(
     shape: LabelShape, lines: dict[str, BaseGeometry], window: Polygon, snap: float
 ) -> tuple[float, float]:
@@ -260,17 +243,30 @@ def build_reference(
                 info=info,
                 center=center,
                 radius_m=float(info.radius_m),
-                leg_bearings_deg=merge_bearings([_bearing_deg(p.x - center[0], p.y - center[1]) for p in exits]),
+                leg_bearings_deg=merge_bearings([_bearing_deg(p.x - center[0], p.y - center[1]) for p in exits], LEG_MERGE_DEG),
                 partial=not window.contains(circle),
             )
         )
 
     covered = unary_union(circles)
+    bands = {s.info.instance_id: s.geometry_enu for s in roads}
+
+    def edge_in_view(info: SegmentInfo, side: float) -> float:
+        others = [band for iid, band in bands.items() if iid != info.instance_id]
+        edges = [part.offset_curve(side * info.width_m / 2.0) for part in _lines(centerlines[info.instance_id])]
+        return float(unary_union(edges).intersection(window).difference(unary_union([covered, *others])).length)
+
     reference_roads = []
     for shape in roads:
         line = centerlines[shape.info.instance_id]
         inside = line.intersection(window)
         reference_roads.append(
-            ReferenceRoad(info=shape.info, centerline=line, in_window=inside, measurable=inside.difference(covered))
+            ReferenceRoad(
+                info=shape.info,
+                centerline=line,
+                in_window=inside,
+                measurable=inside.difference(covered),
+                edges_in_view_m=(edge_in_view(shape.info, 1.0), edge_in_view(shape.info, -1.0)),
+            )
         )
     return WindowReference(frame, window, tuple(reference_roads), tuple(junctions))

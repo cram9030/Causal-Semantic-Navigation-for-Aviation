@@ -1,13 +1,10 @@
-"""The feature catalog (plan §4) extracted from real GT masks, feature by feature, against the reference.
+"""The feature catalog (plan §4) extracted from real masks, feature by feature, against the reference.
 
 Extraction on the ground-truth mask has no segmentation error in it, so any
 distance from `csnav.segmentation.reference` is the extractor's own. One test
 per catalog feature and window: a change that breaks, say, leg bearings fails
-``test_f6_leg_bearings[skewed_cross]`` and nothing else.
-
-``xfail(strict=True)`` marks what the skeleton extractor is known to get
-wrong. Strict means the suite fails once the extractor is fixed and the
-marker is still there, so the markers cannot outlive the problem.
+``test_f6_leg_bearings[skewed_cross]`` and names what broke. The same windows
+with damaged masks then stand in for predictions, with looser limits.
 """
 
 from __future__ import annotations
@@ -16,40 +13,57 @@ import functools
 
 import numpy as np
 import pytest
+from scipy import ndimage
 from shapely.geometry import LineString
 
-from csnav.segmentation.feature_calibration import drop_cut_intersections, perpendicular_scale_m, pixel_jacobian_enu
-from csnav.segmentation.features import extract_frame_features, extract_from_label
+from csnav.segmentation.feature_calibration import drop_cut_intersections, pixel_jacobian_enu
+from csnav.segmentation.feature_errors import MIN_EDGE_IN_VIEW_M, compare_to_reference
+from csnav.segmentation.features import INTERSECTION, ROAD, extract_frame_features, match_instances
 from tests.segmentation.san_jose import NAMES, pixels_to_enu, real_window
 
-#: Roads with at least this much centerline (m) clear of junctions and the window edge must be measured.
-MIN_MEASURABLE_M = 10.0
+every_window = pytest.mark.parametrize("name", NAMES)
 
-
-def _params(broken: dict[str, str]):
-    return pytest.mark.parametrize(
-        "name",
-        [pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=broken[n])) if n in broken else n for n in NAMES],
-    )
+#: Roads that bend by more than this fraction of their length are held to the looser curved limit:
+#: a cubic follows straight-arc-straight only approximately.
+CURVED = 0.01
+STRAIGHT_LIMIT_M, CURVED_LIMIT_M = 0.25, 0.60
 
 
 @functools.lru_cache(maxsize=None)
 def _extracted(name):
-    return extract_from_label(real_window(name).label)
+    w = real_window(name)
+    return extract_frame_features(w.label.semantic, w.label.instance, jacobian=_jacobian(w))
+
+
+def _jacobian(w):
+    return pixel_jacobian_enu(w.grid.transform, w.grid.shape)
+
+
+def _gsd(w):
+    return float(np.sqrt(abs(np.linalg.det(_jacobian(w)))))
+
+
+def _label(road):
+    return f"{road.instance_id} {road.info.name}"
 
 
 def _roads(name):
-    """``(reference, observation or None)`` for every road with enough centerline to measure."""
+    """``(reference, observation)`` for every road showing both its edges in the window."""
     by_id = {r.instance_id: r for r in _extracted(name).roads}
-    pairs = [(r, by_id.get(r.instance_id)) for r in real_window(name).reference.roads
-             if r.measurable.length >= MIN_MEASURABLE_M]  # fmt: skip
+    pairs = [(r, by_id[r.instance_id]) for r in real_window(name).reference.roads
+             if min(r.edges_in_view_m) >= MIN_EDGE_IN_VIEW_M]  # fmt: skip
     assert pairs
     return pairs
 
 
+def _bend(road):
+    parts = road.in_window.geoms if hasattr(road.in_window, "geoms") else [road.in_window]
+    return max(p.hausdorff_distance(LineString([p.coords[0], p.coords[-1]])) / p.length for p in parts)
+
+
 def _whole_junctions(name):
     by_id = {j.instance_id: j for j in _extracted(name).intersections}
-    return [(j, by_id.get(j.instance_id)) for j in real_window(name).reference.intersections if not j.partial]
+    return [(j, by_id[j.instance_id]) for j in real_window(name).reference.whole_intersections]
 
 
 def _angle(a, b, period):
@@ -61,92 +75,113 @@ def _bearing(window, p0, p1):
     return np.degrees(np.arctan2(e1 - e0, n1 - n0)) % 360
 
 
-SKEW = "legs 46 degrees apart merge in the skeleton ring (plan step 5)"
-EDGE = "skeleton bends into the corners where the window edge cuts a road (plan step 4)"
-
-
-@_params(dict.fromkeys(NAMES, EDGE))
+@every_window
 def test_f1_centerline_lies_on_the_true_centerline(name):
     w = real_window(name)
-    worst = {f"{r.instance_id} {r.info.name}": round(float(r.offset_m(pixels_to_enu(w, o.polyline_px)).max()), 2)
-             for r, o in _roads(name) if o is not None}  # fmt: skip
-    assert max(worst.values()) < 0.25, worst
+    for r, o in _roads(name):
+        offsets = r.offset_m(pixels_to_enu(w, o.polyline_px))
+        assert offsets.max() < (CURVED_LIMIT_M if _bend(r) > CURVED else STRAIGHT_LIMIT_M), _label(r)
+        assert np.median(offsets) < (0.35 if _bend(r) > CURVED else 0.1), _label(r)
 
 
-@_params(dict.fromkeys(NAMES, EDGE))
+@every_window
 def test_f1b_bearing(name):
     w = real_window(name)
-    errors = {}
     for r, o in _roads(name):
-        if o is None or r.in_window.geom_type != "LineString":
-            continue
-        (e0, n0), (e1, n1) = r.in_window.coords[0], r.in_window.coords[-1]
-        chord = LineString([(e0, n0), (e1, n1)])
-        if r.in_window.hausdorff_distance(chord) > 0.01 * chord.length:
+        if _bend(r) > CURVED:
             continue  # a curved road has no single bearing; F1 checks its shape
-        c, d = o.polyline_px.mean(axis=0), np.array(o.direction_px)
+        (e0, n0), (e1, n1) = r.in_window.coords[0], r.in_window.coords[-1]
+        c, d = o.polyline_px[0], np.array(o.direction_px)
         true = np.degrees(np.arctan2(e1 - e0, n1 - n0))
-        errors[f"{r.instance_id} {r.info.name}"] = round(float(_angle(_bearing(w, c, c + 100 * d), true, 180)), 2)
-    assert max(errors.values()) < 1.0, errors
+        assert _angle(_bearing(w, c, c + 100 * d), true, 180) < 1.0, _label(r)
 
 
-@_params({})
-def test_f2_width_where_measured(name):
+@every_window
+def test_f1c_visible_length(name):
+    """The centerline runs from junction (or border) to junction.
+
+    A little may be missing beside a junction, where another road is painted over this one.
+    """
     w = real_window(name)
-    jac = pixel_jacobian_enu(w.grid.transform, w.grid.shape)
-    errors = {f"{r.instance_id} {r.info.name}":
-              round(o.width_px_median * perpendicular_scale_m(jac, o.direction_px) / r.width_m - 1, 4)
-              for r, o in _roads(name) if o is not None and o.n_width_samples >= 5}  # fmt: skip
-    assert errors and max(map(abs, errors.values())) < 0.02, errors
+    for r, o in _roads(name):
+        through = [j.radius_m * 2 for j in w.reference.intersections
+                   if r.in_window.distance(LineString([j.center, j.center])) < 1.0]  # fmt: skip
+        assert 0.92 * r.measurable.length - 0.5 < o.length_px * _gsd(w) < r.measurable.length + sum(through) + 1.0, _label(r)
 
 
-@_params(dict.fromkeys(NAMES, "width samples near junctions and the window edge are all discarded (plan step 4)"))
-def test_f2_every_measurable_road_gets_a_width(name):
-    unmeasured = [f"{r.instance_id} {r.info.name} ({r.measurable.length:.0f} m)"
-                  for r, o in _roads(name) if o is None or o.n_width_samples < 5]  # fmt: skip
-    assert not unmeasured
+@every_window
+def test_f2_width_of_every_road_showing_both_edges(name):
+    w = real_window(name)
+    for r, o in _roads(name):
+        assert o.n_width_samples >= 5, _label(r)
+        assert o.width_px_median * _gsd(w) == pytest.approx(r.width_m, rel=0.01), _label(r)
+        assert o.width_px_iqr * _gsd(w) < 0.2, _label(r)
+        assert not o.poor_fit, _label(r)
 
 
-@_params({})
-def test_f4_intersection_position(name):
+@every_window
+def test_f2_sections_are_perpendicular_to_the_road_on_the_ground(name):
+    w = real_window(name)
+    for r, o in _roads(name):
+        for section in o.width_sections_px[:: max(len(o.width_sections_px) // 8, 1)]:
+            a, b = pixels_to_enu(w, section)
+            t = r.tangent_at((a + b) / 2)
+            limit = 12.0 if _bend(r) > CURVED else 2.0
+            assert abs(np.degrees(np.arcsin(np.dot(b - a, t) / np.linalg.norm(b - a)))) < limit, _label(r)
+
+
+@every_window
+def test_a_road_showing_one_edge_gets_no_invented_centerline(name):
+    by_id = {r.instance_id: r for r in _extracted(name).roads}
+    for r in real_window(name).reference.roads:
+        o = by_id.get(r.instance_id)
+        if min(r.edges_in_view_m) < 0.5 and o is not None:
+            assert o.poly_degree == 0 and not len(o.polyline_px) and not o.n_width_samples, _label(r)
+
+
+@every_window
+def test_f4_intersection_position_and_radius(name):
     w = real_window(name)
     for j, o in _whole_junctions(name):
-        assert o is not None
-        assert np.linalg.norm(pixels_to_enu(w, [o.centroid_px])[0] - j.center) < 0.1
+        assert np.linalg.norm(pixels_to_enu(w, [o.centroid_px])[0] - j.center) < 0.05
+        assert o.radius_px * _gsd(w) == pytest.approx(j.radius_m, abs=0.05)
 
 
-@_params({"skewed_cross": SKEW, "curved_road": SKEW})
+@every_window
 def test_f5_leg_count(name):
     legs = {j.instance_id: (o.legs, j.legs) for j, o in _whole_junctions(name)}
     assert all(got == true for got, true in legs.values()), f"(extracted, true) per junction: {legs}"
 
 
-@_params({"skewed_cross": SKEW, "curved_road": SKEW})
+@every_window
 def test_f6_leg_bearings(name):
     w = real_window(name)
+    # A leg whose road shows one edge only is read off that edge, which is looser where the road bends.
+    stubs = [r for r in w.reference.roads if min(r.edges_in_view_m) < MIN_EDGE_IN_VIEW_M]
     for j, o in _whole_junctions(name):
         c = np.array(o.centroid_px)
-        got = sorted(_bearing(w, c, c + 100 * np.array(d)) for d in o.leg_directions_px)
+        got = [_bearing(w, c, c + 100 * np.array(d)) for d in o.leg_directions_px]
+        loose = any(set(r.info.segment_ids) & set(j.info.intersection_segment_ids) for r in stubs)
         for true in j.leg_bearings_deg:
-            assert min(_angle(g, true, 360) for g in got) < 5.0, (j.instance_id, got, j.leg_bearings_deg)
+            assert min(_angle(g, true, 360) for g in got) < (12.0 if loose else 5.0), (j.instance_id, got)
 
 
-@_params({})
+@every_window
 def test_f7_topology(name):
     """A road touches exactly the junctions its CSJ rows meet at."""
     w = real_window(name)
     for r, o in _roads(name):
-        if o is None:
-            continue
         true = {j.instance_id for j in w.reference.intersections
                 if set(j.info.intersection_segment_ids) & set(r.info.segment_ids)}  # fmt: skip
-        assert set(o.intersection_ids) == true, r.info.name
+        assert set(o.intersection_ids) == true, _label(r)
 
+
+# ----------------------------------------------------------------------------- junctions cut by the window edge
 
 CUT = {"cut_junction": {6}, "skewed_cross": set(), "dense_downtown": set(), "split_widths": {10}, "curved_road": set()}
 
 
-@pytest.mark.parametrize("name", NAMES)
+@every_window
 def test_intersections_cut_by_the_window_edge_are_left_out(name):
     w = real_window(name)
     frame = _extracted(name)
@@ -167,3 +202,65 @@ def test_a_predicted_disc_stopping_short_of_the_edge_is_left_out_with_its_cut_ju
     (junction,) = frame.intersections
     assert not junction.touches_border
     assert drop_cut_intersections(frame, w.grid.transform, w.reference)[0].intersections == ()
+
+
+# ----------------------------------------------------------------------------- damaged masks (stand-ins for predictions)
+
+
+def _ragged(semantic, instance, rng):
+    """Every outline wobbles by a few pixels (~0.3 m), as a segmenter's does."""
+    noise = ndimage.gaussian_filter(rng.standard_normal(semantic.shape), 12)
+    noise *= 4.0 / noise.std()
+    inside = ndimage.distance_transform_edt(semantic > 0)
+    off = (semantic > 0) & (inside < np.clip(noise + 4, 0, None))
+    semantic[off], instance[off] = 0, 0
+
+
+def _tree_occlusion(semantic, instance, rng):
+    """Round crowns (2-4 m) bite into road edges, always narrowing."""
+    edge = np.argwhere((semantic == ROAD) & (ndimage.distance_transform_edt(semantic > 0) < 2))
+    rr, cc = np.ogrid[: semantic.shape[0], : semantic.shape[1]]
+    for r, c in edge[rng.choice(len(edge), 14, replace=False)]:
+        crown = ((rr - r) ** 2 + (cc - c) ** 2 < rng.uniform(17, 33) ** 2) & (semantic == ROAD)
+        semantic[crown], instance[crown] = 0, 0
+
+
+def _broken(semantic, instance, rng):
+    """Each road loses a 2 m band straight across it."""
+    rr, cc = np.indices(semantic.shape)
+    for i in np.unique(instance[semantic == ROAD]):
+        v, u = np.nonzero(instance == i)
+        du, dv = np.linalg.eigh(np.cov(np.vstack([u, v])))[1][:, 1]
+        at = rng.integers(len(u))
+        gap = (instance == i) & (np.abs((cc - u[at]) * du + (rr - v[at]) * dv) < 16)
+        semantic[gap], instance[gap] = 0, 0
+
+
+@pytest.mark.parametrize("damage", [_ragged, _tree_occlusion, _broken], ids=["ragged", "trees", "broken"])
+@every_window
+def test_features_survive_damaged_masks(name, damage):
+    w = real_window(name)
+    semantic, instance = w.label.semantic.copy(), w.label.instance.copy()
+    damage(semantic, instance, np.random.default_rng(3))
+    frame = extract_frame_features(semantic, instance, jacobian=_jacobian(w))
+    frame, _ = drop_cut_intersections(frame, w.grid.transform, w.reference)
+    matches = {p: g for p, (g, _) in match_instances(w.label.instance, instance).items()}
+    roads, junctions = compare_to_reference(name, "v", "pred", frame, w.reference, w.grid.transform, matches)
+
+    long_enough = {r.instance_id for r in w.reference.roads if min(r.edges_in_view_m) > 15}
+    scored = [e for e in roads if e.gt_instance_id in long_enough]
+    assert scored and {e.status for e in scored} == {"scored"}
+    for e in scored:
+        assert e.offset_median_m < 0.6, e
+        assert e.heading_error_deg < 3.0, e
+        assert e.coverage > 0.85, e
+        assert abs(e.width_rel_error) < 0.12, e
+    assert {e.status for e in junctions} <= {"scored"}
+    for e in junctions:
+        assert e.position_error_m < 0.4 and abs(e.radius_error_m) < 0.5, e
+        assert e.legs == e.true_legs, e
+
+
+def test_f5_mask_disc_is_an_intersection_class_instance():
+    """Guards the fixture itself: class ids used by the damage helpers are the label's."""
+    assert set(np.unique(real_window("skewed_cross").label.semantic)) == {0, ROAD, INTERSECTION}

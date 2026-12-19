@@ -463,6 +463,7 @@ stages:
       - scripts/calibrate_features.py
       - src/csnav/segmentation/features.py
       - src/csnav/segmentation/feature_calibration.py
+      - src/csnav/segmentation/feature_errors.py
       - src/csnav/segmentation/windows.py
       - src/csnav/segmentation/reference.py
       - src/csnav/segmentation/config.py
@@ -477,6 +478,7 @@ stages:
       - src/csnav/data/arcgis/intersections.py
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/angles.py
       - src/csnav/trajectory/coverage.py
       - src/csnav/viz/feature_view.py
       - src/csnav/viz/feature_map.py
@@ -496,6 +498,8 @@ stages:
       - ground_truth
     outs:
       - ${causal_model.output.features_dir}/width_records.csv
+      - ${causal_model.output.features_dir}/road_errors.csv
+      - ${causal_model.output.features_dir}/intersection_errors.csv
       - ${causal_model.output.features_dir}/width_calibration.html
       - ${causal_model.output.features_dir}/feature_map.html
     metrics:

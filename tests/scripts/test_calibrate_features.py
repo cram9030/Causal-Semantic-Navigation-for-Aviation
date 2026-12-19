@@ -42,7 +42,7 @@ def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
             "holdout_vintages": [v for v, r in vintages.items() if r == "holdout"],
         },
         "causal_model": {
-            "features": {"spur_factor": 0.5},
+            "features": {"max_degree": 3},
             "calibration": {"map_windows_per_vintage": 1, "map_imagery_px": 64, "max_windows_per_vintage": 3,
                             **calibration},
         },
@@ -79,9 +79,17 @@ def test_gt_pass_measures_whole_roads_on_stitched_windows(tmp_path):
     # Each window: both roads measured whole (the long one spans ten tiles), not cut per tile.
     assert len(rows) == 4 and summary["accepted"] == 4
     long_st = [r for r in rows if r["name"] == "Long St"]
-    assert all(float(r["length_px"]) > 250 and int(r["n_width_samples"]) > 100 for r in long_st)
+    assert all(float(r["length_px"]) > 250 and int(r["n_width_samples"]) > 50 for r in long_st)
     overall = next(g for g in summary["groups"] if g["vintage"] == "all" and g["statistic"] == "median")
     assert abs(overall["bias"]) < 0.05 and overall["rmse"] < 0.08
+
+    # Both feature error tables, and their summary, against the CSJ geometry.
+    with (tmp_path / "out" / "road_errors.csv").open() as fh:
+        errors = list(csv.DictReader(fh))
+    assert len(errors) == 4 and {e["status"] for e in errors} == {"scored"}
+    assert all(float(e["offset_p95_m"]) < 0.5 and float(e["coverage"]) > 0.95 for e in errors)
+    assert summary["features"]["gt"]["all"]["roads"]["status"] == {"scored": 4}
+    assert (tmp_path / "out" / "intersection_errors.csv").read_text().startswith("key,vintage,source,status")
 
     assert summary["map_windows"] == 2
     page = (tmp_path / "out" / "feature_map.html").read_text()

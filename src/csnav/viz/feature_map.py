@@ -55,6 +55,7 @@ import io
 import json
 import math
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -71,9 +72,10 @@ from csnav.geometry.local_frame import LocalFrame
 from csnav.segmentation.feature_calibration import (
     TileMeta,
     WidthRecord,
-    perpendicular_scale_m,
+    equal_area_scale_m,
     pixel_jacobian_enu,
 )
+from csnav.segmentation.feature_errors import IntersectionError, RoadError
 from csnav.segmentation.features import (
     FrameObservation,
     IntersectionObservation,
@@ -167,14 +169,7 @@ class _FrameGeometry:
     @property
     def gsd_m(self) -> float:
         """Square-root pixel area in meters (the nominal GSD)."""
-        return float(math.sqrt(abs(np.linalg.det(self.jacobian))))
-
-    def across_m(self, direction_px: tuple[float, float]) -> float:
-        return perpendicular_scale_m(self.jacobian, direction_px)
-
-    def along_m(self, direction_px: tuple[float, float]) -> float:
-        d = np.asarray(direction_px, dtype=float)
-        return float(np.linalg.norm(self.jacobian @ (d / np.linalg.norm(d))))
+        return equal_area_scale_m(self.jacobian)
 
 
 def _mask_features(
@@ -295,6 +290,7 @@ class FeatureMapBuilder:
         self.windows = 0
         self._vintages: dict[str, _VintageLayers] = {}
         self._reference: dict[str, _ReferenceFeature] = {}  # keyed by title, geometry and facts
+        self._errors: dict[tuple[str, bool, int], RoadError | IntersectionError] = {}  # the current window's
         self._bounds = [math.inf, math.inf, -math.inf, -math.inf]
 
     def full(self, vintage: str) -> bool:
@@ -313,8 +309,13 @@ class FeatureMapBuilder:
         image: np.ndarray | None = None,
         prediction: PredictionInput | None = None,
         reference: WindowReference | None = None,
+        errors: Iterable[RoadError | IntersectionError] = (),
     ) -> bool:
-        """Add one window's features (WGS84 GeoJSON); ``False`` (nothing added) if its vintage is full."""
+        """Add one window's features (WGS84 GeoJSON); ``False`` (nothing added) if its vintage is full.
+
+        ``errors`` (`csnav.segmentation.feature_errors`, both sources) add each
+        feature's distance from the reference to its tooltip.
+        """
         if self.full(meta.vintage):
             return False
         self.windows += 1
@@ -342,6 +343,8 @@ class FeatureMapBuilder:
                 key = json.dumps([item.title, item.geometry, item.rows])
                 self._reference.setdefault(key, item).vintages.append(meta.vintage or "-")
 
+        self._errors = {(e.source, isinstance(e, RoadError), e.instance_id): e for e in errors if e.instance_id}
+
         # Ground truth: mask + Stage A on the label.
         gt_by_id = {r.instance_id: r for r in gt_records}
         gt_desc = {iid: _table(f"GT label instance {iid}", _segment_rows(s)) for iid, s in segments.items()}
@@ -367,13 +370,13 @@ class FeatureMapBuilder:
             window_rows.append(("intersections cut by the window edge (left out)", n_cut))
 
         if prediction is not None:
-            self._add_prediction(meta, label, geo, segments, gt_frame, prediction, layers, window_rows)
+            self._add_prediction(meta, label, geo, segments, gt_frame, prediction, layers, window_rows, reference)
 
         layers.footprints.append(_feature({"type": "Polygon", "coordinates": [corners]}, _table(meta.key, window_rows),
                                      color=TILE_COLOR, fill=TILE_COLOR, weight=1.0, fill_opacity=0.0))  # fmt: skip
         return True
 
-    def _add_prediction(self, meta, label, geo, segments, gt_frame, pred, layers, window_rows) -> None:
+    def _add_prediction(self, meta, label, geo, segments, gt_frame, pred, layers, window_rows, reference) -> None:
         matches = match_instances(label.instance, pred.instance, self.iou_thresh)
         rec_by_id = {r.instance_id: r for r in pred.records}
         pred_desc = {}
@@ -406,8 +409,14 @@ class FeatureMapBuilder:
         for road in missed:
             info = _table(f"MISSED - GT road {road.instance_id} (no prediction with IoU >= {self.iou_thresh})",
                           [("window", meta.key)] + _segment_rows(segments.get(road.instance_id)))  # fmt: skip
-            layers.pred_features.append(_feature(_line(geo.transform, road.polyline_px), info, color=MISSED_COLOR,
-                                                 weight=4, dash="2 6", fill_opacity=0.0))  # fmt: skip
+            if reference is not None:  # where the road truly is
+                line = shapes.to_wgs84(reference.road(road.instance_id).in_window, reference.frame)
+                parts = [{"type": "LineString", "coordinates": part} for part in shapes.line_parts(line)]
+            else:
+                parts = [_line(geo.transform, road.polyline_px)] if len(road.polyline_px) else []
+            for geometry in parts:
+                layers.pred_features.append(_feature(geometry, info, color=MISSED_COLOR, weight=6, dash="2 6",
+                                                     fill_opacity=0.0))  # fmt: skip
         n_fp = sum(1 for r in pred.frame.roads if r.instance_id not in matches)
         layers.counts["pred_roads"] += len(pred.frame.roads)
         layers.counts["pred_intersections"] += len(pred.frame.intersections)
@@ -467,8 +476,7 @@ class FeatureMapBuilder:
 
     def _road(self, meta, source, road: RoadObservation, geo: _FrameGeometry, info: SegmentInfo | None,
               record: WidthRecord | None, match: tuple[int, float] | None = None, score: float | None = None):  # fmt: skip
-        across = geo.across_m(road.direction_px)
-        along = geo.along_m(road.direction_px)
+        gsd = geo.gsd_m
         is_fp = match is not None and not match[0]
         reason = None if is_fp else self._not_comparable(info, record, road)
         rel = record.relative_error(self.statistic) if (record is not None and reason is None) else None
@@ -480,18 +488,20 @@ class FeatureMapBuilder:
                      ("matched GT instance", match[0] or "none"), ("IoU", f"{match[1]:.2f}" if match[0] else "")]  # fmt: skip
         rows += _segment_rows(info)
         rows += [
-            ("measured width (median)", f"{road.width_px_median * across:.2f} m ({road.width_px_median:.1f} px)"),
-            ("measured width (p75)", f"{road.width_px_p75 * across:.2f} m ({road.width_px_p75:.1f} px)"),
+            ("measured width (median)", f"{road.width_px_median * gsd:.2f} m ({road.width_px_median:.1f} px)"),
+            ("measured width (p75)", f"{road.width_px_p75 * gsd:.2f} m ({road.width_px_p75:.1f} px)"),
             (f"width error ({self.statistic})", _pct(rel) if rel is not None else "not compared"),
             ("why not compared (grey)", reason or ""),
-            ("width IQR", f"{road.width_px_iqr * across:.2f} m" + ("  (occlusion suspected)"
+            ("width IQR", f"{road.width_px_iqr * gsd:.2f} m" + ("  (occlusion suspected)"
                                                                    if road.occlusion_suspected else "")),
             ("width samples", road.n_width_samples),
-            ("length", f"{road.length_px * along:.1f} m ({road.length_px:.0f} px)"),
+            ("length", f"{road.length_px * gsd:.1f} m ({road.length_px:.0f} px)"),
             ("touches window edge", "yes" if road.touches_border else "no"),
             ("touches intersections", ", ".join(map(str, road.intersection_ids)) or "none"),
-            ("across-road scale", f"{across * 100:.2f} cm/px"),
+            ("centerline fit", f"degree {road.poly_degree}, residual {road.fit_rms_px * gsd:.2f} m"
+                               + (" - POOR FIT (bend sharper than a cubic)" if road.poor_fit else "")),
         ]  # fmt: skip
+        rows += self._error_rows(source, road)
         tip = _table(title, rows)
         out = []
         ticks = self._ticks(road, geo.transform)  # drawn first, so the coloured centerline stays on top
@@ -517,6 +527,8 @@ class FeatureMapBuilder:
             return "CSJ record has no width"
         if info.default_width_used:
             return "recorded width is the CSJ default fallback, not a measured width"
+        if not road.poly_degree:
+            return "too little of the road's own edges is in view to fit a centerline"
         if road.n_width_samples < self.min_width_samples:
             return (f"{road.n_width_samples} width sample(s) < min_width_samples ({self.min_width_samples}): "
                     "too little centerline clear of intersections and the window edge")  # fmt: skip
@@ -524,16 +536,28 @@ class FeatureMapBuilder:
             return "no width measurement"
         return None
 
-    def _ticks(self, road: RoadObservation, transform: Affine) -> list[list[list[float]]]:
-        pts = np.asarray(road.width_sample_points_px, dtype=float).reshape(-1, 2)
-        widths = np.asarray(road.width_samples_px, dtype=float)
-        if not len(pts) or not np.isfinite(road.width_px_median):
+    def _error_rows(self, source: str, obs: RoadObservation | IntersectionObservation) -> list[tuple[str, Any]]:
+        """Tooltip rows: the feature's distance from the reference."""
+        e = self._errors.get(("gt" if source == "GT" else "pred", isinstance(obs, RoadObservation), obs.instance_id))
+        if e is None:
             return []
-        d = np.asarray(road.direction_px, dtype=float)
-        n = np.array([-d[1], d[0]]) / np.linalg.norm(d)
-        idx = np.unique(np.linspace(0, len(pts) - 1, min(self.ticks_per_road, len(pts))).astype(int))
-        return [pixels_to_lonlat(transform, [pts[i] - 0.5 * widths[i] * n, pts[i] + 0.5 * widths[i] * n])
-                for i in idx]  # fmt: skip
+        if e.status != "scored":
+            return [("vs. reference", e.status.replace("_", " "))]
+        if isinstance(e, RoadError):
+            return [("vs. reference: centerline offset", f"{e.offset_median_m:.2f} m median, {e.offset_p95_m:.2f} m p95"),
+                    ("vs. reference: heading", f"{e.heading_error_deg:.1f} deg"),
+                    ("vs. reference: length covered", f"{e.coverage:.0%}")]  # fmt: skip
+        return [("vs. reference: centre offset", f"{e.position_error_m:.2f} m"),
+                ("vs. reference: radius", f"{e.radius_error_m:+.2f} m"),
+                ("vs. reference: legs", f"{e.legs} extracted, {e.true_legs} true"),
+                ("vs. reference: worst leg bearing", f"{e.leg_bearing_error_deg:.0f} deg")]  # fmt: skip
+
+    def _ticks(self, road: RoadObservation, transform: Affine) -> list[list[list[float]]]:
+        sections = road.width_sections_px
+        if not len(sections):
+            return []
+        idx = np.unique(np.linspace(0, len(sections) - 1, min(self.ticks_per_road, len(sections))).astype(int))
+        return [pixels_to_lonlat(transform, sections[i]) for i in idx]
 
     def _intersection(self, meta, source, junction: IntersectionObservation, geo: _FrameGeometry,
                       info: SegmentInfo | None, match: tuple[int, float] | None = None, gt_legs: int | None = None):  # fmt: skip
@@ -547,15 +571,18 @@ class FeatureMapBuilder:
                      ("IoU", f"{match[1]:.2f}" if match[0] else "")]  # fmt: skip
         rows += [("equivalent radius", f"{junction.radius_px * geo.gsd_m:.2f} m ({junction.radius_px:.1f} px)"),
                  ("touches window edge", "yes" if junction.touches_border else "no")] + _segment_rows(info)  # fmt: skip
+        rows += self._error_rows(source, junction)
         tip = _table(title, rows)
         c = np.asarray(junction.centroid_px, dtype=float)
-        r = max(float(junction.radius_px), 1.0)
-        theta = np.linspace(0.0, 2.0 * np.pi, 25)
-        ring = c + r * np.column_stack([np.cos(theta), np.sin(theta)])
+        # A circle on the ground, so an ellipse in a raster whose pixels are not square.
+        r, to_px = max(junction.radius_px * geo.gsd_m, 1e-6), np.linalg.inv(geo.jacobian).T
+        theta = np.linspace(0.0, 2.0 * np.pi, 49)
+        ring = c + r * np.column_stack([np.cos(theta), np.sin(theta)]) @ to_px
         out = [_feature({"type": "Polygon", "coordinates": [pixels_to_lonlat(geo.transform, ring)]}, tip,
                         color=color, fill=color, weight=2, fill_opacity=0.15)]  # fmt: skip
         if junction.leg_directions_px:
-            rays = [pixels_to_lonlat(geo.transform, [c, c + 2.2 * r * np.asarray(d)]) for d in junction.leg_directions_px]
+            rays = [pixels_to_lonlat(geo.transform, [c, c + 1.6 * r * np.asarray(d) / np.linalg.norm(geo.jacobian @ d)])
+                    for d in junction.leg_directions_px]  # fmt: skip
             out.append(_feature({"type": "MultiLineString", "coordinates": rays}, tip, color=color, weight=3,
                                 fill_opacity=0.0))  # fmt: skip
         return out

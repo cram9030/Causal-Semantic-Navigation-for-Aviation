@@ -19,10 +19,10 @@ the same record type:
 
 The pixel-to-meter scale comes from the label's affine transform (WGS84
 degrees per pixel) linearised in a local ENU frame at the tile centre
-(`csnav.geometry.local_frame`), and is taken *perpendicular to the road*:
-degree-grid pixels are not square in meters (cos(latitude)), so an
-east-west road and a north-south road on the same tile have different
-meters-per-pixel across them.
+(`csnav.geometry.local_frame`):
+degree-grid pixels are not square in meters (cos(latitude)), so Stage A is
+given that 2x2 Jacobian and measures across the road on the ground; it
+reports equal-area pixels, which one scale per raster turns into meters.
 
 Memory: every function here consumes its input as a single-pass iterator
 and keeps only fixed-size state (`WidthCalibrationSummary` holds running
@@ -88,19 +88,9 @@ def pixel_jacobian_enu(transform: Affine, shape: tuple[int, int]) -> np.ndarray:
     return np.column_stack([du, dv])
 
 
-def perpendicular_scale_m(jacobian: np.ndarray, direction_px: tuple[float, float]) -> float:
-    """Meters per pixel *across* a road whose image-frame axis is ``direction_px`` (unit ``(du, dv)``).
-
-    A band ``w`` px wide along the pixel-space perpendicular maps to two
-    parallel lines in ENU whose separation is ``w * |det J| / |J d|``; this
-    returns that factor. Equal to the GSD for square pixels.
-    """
-    d = np.asarray(direction_px, dtype=float)
-    d = d / np.linalg.norm(d)
-    along = np.linalg.norm(jacobian @ d)
-    if along <= 0.0:
-        raise ValueError("degenerate pixel Jacobian")
-    return float(abs(np.linalg.det(jacobian)) / along)
+def equal_area_scale_m(jacobian: np.ndarray) -> float:
+    """Side (m) of the square with one pixel's ground area, for a 2x2 meters-per-pixel ``jacobian``."""
+    return float(math.sqrt(abs(np.linalg.det(jacobian))))
 
 
 # ----------------------------------------------------------------------------- config
@@ -193,8 +183,8 @@ class WidthRecord:
     prediction, matched to ``gt_instance_id`` at ``iou``). ``recorded_width_m``
     is the label's `SegmentInfo.width_m`; ``default_width_used`` marks a
     recorded width that was a fallback, not a CSJ value, which calibration
-    summaries exclude. ``scale_m_per_px`` is the across-road scale
-    (`perpendicular_scale_m`).
+    summaries exclude. ``scale_m_per_px`` is the raster's equal-area pixel size
+    (`equal_area_scale_m`), the unit Stage A reports widths and lengths in.
     """
 
     key: str
@@ -216,6 +206,8 @@ class WidthRecord:
     width_px_iqr: float
     n_width_samples: int
     length_px: float
+    poly_degree: int
+    fit_rms_px: float
     touches_border: bool
     n_intersections: int
 
@@ -278,12 +270,14 @@ def _record(
         name=info.name or "",
         recorded_width_m=float(info.width_m),
         default_width_used=bool(info.default_width_used),
-        scale_m_per_px=perpendicular_scale_m(jacobian, road.direction_px),
+        scale_m_per_px=equal_area_scale_m(jacobian),
         width_px_median=road.width_px_median,
         width_px_p75=road.width_px_p75,
         width_px_iqr=road.width_px_iqr,
         n_width_samples=road.n_width_samples,
         length_px=road.length_px,
+        poly_degree=road.poly_degree,
+        fit_rms_px=road.fit_rms_px,
         touches_border=road.touches_border,
         n_intersections=len(road.intersection_ids),
     )
@@ -293,8 +287,8 @@ def label_width_records(
     meta: TileMeta, label: PanopticLabel, config: FeatureConfig = DEFAULT_FEATURE_CONFIG
 ) -> tuple[FrameObservation, list[WidthRecord]]:
     """GT pass for one labelled raster (tile or window): Stage A on the label, one record per road with a recorded width."""
-    frame = extract_frame_features(label.semantic, label.instance, None, config)
     jac = pixel_jacobian_enu(label.transform, label.semantic.shape)
+    frame = extract_frame_features(label.semantic, label.instance, None, config, jac)
     records = [
         r
         for road in frame.roads
@@ -316,9 +310,9 @@ def prediction_width_records(
 
     Unmatched predicted roads (false positives at this IoU) produce no record.
     """
-    frame = extract_frame_features(semantic, instance, scores, config)
-    matches = match_instances(label.instance, instance, iou_thresh)
     jac = pixel_jacobian_enu(label.transform, label.semantic.shape)
+    frame = extract_frame_features(semantic, instance, scores, config, jac)
+    matches = match_instances(label.instance, instance, iou_thresh)
     records = []
     for road in frame.roads:
         if road.instance_id not in matches:

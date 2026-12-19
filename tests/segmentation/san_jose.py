@@ -21,6 +21,7 @@ from csnav.data.arcgis.models import Extent
 from csnav.data.arcgis.streets import StreetSegment
 from csnav.data.ground_truth.labels import PanopticLabel
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.segmentation import feature_errors
 from csnav.segmentation.reference import WindowReference, build_reference
 from csnav.segmentation.windows import WindowGrid, window_grid
 from csnav.trajectory.coverage import TileRef
@@ -60,9 +61,4 @@ def real_window(name: str) -> RealWindow:
 
 def pixels_to_enu(window: RealWindow, points_px: np.ndarray) -> np.ndarray:
     """``(N, 2)`` image ``(u, v)`` pixel centres -> ENU meters in the window reference's frame."""
-    out = []
-    for u, v in np.asarray(points_px, dtype=float).reshape(-1, 2):
-        lon, lat = window.grid.transform @ (u + 0.5, v + 0.5)
-        p = window.reference.frame.to_enu(lat, lon)
-        out.append((p.east, p.north))
-    return np.array(out)
+    return feature_errors.pixels_to_enu(points_px, window.grid.transform, window.reference.frame)

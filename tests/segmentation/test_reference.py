@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from csnav.data.ground_truth.labels import PanopticClass
-from csnav.segmentation.reference import merge_bearings
+from csnav.geometry.angles import merge_bearings
 from tests.segmentation.san_jose import NAMES, pixels_to_enu, real_window
 
 
@@ -82,7 +82,7 @@ def test_ticks_turn_with_a_curved_road():
 
 
 def test_merge_bearings_joins_near_duplicates_across_north():
-    merged = merge_bearings([355.0, 5.0, 90.0, 180.0])
+    merged = merge_bearings([355.0, 5.0, 90.0, 180.0], 15.0)
     assert len(merged) == 3 and any(min(b, 360.0 - b) < 1e-6 for b in merged)
-    assert merge_bearings([10.0, 60.0]) == pytest.approx((10.0, 60.0))
-    assert merge_bearings([]) == ()
+    assert merge_bearings([10.0, 60.0], 15.0) == pytest.approx((10.0, 60.0))
+    assert merge_bearings([], 15.0) == ()

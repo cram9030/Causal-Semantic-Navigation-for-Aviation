@@ -126,7 +126,7 @@ the `segment_ids` meeting there. This known geometry is what N5 uses.
 
 | Field | Example | Meaning / units | Observable from a nadir road mask? |
 |---|---|---|---|
-| geometry `paths` | 6 vertices | centerline, WGS84 (lon, lat) | **Yes**: skeleton of the road mask |
+| geometry `paths` | 6 vertices | centerline, WGS84 (lon, lat) | **Yes**: cross-sections of the road mask |
 | `FOCWIDTH` | 43.1 | face-of-curb (curb-to-curb) width, **feet** = 13.14 m | **Yes**: mask width in px × GSD at the predicted height |
 | `ROWWIDTH` | 63.1 | right-of-way width, feet (19.23 m), includes sidewalks | No. Sidewalk is not a class |
 | `FROMINTERID` / `TOINTERID` | 29735 / 29737 | the segment's end intersections | **Yes, as topology**: a road instance ends at an intersection disc or a dead end |
@@ -198,20 +198,20 @@ vs. ground ENU m) are explicit in the types, per CLAUDE.md.
 
 | # | Feature | Observed | Expected (candidate) | Used by | Main noise sources |
 |---|---|---|---|---|---|
-| F1 | **Road centerline** (image px polyline) | pruned skeleton of the road instance, simplified | `ManifestLandmark.parts` | **N5**: sampled points → point-to-line residuals | occlusion shifts the skeleton toward the visible side; mask edge noise |
+| F1 | **Road centerline** (image px polyline) | robust polynomial (degree 1-3) through cross-section midpoints | `ManifestLandmark.parts` | **N5**: sampled points → point-to-line residuals | occlusion shifts midpoints toward the visible side (narrowed sections do not steer the fit); mask edge noise; bends sharper than a cubic |
 | F1a | ↳ perpendicular offset from the predicted nadir point (m) | signed distance to the projected line | the same, from the manifest line | **N4** (gated by the tube) | F1 noise + x̂_t horizontal error |
 | F1b | ↳ bearing (mod 180°) | principal direction of the centerline | manifest bearing | **N4** | short or curved visible stretch |
 | F1c | ↳ visible length, border truncation | length in frame; ends touching the border | expected clipped length | **N4** (weak) | occlusion; instance splitting |
-| F2 | **Road width** vs. `FOCWIDTH` | robust statistic of 2 × distance-transform along the skeleton interior (px) × GSD at x̂_t (m) | `0.3048 × FOCWIDTH` (m) | **N4** | **one-sided**: occlusion only narrows; sidewalk bleed only widens. Height error in x̂_t scales it. Default-width (6 m) roads carry no width information |
+| F2 | **Road width** vs. `FOCWIDTH` | robust statistic of edge-to-edge widths perpendicular to the fitted centerline (px) × GSD at x̂_t (m) | `0.3048 × FOCWIDTH` (m) | **N4** | **one-sided**: occlusion only narrows; sidewalk bleed only widens. Height error in x̂_t scales it. Default-width (6 m) roads carry no width information |
 | F3 | **Detection score** | `PanopticInstance.score` | n/a | **N4**: real vs. false positive | calibration shift at flight GSD |
 
 ### Tier 2: recommended for the first implementation
 
 | # | Feature | Observed | Expected | Used by | Notes |
 |---|---|---|---|---|---|
-| F4 | **Intersection position** | centroid of the intersection instance (px; m via x̂_t) | `ManifestIntersection` lat/lon | **N4** (gated) and **N5** (point-to-point residual, both horizontal directions) | disc radius ≥ half the widest road, so the centroid is well defined |
-| F5 | **Leg count** | road skeleton branches entering the disc | `len(segment_ids)`, cross-checked with CSJ `INTERSECTIONTYPE` where joined | **N4** | prediction-independent; fitted confusion matrix |
-| F6 | **Leg bearings** (sorted inter-leg angles) | skeleton branch bearings at the disc | manifest segment bearings at the junction | **N4** | heading-invariant |
+| F4 | **Intersection position** | centre of a circle fitted to the disc's own outline (px; m via x̂_t) | `ManifestIntersection` lat/lon | **N4** (gated) and **N5** (point-to-point residual, both horizontal directions) | disc radius ≥ half the widest road, so the centroid is well defined |
+| F5 | **Leg count** | fitted centerlines leaving the circle | `len(segment_ids)`, cross-checked with CSJ `INTERSECTIONTYPE` where joined | **N4** | prediction-independent; fitted confusion matrix |
+| F6 | **Leg bearings** (sorted inter-leg angles) | direction from the centre to where each centerline leaves the circle | manifest segment bearings at the junction | **N4** | heading-invariant |
 | F7 | **Local topology** | discs = nodes, road instances = edges | manifest subgraph via shared `segment_ids` | **N4**: topology factor T(θ) | the strongest disambiguator |
 
 ### Tier 3: optional, add if Tier 1-2 leave clear gaps
@@ -235,45 +235,52 @@ count, names, addresses, ZIP/municipality, and `ROWWIDTH`.
 
 N3 runs in two stages.
 
-**Stage A: image frame, state-free.** This is a pure function of
-`PanopticResult` plus the camera intrinsics.
-1. **Drivable mask** = road ∪ intersection. Skeletonize it with
-   `skimage.morphology.medial_axis`, which returns the distance transform DT
-   too, so topology runs continuously through the junction discs.
-2. **Prune spurs**: free-ended branches whose protrusion past the road body
-   (length + distance at the tip − half-width at the junction end) is under ~0.5 × the
-   local half-width. Length alone cannot separate a spur from a real road end just past
-   a junction.
-3. **Trim free ends** by ~1.25 half-widths of skeleton, for centerline and
-   width sampling only: the medial axis of a flat road end bends into a corner
-   with decaying DT. Intersection legs use the untrimmed skeleton.
-4. **Assign skeleton pixels to road instances** by masking the skeleton with
-   each instance's mask (the instance band already separates them; no
-   skeleton graph is needed for Stage A).
-5. **Road features**:
-   - principal axis (PCA of the skeleton pixels) and a binned-median
-     polyline along it; visible length from the *mask's* extent along that
-     axis (the skeleton stops short of each end);
-   - interior width samples, $`2\,\mathrm{DT}-1`$ (the pixel count across the
-     band; DT measures to the nearest background pixel centre), excluding
-     pixels near junctions and the image border;
-   - median, p75, IQR and sample count. V6 decides which statistic is used;
-   - flags: border contact, sample count, occlusion suspected.
-6. **Intersection features**: centroid, equivalent radius, and legs = the
-   skeleton components crossing a ring at 1.2-2.0 × the disc radius, with
-   each leg's bearing from the centroid.
+**Stage A: image frame, state-free.** A pure function of the panoptic mask
+(`csnav.segmentation.features`), the same code and settings for ground-truth
+and predicted masks. Fitting happens in a plane where both axes have one scale:
+a camera image as it is, a WGS84 raster through its meters-per-pixel Jacobian
+(its pixels are 5.4 × 6.7 cm here, so "perpendicular" in pixels is not
+perpendicular on the ground).
+1. **Road axis.** A road's sides meet background while its ends are cut by the
+   border, a junction or another road. Two parallel lines are fitted to the
+   side edges from several starting directions and the one with the most edge
+   per unit of width wins. The mask's principal axis alone is wrong for a road
+   seen for less than its own width.
+2. **Cross-sections** every 4 px. An end counts only when it is the road's own
+   edge. Both ends give a width and a midpoint; one end gives the midpoint from
+   the road's width, so a road cut at a slant is followed up to the cut.
+3. **Centerline**: a robust polynomial through the midpoints, degree 1-3. The
+   lowest degree within 10 % or 5 cm of the best residual is used. Sections
+   narrower than the road (one-sided occlusion) do not steer it. Sections are
+   then retaken perpendicular to the curve and the fit repeated.
+4. **Road features**: centerline, visible length, width samples (median, p75,
+   IQR; V6 decides which is used), border contact, degree, residual, and a
+   poor-fit flag for bends no cubic follows.
+5. **No evidence, no answer.** A road showing only one edge has no width anyone
+   could measure: it is reported without centerline or width.
+6. **Intersection features**: a circle fitted to the disc's own outline (not
+   the part on the border or against another disc), and one leg per direction
+   in which a touching road's centerline leaves the circle.
 
-As built (`csnav.segmentation.features`), on synthetic ribbons over 26 angles
-× widths 6-40 px: centerline within 1.25 px, width within 1.4 px, length
-within 1 %. On rasterized GT labels (`GroundTruthBuilder`, non-square degree
-pixels) measured width matches `SegmentInfo.width_m` within one pixel.
+**The yardstick is the CSJ geometry itself** (`csnav.segmentation.reference`):
+true centerline, recorded width, junction point, radius and legs, read from no
+mask. Stage A on the ground-truth mask against it is the extractor's own error;
+Stage A on the prediction adds segmentation error
+(`csnav.segmentation.feature_errors`). Junctions the window edge cuts are left
+out of display and scores: they miss legs whatever the extractor does.
+
+As built, on ground-truth masks of five real windows
+(`tests/segmentation/test_feature_catalog.py`): width within 1 %, junction
+centre and radius within 5 cm, every whole junction's leg count exact, straight
+centerlines within 25 cm everywhere, bending ones within 60 cm (the cubic
+assumption's limit on straight-arc-straight roads).
 
 The output is a `FrameObservation` in image coordinates.
 
 **Calibrating Stage A on real imagery needs camera-scale frames.** A native
 imagery tile is 256 px at ~6 cm/px, about 15 m of ground: narrower than a
 wide arterial and half an intersection. Run per tile, Stage A finds no road
-interior once border samples are excluded (widths go grey, or are measured
+width (widths go grey, or are measured
 across a sliver) and draws one intersection ring per tile piece with legs
 missing. The first V5 run on real data showed exactly that. So V5/V6 run on
 **stitched windows** (`csnav.segmentation.windows`):
@@ -294,7 +301,9 @@ missing. The first V5 run on real data showed exactly that. So V5/V6 run on
   manifest twice and keeps only the selected windows' tile records.
 - **Pixels.** A north-up WGS84 grid over the window's exact cell bounds at
   the finest member tile's resolution. Imagery is pasted by nearest
-  sampling of pixel centres; a window whose imagery covers less than
+  sampling of pixel centres. Tile bounds miss the window grid by a fraction
+  of a pixel, leaving 1 px lines no tile covers; `fill_seam_gaps` closes them
+  (left in, they cut every mask to pieces). A window whose imagery covers less than
   `min_window_coverage` is skipped (missing tiles), and any uncovered pixel
   is blanked in the label too.
 - **GT** is re-rasterized over the whole window from the vintage's CSJ
@@ -407,7 +416,7 @@ state $`\hat{x}_t`$:
 W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,\bigl(2\,\mathrm{DT}(u_{d,i})-1\bigr)\cdot g(u_{d,i}; \hat{x}_t, a_t)\right] && \text{(m; stat = median or p75, chosen by V6)}\\
 o_d^{\mathrm{obs}} &= \text{signed}\perp\text{distance from } \operatorname{nadir}(\hat{x}_t) \text{ to } \pi^{-1}(u_d; \hat{x}_t, a_t) && \text{(m)}\\
 \beta_d &= \text{bearing of } \pi^{-1}(u_d; \hat{x}_t, a_t) \bmod 180^\circ && \text{(deg)}\\
-q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d = \#\text{ skeleton branches entering the disc} && \text{(intersections)}
+q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d = \#\text{ centerlines leaving the circle} && \text{(intersections)}
 \end{aligned}
 ```
 
@@ -683,7 +692,7 @@ frames takes a bounded selection (`--slices`, `--limit`, one window).
 
 | # | View | Why it's worth it |
 |---|---|---|
-| V5 | **Feature-extraction review map** (folium, like the Phase 2 ground-truth map) | Per reviewed calibration window (§5: a stitched held-out block, ~150 m), in WGS84 over the basemaps: the window's own-vintage imagery, the GT and predicted masks, Stage A's centerlines coloured by width error vs. `FOCWIDTH` (< 10 %, 10-25 %, >= 25 %, or grey = not compared, with the reason in the tooltip: no recorded width, CSJ default fallback, or fewer than `min_width_samples` samples, exactly V6's exclusions), measured-width ticks, intersection rings with extracted legs, false-positive and missed roads. Tooltips give measured median/p75 (m and px), recorded width, relative error, IQR/occlusion, length, samples, IoU/score and the CSJ OBJECTID. Layers grouped per vintage. Bounded: the first `map_windows_per_vintage` windows of each vintage (the same blocks in every vintage). Written by `calibrate_features` as `feature_map.html` (`csnav.viz.feature_map`). |
+| V5 | **Feature-extraction review map** (folium, like the Phase 2 ground-truth map) | Per reviewed calibration window (§5: a stitched held-out block, ~150 m), in WGS84 over the basemaps: the window's own-vintage imagery, the GT and predicted masks, the reference (CSJ centerlines, width ticks, junction circles, legs) as one shared layer over every vintage; Stage A's centerlines coloured by width error vs. `FOCWIDTH` (< 10 %, 10-25 %, >= 25 %, or grey = not compared, with the reason in the tooltip: no recorded width, CSJ default fallback, or fewer than `min_width_samples` samples, exactly V6's exclusions), measured-width ticks, intersection rings with extracted legs, false-positive and missed roads. Tooltips give measured median/p75 (m and px), recorded width, relative error, IQR/occlusion, length, samples, IoU/score, the CSJ OBJECTID and the distance from the reference. Intersections cut by the window edge are in no layer. Layers grouped per vintage. Bounded: the first `map_windows_per_vintage` windows of each vintage (the same blocks in every vintage). Written by `calibrate_features` as `feature_map.html` (`csnav.viz.feature_map`). |
 | V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. Records come from the stitched calibration windows of §5, not single tiles. |
 | V7 | **Per-slice localization cost surface** | $`J_{\theta^\star}`$ over (e, n) at the solved height, with x̂_t, x_t and the truth marked. Shows the along-road valley and how an intersection closes it. |
 | V8 | **Filter-run dashboard** | Per slice: x̂_t and x_t error (along-track, cross-track, height), P_t, NEES, identified / correct / wrong / missed / false-positive counts, P_CA, PL_t vs. AL, I_t, active window. |
@@ -701,6 +710,8 @@ src/csnav/
 │   └── camera.py              # + pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
 ├── segmentation/
 │   ├── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
+│   ├── reference.py           # true features from CSJ geometry: the yardstick
+│   ├── feature_errors.py      # Stage A (GT mask, predicted mask) against the reference
 │   └── windows.py             # V5/V6 calibration windows: held-out blocks stitched to ~150 m (§5)
 ├── sim/
 │   ├── tracks.py              # true-track sampler; records true state and x̂_t per slice

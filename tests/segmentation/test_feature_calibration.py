@@ -3,8 +3,8 @@
 The labels come from the real `GroundTruthBuilder` on a degree-square tile,
 so its pixels are deliberately *not* square in meters (cos(latitude)): an
 east-west and a north-south road of the same recorded width span different
-pixel counts, and only the across-road scale (`perpendicular_scale_m`)
-recovers both.
+pixel counts, and only measuring on the ground (the pixel Jacobian) recovers
+both.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from csnav.segmentation.feature_calibration import (
     gsd_band,
     iter_label_width_records,
     label_width_records,
-    perpendicular_scale_m,
+    equal_area_scale_m,
     pixel_jacobian_enu,
     prediction_width_records,
 )
@@ -84,9 +84,7 @@ def test_pixel_jacobian_matches_degree_grid_scale():
     assert jac[0, 0] == pytest.approx(2 * HALF / PX * m_per_deg_lon, rel=0.01)
     assert jac[1, 1] == pytest.approx(-2 * HALF / PX * m_per_deg_lat, rel=0.01)
     assert abs(jac[1, 0]) < 1e-6 and abs(jac[0, 1]) < 1e-6
-    # Across an east-west road (axis +u) the scale is the N-S pixel size, and vice versa.
-    assert perpendicular_scale_m(jac, (1.0, 0.0)) == pytest.approx(abs(jac[1, 1]))
-    assert perpendicular_scale_m(jac, (0.0, 1.0)) == pytest.approx(abs(jac[0, 0]))
+    assert equal_area_scale_m(jac) == pytest.approx(math.sqrt(abs(jac[0, 0] * jac[1, 1])))
 
 
 def test_gt_closed_loop_width_matches_recorded_width():
@@ -100,8 +98,6 @@ def test_gt_closed_loop_width_matches_recorded_width():
         # Rasterization quantises each edge to a pixel (~0.1 m here): allow ~2 px.
         assert rec.measured_width_m == pytest.approx(feet * FT, abs=2.5 * rec.scale_m_per_px), name
         assert rec.n_width_samples >= 5
-    # The same pixel count means different meters across E-W vs N-S roads.
-    assert by_name["East-West St"].scale_m_per_px > by_name["North-South Ave"].scale_m_per_px * 1.15
     # Roads crossing the junction report touching it.
     junctions = [s for s in label.segments if s.class_id == int(PanopticClass.INTERSECTION)]
     assert junctions and by_name["East-West St"].n_intersections >= 1
@@ -132,10 +128,9 @@ def test_prediction_pass_matches_to_gt_identity():
     assert 999 not in {r.instance_id for r in records}
     ew_rec = by_name["East-West St"]
     assert ew_rec.gt_instance_id == ew_id and ew_rec.score == 0.9 and ew_rec.iou > 0.5
-    # Erosion by 2 px a side removes ~4 px of width.
-    assert ew_rec.width_px_median == pytest.approx(
-        40 * FT / ew_rec.scale_m_per_px - 4.0, abs=2.0
-    )
+    # Erosion by 2 px a side removes ~4 px of width, north-south pixels for an east-west road.
+    ns_px_m = 2 * HALF / PX * 111_000.0
+    assert ew_rec.measured_width_m == pytest.approx(40 * FT - 4 * ns_px_m, abs=ns_px_m)
 
 
 class _SinglePass:
