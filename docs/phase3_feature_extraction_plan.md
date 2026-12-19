@@ -1,9 +1,21 @@
 # Phase 3 plan: road-feature extraction and the slice-local SCM
 
-**Status: proposal, revision 3, for review before implementation.** Nothing
-here is built yet. §6 is the mathematical reference that later sessions
-implement against. Three of its choices are still marked **pending
-confirmation**; §12 lists them.
+**Status (2026-12-19): revision 3, partly built.** Steps 1-4 of §11 are done:
+camera projection, N3 Stage A with its calibration, simulation, and N1. Next is
+step 5, N3 Stage B with expected features and N2. N4, N5 and the filter loop are
+not started. §6 is the mathematical reference they are implemented against.
+Three of its choices are still marked **pending confirmation**; §12 lists them.
+
+| Node | Built | Missing |
+|---|---|---|
+| N1 Predict | `scene_graph/predict.py` | coasting when I_{t-1} = 0 (§12, item 1) |
+| N2 Possible roads | `LandmarkManifest.query`, `query_intersections` | the dilated footprint and the call from `SliceBuilder` |
+| N3 Features | Stage A, `segmentation/features.py` | Stage B, `scene_graph/metric.py` |
+| N4 Match | none | all |
+| N5 Posterior | none (integrity settings are in `conops`) | all |
+
+Module boundaries and class diagrams are in `INTEGRATION_PLAN.md` §6-§7. §9 here
+lists the same modules and must agree with them.
 
 **The approach in one paragraph.** At runtime each slice runs five nodes.
 1. **Predict** gives x̂(t).
@@ -219,8 +231,8 @@ vs. ground ENU m) are explicit in the types, per CLAUDE.md.
 | # | Feature | Source | Why |
 |---|---|---|---|
 | F8 | **Divided-road signature** | parallel road-instance pair with a consistent gap ↔ `MODELFLAG = D` | identity for arterials |
-| F9 | **Curvature / turning angle** | skeleton vs. manifest geometry | identity for curved roads; turning angle is scale-free |
-| F10 | **Dead end in view** | skeleton endpoint in frame with no disc ↔ CSJ `INTTYPE = End` | rare but distinctive |
+| F9 | **Curvature / turning angle** | fitted centerline vs. manifest geometry | identity for curved roads; turning angle is scale-free |
+| F10 | **Dead end in view** | centerline endpoint in frame with no disc ↔ CSJ `INTTYPE = End` | rare but distinctive |
 | F11 | **Width ratio between roads** | ratio of two F2 widths | identity unaffected by height error in x̂_t |
 | F12 | **Dense overlap** | IoU or chamfer distance between the mask and manifest roads rendered at x̂_t | needs no association; drives V4 |
 | F13 | **Street-class priors** | `STREETCLASS` / `FHWAFUNCTCLASS` | width imputation by class; P(detect) strata |
@@ -275,14 +287,31 @@ centre and radius within 5 cm, every whole junction's leg count exact, straight
 centerlines within 25 cm everywhere, bending ones within 60 cm (the cubic
 assumption's limit on straight-arc-straight roads).
 
+**Results on all 78 calibration windows** (6 blocks × 13 vintages, so 9 distinct
+whole intersections seen 13 times each; medians, matched features only):
+
+| | Ground-truth mask | Predicted mask |
+|---|---|---|
+| Centerline offset | 1.3 cm | 54 cm |
+| Heading error | 0.1° | 1.4° |
+| Width error | 0.06 % | 6.2 % (worst tenth: 46 % or more) |
+| Intersection position | 0.1 cm | 1.03 m |
+| Leg count exact | 117 of 117 | 13 of 28 |
+| Measurable roads matched | 416 of 416 | 257 of 416 (5 without a fit) |
+| Whole intersections matched | 117 of 117 | 28 of 117 |
+| Predictions matching nothing | 0 | 531 road pieces, 62 intersections |
+
+Extraction is no longer the limit; segmentation is. Whether the 531 pieces are
+fragments of real roads or false detections has not been checked. It matters for
+N4: fragments call for better joining, false detections for a higher λ_FP.
+
 The output is a `FrameObservation` in image coordinates.
 
 **Calibrating Stage A on real imagery needs camera-scale frames.** A native
 imagery tile is 256 px at ~6 cm/px, about 15 m of ground: narrower than a
-wide arterial and half an intersection. Run per tile, Stage A finds no road
-width (widths go grey, or are measured
-across a sliver) and draws one intersection ring per tile piece with legs
-missing. The first V5 run on real data showed exactly that. So V5/V6 run on
+wide arterial and half an intersection. Run per tile, Stage A finds no
+road width (widths go grey, or are measured across a sliver) and draws one
+intersection ring per tile piece with legs missing. The first V5 run on real data showed exactly that. So V5/V6 run on
 **stitched windows** (`csnav.segmentation.windows`):
 
 - **Ground.** One window per spatial-`test` block of the Phase 2 split
@@ -322,6 +351,14 @@ changes how calibration reads the Phase 2 data, not Stage A itself.
 `FrameObservation.to_metric(x̂_t, a_t, camera)` applies the projection of
 §6.4. The output is a `MetricObservation` for N4. The pixel observations u_d
 are kept unchanged for N5, which reprojects them through candidate states.
+
+Not built yet. What it has to settle:
+- **Cut intersections.** Calibration drops them with the CSJ reference, which
+  the runtime does not have. Stage A already reports `touches_border` and a
+  fitted circle, so a circle reaching past the frame is the natural test. The
+  N4 leg-count mechanism must be fitted under the same rule.
+- **Roads without a centerline** (`poly_degree` 0) give N5 no points and N4 no
+  width or bearing, and must be passed on as such, not filled in.
 
 ---
 
@@ -413,12 +450,15 @@ state $`\hat{x}_t`$:
 
 ```math
 \begin{aligned}
-W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,\bigl(2\,\mathrm{DT}(u_{d,i})-1\bigr)\cdot g(u_{d,i}; \hat{x}_t, a_t)\right] && \text{(m; stat = median or p75, chosen by V6)}\\
+W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,\left\lVert \pi^{-1}(u^{+}_{d,i}; \hat{x}_t, a_t) - \pi^{-1}(u^{-}_{d,i}; \hat{x}_t, a_t) \right\rVert\,\right] && \text{(m; stat = median or p75, chosen by V6)}\\
 o_d^{\mathrm{obs}} &= \text{signed}\perp\text{distance from } \operatorname{nadir}(\hat{x}_t) \text{ to } \pi^{-1}(u_d; \hat{x}_t, a_t) && \text{(m)}\\
 \beta_d &= \text{bearing of } \pi^{-1}(u_d; \hat{x}_t, a_t) \bmod 180^\circ && \text{(deg)}\\
 q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d = \#\text{ centerlines leaving the circle} && \text{(intersections)}
 \end{aligned}
 ```
+
+Here $`u^{\pm}_{d,i}`$ are the two edge points of Stage A's cross-section
+$`i`$ (`RoadObservation.width_sections_px`).
 
 ### 6.5 N4 Match / identity (fitted DoWhy-GCM mechanisms)
 
@@ -618,8 +658,10 @@ intended behavior.
 
 ## 7. Where the fitting data comes from
 
+Items 1-3 below are built (see "As built"). Item 4 needs Stage B and is not.
+
 Fitting N4 needs the true identity of each detection and the true state,
-which only simulation provides. The proposed `csnav.sim` package:
+which only simulation provides. The `csnav.sim` package:
 
 1. **True-track sampler.** Sample flown tracks inside the tube and the
    transition families, with configurable lateral and vertical wander. Each
@@ -668,6 +710,8 @@ which only simulation provides. The proposed `csnav.sim` package:
   `vertical_datum` in `params.yaml`). Terrain relief *within* a footprint is
   deferred.
 
+The current dataset is 20 tracks, 496 slices on `san_jose_dev_block.yaml`.
+
 v1 uses the current native-GSD checkpoint as-is. How well it transfers shows
 up in V3 and V6; acting on that is deferred (§13).
 
@@ -678,6 +722,8 @@ up in V3 and V6; acting on that is deferred (§13).
 Graph views are Plotly with layered layouts, never lat/lon (CLAUDE.md "what
 not to do"). Geographic views are folium. Every view with many slices or
 frames takes a bounded selection (`--slices`, `--limit`, one window).
+
+**Status:** V5 and V6 are built. The others wait for the node they show (§11).
 
 ### Requested
 
@@ -693,7 +739,7 @@ frames takes a bounded selection (`--slices`, `--limit`, one window).
 | # | View | Why it's worth it |
 |---|---|---|
 | V5 | **Feature-extraction review map** (folium, like the Phase 2 ground-truth map) | Per reviewed calibration window (§5: a stitched held-out block, ~150 m), in WGS84 over the basemaps: the window's own-vintage imagery, the GT and predicted masks, the reference (CSJ centerlines, width ticks, junction circles, legs) as one shared layer over every vintage; Stage A's centerlines coloured by width error vs. `FOCWIDTH` (< 10 %, 10-25 %, >= 25 %, or grey = not compared, with the reason in the tooltip: no recorded width, CSJ default fallback, or fewer than `min_width_samples` samples, exactly V6's exclusions), measured-width ticks, intersection rings with extracted legs, false-positive and missed roads. Tooltips give measured median/p75 (m and px), recorded width, relative error, IQR/occlusion, length, samples, IoU/score, the CSJ OBJECTID and the distance from the reference. Intersections cut by the window edge are in no layer. Layers grouped per vintage. Bounded: the first `map_windows_per_vintage` windows of each vintage (the same blocks in every vintage). Written by `calibrate_features` as `feature_map.html` (`csnav.viz.feature_map`). |
-| V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run first on GT labels (should be ~exact), then on predictions. Records come from the stitched calibration windows of §5, not single tiles. |
+| V6 | **Width calibration** | Measured width vs. `FOCWIDTH`, faceted by GSD band, street class, vintage and prediction height error. Decides the F2 statistic. Run on GT labels (width bias under 0.3 %), then on predictions: the median reads 5.1 % narrow and p75 1.3 % wide, with nearly equal RMSE (31.5 % and 30.9 %), so V6 recommends **p75**. No runtime setting uses it yet. Records come from the stitched calibration windows of §5, not single tiles. |
 | V7 | **Per-slice localization cost surface** | $`J_{\theta^\star}`$ over (e, n) at the solved height, with x̂_t, x_t and the truth marked. Shows the along-road valley and how an intersection closes it. |
 | V8 | **Filter-run dashboard** | Per slice: x̂_t and x_t error (along-track, cross-track, height), P_t, NEES, identified / correct / wrong / missed / false-positive counts, P_CA, PL_t vs. AL, I_t, active window. |
 | V9 | **Slice-decoupling check** | Perturb slice *t+5* and plot slice *t* before and after: it should be identical. |
@@ -704,59 +750,70 @@ frames takes a bounded selection (`--slices`, `--limit`, one window).
 
 ## 9. Code layout, config and DVC
 
+Modules marked *planned* do not exist yet. `INTEGRATION_PLAN.md` §6 gives the
+dependency rules: the runtime path (`scene_graph`, `causal_model`) never imports
+`sim`, `reference` or `feature_errors`, and nothing below `viz` imports it.
+
 ```
 src/csnav/
 ├── geometry/
-│   └── camera.py              # + pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
+│   ├── camera.py              # pixel_to_ground / ground_to_pixel / gsd_at (§6.4)
+│   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal ground heights
+│   └── angles.py              # merging near-equal bearings
 ├── segmentation/
 │   ├── features.py            # N3 Stage A: PanopticResult -> FrameObservation (image frame)
 │   ├── reference.py           # true features from CSJ geometry: the yardstick
 │   ├── feature_errors.py      # Stage A (GT mask, predicted mask) against the reference
+│   ├── feature_calibration.py # V6 width records and summary
 │   └── windows.py             # V5/V6 calibration windows: held-out blocks stitched to ~150 m (§5)
-├── sim/
-│   ├── tracks.py              # true-track sampler; records true state and x̂_t per slice
-│   └── frames.py              # footprint -> streamed tile mosaic -> camera-grid frame
+├── sim/                       # offline only
+│   ├── tracks.py, track_io.py # true-track sampler with x̂_t per slice; Parquet streaming
+│   ├── frames.py              # footprint -> streamed tile mosaic -> camera-grid frame
+│   ├── segmenters.py          # oracle, noisy oracle and Mask2Former sources with true identities
+│   └── streets.py             # synthetic street grid for tests
 ├── scene_graph/
-│   ├── metric.py              # N3 Stage B: FrameObservation + x̂_t -> MetricObservation
-│   ├── expected.py            # candidate + x̂_t -> expected features (§6.5)
-│   └── slice_builder.py       # SliceBuilder (UML): N1 -> N2 -> N3
-├── causal_model/
-│   ├── slice_dag_spec.py      # SliceDAGSpec.to_networkx(): N1..N5 + plates
-│   ├── mechanisms.py          # deterministic FCMs; class-tied noise models with densities
-│   ├── fit_gcm.py             # GCMFitter.fit; identity likelihoods via do(L_d = k) (§6.5)
-│   ├── association.py         # Murty K-best + topology factor (§6.5)
-│   ├── localization.py        # N5: per-hypothesis Gauss-Newton, weights, PL, I_t (§6.6)
-│   └── filter_loop.py         # FilterLoop.run: chains slices (§6.7); ENU <-> WGS84 at the boundary
+│   ├── predict.py             # N1
+│   ├── metric.py              # planned: N3 Stage B, FrameObservation + x̂_t -> MetricObservation
+│   ├── expected.py            # planned: candidate + x̂_t -> expected features (§6.5)
+│   └── slice_builder.py       # planned: SliceBuilder (UML), N1 -> N2 -> N3
+├── causal_model/              # planned
+│   ├── slice_dag_spec.py      #   SliceDAGSpec.to_networkx(): N1..N5 + plates
+│   ├── mechanisms.py          #   deterministic FCMs; class-tied noise models with densities
+│   ├── fit_gcm.py             #   GCMFitter.fit; identity likelihoods via do(L_d = k) (§6.5)
+│   ├── association.py         #   Murty K-best + topology factor (§6.5)
+│   ├── localization.py        #   N5: per-hypothesis Gauss-Newton, weights, PL, I_t (§6.6)
+│   └── filter_loop.py         #   FilterLoop.run: chains slices (§6.7); ENU <-> WGS84 at the boundary
 └── viz/
-    ├── causal_view.py         # V1, V2, V3, V9 (Plotly)
-    ├── fov_view.py            # V4, V7, V10, V11
     ├── feature_map.py         # V5 (folium review map)
-    └── feature_view.py        # V6, V8
+    ├── feature_view.py        # V6
+    ├── causal_view.py         # planned: V1, V2, V3, V9 (Plotly)
+    ├── fov_view.py            # planned: V4, V7, V10, V11
+    └── filter_view.py         # planned: V8
 ```
 
-- **Dependencies**: a new `causal` extra holding `dowhy` (version pinned after
-  checking its numpy/scipy constraints against `ml`), `scikit-image`, `scipy`
-  and `pyarrow`.
-- **Config, scenario `conops` block**: camera pixel dimensions (placeholder),
-  `vertical_containment_m`, and the integrity parameters (`AL`,
-  `epsilon_ca`, `alpha`, `k_md`, `w_min`). These sit next to the tube radius,
-  because they are CONOPS settings and will be swept later.
-- **Config, `params.yaml` `causal_model:` block**: simulation seed and track
-  count, wander scales, association gate, `K`, the width statistic, GSD bands,
-  and the fitting vintages and splits.
+- **Dependencies** (done): the `causal` extra holds `dowhy`, `scikit-image`,
+  `scipy`, `pandas` and `pyarrow`. No module imports `dowhy` yet.
+- **Config, scenario `conops` block** (done): camera pixel dimensions
+  (placeholder), `vertical_containment_m`, and the integrity parameters
+  (`alert_limit_m`, `epsilon_ca`, `alpha`, `k_md`, `w_min`). These sit next to
+  the tube radius, because they are CONOPS settings and will be swept later.
+- **Config, `params.yaml` `causal_model:` block**: `features`, `calibration`,
+  `sim` and `output` exist. The association gate, `K`, the width statistic and
+  the fitting vintages are added with the steps that read them.
 - **DVC stages**, each with an explicit file-level `deps:` list:
-  1. `calibrate_features` (V5, V6);
-  2. `simulate_flights`;
-  3. `extract_slice_features`;
-  4. `fit_slice_scm`;
-  5. `run_filter`;
-  6. `visualize_causal`.
+  1. `calibrate_features` (V5, V6): done;
+  2. `simulate_flights`: done;
+  3. `extract_slice_features`: planned;
+  4. `fit_slice_scm`: planned;
+  5. `run_filter`: planned;
+  6. `visualize_causal`: planned.
 
 ---
 
 ## 10. Tests
 
-Ordered by CLAUDE.md's testing priorities:
+Ordered by CLAUDE.md's testing priorities. Items 1-3 are in place, under
+`tests/geometry/` and `tests/segmentation/`; 4-8 come with their nodes.
 
 1. **Projection** (§6.4): `ground_to_pixel(pixel_to_ground(p)) == p`; nadir GSD
    equals $`2h^{\mathrm{AGL}}\tan(\mathrm{HFOV}/2)/N_x`$; ENU ↔ WGS84 at the
@@ -767,7 +824,9 @@ Ordered by CLAUDE.md's testing priorities:
    median but not p75.
 3. **Stage A on Phase 2 GT labels**: the measured width matches
    `SegmentInfo.width_m`. Uses a single-pass generator with the "raises if
-   consumed twice" fixture (priority 5).
+   consumed twice" fixture (priority 5). On five real windows every catalog
+   feature is also checked against the CSJ reference, on the true mask and on
+   ragged, occluded and broken ones.
 4. **Stage B**: a +10 % height error in x̂_t scales widths by +10 %; a
    horizontal error shifts offsets by exactly that vector.
 5. **N4**:
@@ -792,19 +851,20 @@ Ordered by CLAUDE.md's testing priorities:
 
 ## 11. Implementation order
 
-1. **Config, dependencies and docs**:
-   - camera placeholder, vertical containment and integrity parameters;
-   - `causal_model:` params and the `causal` extra;
-   - the `INTEGRATION_PLAN.md` §3.1/§3.4/§3.5 and §7 UML update to N1-N5,
-     with N5 outputting state and integrity.
-2. **Camera projection** (§6.4) with round-trip tests.
+1. **Config, dependencies and docs. Done.** The `INTEGRATION_PLAN.md`
+   §3.4/§3.5 and §7 UML update to N1-N5 was made after step 4.
+2. **Camera projection** (§6.4) with round-trip tests. **Done.**
 3. **N3 Stage A** (F1-F6): synthetic tests, then the GT-label closed loop,
-   then **V5 and V6**.
+   then **V5 and V6**. **Done**, and rewritten since: fitted curves and circles
+   replaced the skeleton, and both masks are scored against CSJ geometry (§5).
 4. **Simulation**: track sampler and frame renderer, on a **dev scenario
-   sized to the current imagery AOI**.
-5. **N3 Stage B, expected features, N1 and N2.**
+   sized to the current imagery AOI**. **Done**, with N1, which it needs.
+5. **N3 Stage B, expected features and N2. Next.** First move the raster-pixel
+   to ENU helpers into `geometry` and the imagery reader out of `viz`
+   (`INTEGRATION_PLAN.md` §6, known exceptions), since Stage B builds on both.
 6. **N4**: SliceDAGSpec, mechanisms, GCM fit, association, with **V1, V3 and
-   V11**.
+   V11**. Its detection priors need camera-scale counts: the per-tile Phase 2
+   rates do not describe what §5 measures on stitched windows.
 7. **N5**: localization and integrity, with **V7**.
 8. **Filter loop**, with **V2, V4, V8 and V9** and the decoupling test.
 9. **V10**, plus `docs/phase3_slice_scm.md` as the as-built reference.
@@ -816,7 +876,9 @@ close.
 
 ## 12. Pending confirmation
 
-The proposed defaults below are written into §6 and marked there.
+The proposed defaults below are written into §6 and marked there. None is built
+yet, so all three can still change cheaply. Item 1 is needed by step 8, items 2
+and 3 by step 7.
 
 1. **Coasting.** When $`I_{t-1} = 0`$, N1 starts from $`\hat{x}_{t-1}`$
    instead of $`x_{t-1}`$ (§6.2).
