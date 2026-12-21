@@ -411,6 +411,22 @@ causal_model:
       pitch_sigma_deg: 2.0
       yaw_sigma_deg: 2.0
 
+  # V4 slice review (scripts/visualize_slices.py, csnav.viz.slice_view):
+  # which simulated slices to show, bounded - tracks are streamed and reading
+  # stops at max_slices. segmenter: oracle (the ideal label: isolates Stage A,
+  # Stage B and N2) or noisy_oracle (Phase 2 detection priors; native-GSD
+  # rates, so only a stress test at flight altitude). imagery_dir underlays the
+  # frame panel; width_statistic is V6's recommendation.
+  slice_view:
+    tracks: [0, 1, 2]
+    every_n_slices: 5
+    max_slices: 30
+    segmenter: oracle
+    seed: 0
+    imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+    image_px: 640
+    width_statistic: p75
+
   output:
     features_dir: out/phase3/features
     sim_dir: data/phase3/sim

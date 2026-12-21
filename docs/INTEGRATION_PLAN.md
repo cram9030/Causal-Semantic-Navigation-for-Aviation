@@ -409,7 +409,8 @@ Three decisions worth recording here, with the rationale in
   schema.
 
 **Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
-built, with two DVC stages (`calibrate_features`, `simulate_flights`) and
+built, with DVC stages `calibrate_features`, `simulate_flights`,
+`build_sim_manifests` and `visualize_slices` (V4 at step-5 scope), and
 `params.yaml`'s `causal_model:` block. Decisions that shape the rest:
 
 - **N3 is split at the predicted state.** Stage A (`segmentation/features.py`)
@@ -424,6 +425,11 @@ built, with two DVC stages (`calibrate_features`, `simulate_flights`) and
   normal and bearing are taken at the foot of the perpendicular from
   nadir(`x̂_t`) (`geometry/polyline.py`) for both the detection and the
   manifest road, so N4 compares like with like.
+- **Step 5 has a review page.** V4 at step-5 scope (`viz/slice_view.py`,
+  DVC `visualize_slices`) shows each simulated slice's footprints, N2
+  candidates and N3 detections through x̂_t and through the truth, and scores
+  every detection after removing the exact effect of x̂_t's error.
+  `build_sim_manifests` pins the simulated scenario's manifests for it.
 - **N2 checks the tube radius instead of assuming it.** The footprint is
   dilated by the radius the pinned manifest was built at, and the lookup
   refuses a manifest whose radius differs from the one behind N1's prior.

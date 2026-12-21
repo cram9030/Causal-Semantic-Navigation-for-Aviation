@@ -773,7 +773,35 @@ Graph views are Plotly with layered layouts, never lat/lon (CLAUDE.md "what
 not to do"). Geographic views are folium. Every view with many slices or
 frames takes a bounded selection (`--slices`, `--limit`, one window).
 
-**Status:** V5 and V6 are built. The others wait for the node they show (§11).
+**Status:** V5 and V6 are built, and V4 at step-5 scope (below). The others
+wait for the node they show (§11).
+
+**V4 as built for step 5** (`viz/slice_view.py`, `scripts/visualize_slices.py`,
+DVC `visualize_slices` -> `out/phase3/features/slice_view.html`). For a bounded
+selection of simulated slices (`causal_model.slice_view`): `F` at x̂_t, `F⁺`,
+the footprint at x_t and Δ; N2's candidate roads and intersections (other
+manifest roads near `F⁺` on a toggle); N3 detections projected through x̂_t
+and through x_t; a frame panel per slice (click x̂_t) with imagery, the mask,
+Stage A's centerlines and the candidates projected through both states. A
+slice picker (one row per track, "solo" per slice) replaces the slider. Each
+detection is scored against its true landmark after removing the exact
+flat-ground effect of x̂_t's error (§6.4: expected `ρ_h W_k`,
+`ρ_h (o_k + n_k·Δ)`, `ρ_h (q_j + Δ)`), so the residuals are Stage A,
+segmentation and terrain error only; they go to `slice_records.csv` and
+`slice_view_summary.json` (N2 recall, width, offset, bearing and
+intersection residuals, leg agreement). The identification colouring
+(correct / wrong) waits for N4; step 8 completes V4 with the filter run.
+The manifests come from `build_sim_manifests`, which pins the simulated
+scenario at the simulated tube radius.
+
+First result, synthetic grid, oracle masks, 6 slices with |Δ| up to 20 m and
+ρ_h up to 1.08: N2 recall 1.0 for roads and intersections; width error
+0.5 % median; offset residual 1.5 cm RMS; bearing error 0.04° p90;
+intersection residual 2 cm median but 2.6 m p90, and leg counts agree for
+only 63 % of whole intersections. Two causes are visible on the page: Stage
+A's circle fit on some junctions (one with a 5 m residual and 2 of 4 legs),
+and `L_j = len(segment_ids)` counting a segment that runs straight through a
+junction once (§6.5).
 
 ### Requested
 
@@ -840,8 +868,9 @@ src/csnav/
 └── viz/
     ├── feature_map.py         # V5 (folium review map)
     ├── feature_view.py        # V6
+    ├── slice_view.py          # V4 at step-5 scope (folium, per simulated slice)
     ├── causal_view.py         # planned: V1, V2, V3, V9 (Plotly)
-    ├── fov_view.py            # planned: V4, V7, V10, V11
+    ├── fov_view.py            # planned: V7, V10, V11 (V4's N4 colouring joins slice_view.py)
     └── filter_view.py         # planned: V8
 ```
 
@@ -856,7 +885,8 @@ src/csnav/
   the fitting vintages are added with the steps that read them.
 - **DVC stages**, each with an explicit file-level `deps:` list:
   1. `calibrate_features` (V5, V6): done;
-  2. `simulate_flights`: done;
+  2. `simulate_flights`: done; `build_sim_manifests` (the simulated
+     scenario's pinned manifests) and `visualize_slices` (V4): done;
   3. `extract_slice_features`: planned;
   4. `fit_slice_scm`: planned;
   5. `run_filter`: planned;
