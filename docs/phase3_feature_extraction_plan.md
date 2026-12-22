@@ -133,12 +133,15 @@ count and leg bearings come from the road ribbons that touch it (§5).
 the clipped centerline (WGS84), `width` (m, from `FOCWIDTH`), `offset` (m) and
 the raw CSJ `attributes`. Each `ManifestIntersection` holds its position, the
 `segment_ids` meeting there and `legs`, the number of ways out of it counted
-from the geometry (a street running straight through on one segment adds
-two). Junctions are derived with the label builder's rules
-(`csnav.data.street_topology`): rows of one street that meet end to end are
-one run, and a junction needs two runs, so a split where nothing crosses is
-not a junction. The manifest's junctions are therefore the ones the labels
-draw. This known geometry is what N5 uses.
+from the geometry. Junctions, their disc radius and their legs have one owner,
+`csnav.data.street_topology` (INTEGRATION_PLAN §7.0): rows of one street that
+meet end to end are one run, a junction needs two runs (a split where nothing
+crosses is not a junction), the disc is the label disc, and the legs are the
+directions in which the runs cross the disc's edge, merged within 15°. The
+calibration reference counts true legs with the same function, so the
+manifest's `L_j` is the count Stage A is calibrated against. Its settings come
+from `params.yaml` `ground_truth:` in every script. This known geometry is
+what N5 uses.
 
 **CSJ attributes**, using the example record (`OBJECTID 13`, Luther Dr):
 
@@ -823,6 +826,15 @@ slices, every junction the frame shows whole has Stage A's leg count equal
 to the manifest's `L_j` (the near-coincident ones exempt), including the
 six-leg junction where the diagonal runs straight through. It fails under
 the old `len(segment_ids)` rule.
+
+The manifest first counted legs by its own rule (a run that carries on more
+than `intersection_snap_m` past the junction), next to the calibration
+reference's rule (where runs cross the label disc, merged within 15°). They
+agreed on every real junction, but could differ on two legs under 15° apart
+or a stub between 2 m and the disc radius. Both now call
+`street_topology.leg_bearings`; `tests/data/test_street_topology.py` checks
+that the manifest's junctions have the reference's radius and leg bearings on
+the five real fixture windows (11 junctions).
 
 ### Requested
 

@@ -176,7 +176,7 @@ src/csnav/
 │   ├── arcgis/                # San Jose tile, streets and intersection clients (-> EPSG:4326)
 │   ├── imagery.py             # the one reader of imagery pixels
 │   ├── lidar.py               # 3DEP client; DemRaster reads the archived NAVD88 DEM
-│   ├── street_topology.py     # junctions and leg counts between CSJ centerlines (manifest = labels)
+│   ├── street_topology.py     # junctions, disc radius, legs; StreetRules (owner, see §7.0)
 │   └── ground_truth/          # street geometry + widths -> panoptic labels
 ├── geometry/
 │   ├── local_frame.py         # WGS84 <-> local ENU, used by every metric operation
@@ -454,8 +454,49 @@ segmentation (7.1), the offline work that calibrates and feeds Phase 3 (7.2), an
 with its evaluation (7.3). A class drawn in one diagram appears by name only in the others.
 
 - `<<planned>>`: not written yet. The members are the intended interface.
-- `<<module>>`: a module of functions, not a class.
+- `<<module>>`: a module of functions, not a class. A module that owns a rule in §7.0 is drawn,
+  and every class applying that rule has an arrow to it labelled with the rule, so a second copy
+  shows up as a missing arrow.
 - Everything else exists as drawn. Only the main members are shown, and arguments may be shortened.
+
+### 7.0 Rule ownership
+
+A rule that two stages must apply the same way has one owner, and every other module imports it.
+A copy of a rule is how the manifest once counted legs differently from the labels: same streets,
+two implementations, different ``L_j``. Before writing a rule, find its owner here; a new rule
+gets a row.
+
+| Rule | Owner | Used by |
+|---|---|---|
+| WGS84 <-> local ENU, for points and whole geometries | `geometry/local_frame.py`, `geometry/shapes.py` | everything metric |
+| Camera pixel <-> ground, GSD, footprint | `geometry/camera.py`, `geometry/fov.py` | manifest, sim frames, N3 Stage B |
+| Raster pixel <-> ENU | `geometry/raster.py` | labels, calibration, review pages |
+| NAVD88 -> WGS84 ellipsoidal height | `geometry/vertical.py` | manifest AGL, sim tracks, V4 |
+| Compass bearing (0-360) and axial bearing (0-180) of an ENU direction | `geometry/polyline.py` `bearing_deg`, `axial_bearing_deg` | trajectory heading, reference, feature scoring, N3 Stage B |
+| Merging directions closer than a threshold | `geometry/angles.py` `merge_bearings` | Stage A legs, junction legs |
+| CSJ attributes: width in meters, name, master street id | `data/arcgis/streets.py` | labels, junctions |
+| What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference. The label builder holds the one remaining copy (below) |
+| The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
+| Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
+| Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
+| Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
+| N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
+| A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
+
+**Known copies, each pinned by a test.**
+
+- `data/ground_truth/rasterize.py` repeats the junction rules (run chaining, point clustering, disc
+  radius, defaults). It is a dependency of `build_ground_truth`, which re-rasterizes every tile
+  when it changes, and it cannot import `street_topology` without an import cycle through
+  `csnav.trajectory`. `tests/data/test_street_topology.py` checks the junctions and radii agree and
+  the defaults are equal; move the label builder onto `street_topology` the next time it changes.
+- `_segment_id`'s fallback (`seg-<index>`) is written in both the label builder and the manifest
+  builder. It only applies to a row without ``OBJECTID``, which CSJ does not serve.
+
+**Different on purpose.** A junction is cut by the frame when its fitted circle touches or passes
+the border at runtime (`scene_graph/metric.py`), but when its label disc leaves the window in
+calibration (`segmentation/reference.py`). The runtime only has the mask; calibration has the
+true disc.
 
 ### 7.1 Data, trajectories and segmentation
 
@@ -496,6 +537,25 @@ class OrthometricGround {
 class GroundTruthBuilder {
   +rasterize(streets, tile, width, height, transform) PanopticLabel
   +build_shapes_enu() List~LabelShape~
+}
+class street_topology {
+  <<module>>
+  +derive_junctions(lines_enu, segment_ids, attributes, rules, within) List~Junction~
+  +leg_bearings(runs, centre_enu, radius_m) Tuple
+  +chain_runs(lines, keys, snap) List
+}
+class StreetRules {
+  +float default_width_m
+  +float intersection_radius_m
+  +float intersection_snap_m
+  +from_params(ground_truth) StreetRules
+  +junction_radius_m(widths_m) float
+}
+class Junction {
+  +Tuple segment_ids
+  +float radius_m
+  +Tuple leg_bearings_deg
+  +int legs
 }
 class LocalFrame {
   +float origin_lat
@@ -597,6 +657,10 @@ ManifestBuilder ..> CSJStreetsClient : queries offline
 ManifestBuilder ..> ConopsConfig : tube radius, camera
 ManifestBuilder ..> TubeModel : uses
 ManifestBuilder ..> LocalFrame : uses
+ManifestBuilder ..> street_topology : junctions, legs (owner)
+street_topology ..> StreetRules : settings
+street_topology --> Junction : creates
+GroundTruthBuilder ..> StreetRules : same settings (copy, tested)
 ManifestBuilder --> ManifestBundle : creates
 Camera ..> LocalFrame : ENU positions
 GroundTruthBuilder ..> LocalFrame : uses
@@ -702,6 +766,7 @@ features --> FrameObservation : creates
 WindowGroundTruth ..> CalibrationWindow : labels
 WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry
+WindowReference ..> street_topology : true legs (owner)
 StitchedPrediction ..> PanopticResult : joins tiles of
 features ..> WindowGroundTruth : true mask
 features ..> StitchedPrediction : predicted mask

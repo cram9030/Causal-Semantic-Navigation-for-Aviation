@@ -99,8 +99,10 @@ stages:
       --pixel-type ${lidar.pixel_type}
     deps:
       - scripts/fetch_lidar_elevation.py
-      - src/csnav/data/lidar.py
       - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/lidar.py
     params:
       - aoi.min_lon
       - aoi.min_lat
@@ -129,15 +131,34 @@ stages:
       --map ${manifest.map}
     deps:
       - scripts/build_manifests.py
-      - src/csnav/trajectory
       - src/csnav/data/arcgis/catalog.py
       - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
       - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/streets.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/lidar.py
       - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/manifest.py
+      - src/csnav/trajectory/manifest_builder.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
       - src/csnav/viz/map_view.py
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
       - ${manifest.scenario}
       - ${streets.output}
     params:
@@ -145,6 +166,9 @@ stages:
       - manifest.tube_radius_m
       - manifest.output
       - manifest.map
+      - ground_truth.default_width_m
+      - ground_truth.intersection_radius_m
+      - ground_truth.intersection_snap_m
     outs:
       - ${manifest.output}
       - ${manifest.map}
@@ -162,8 +186,27 @@ stages:
       --output-dir ${viz.output_dir}
     deps:
       - scripts/visualize_trajectories.py
-      - src/csnav/trajectory
-      - src/csnav/viz
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/tiles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/manifest.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/viz/graph_view.py
+      - src/csnav/viz/map_view.py
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
       - ${manifest.scenario}
     params:
       - manifest.scenario
@@ -191,12 +234,25 @@ stages:
         --intersection-snap-m ${ground_truth.intersection_snap_m}
       deps:
         - scripts/build_ground_truth.py
-        - src/csnav/data/ground_truth
+        - src/csnav/data/arcgis/intersections.py
         - src/csnav/data/arcgis/models.py
+        - src/csnav/data/arcgis/projections.py
         - src/csnav/data/arcgis/query.py
         - src/csnav/data/arcgis/streets.py
-        - src/csnav/data/arcgis/intersections.py
+        - src/csnav/data/arcgis/tiles.py
+        - src/csnav/data/ground_truth/labels.py
+        - src/csnav/data/ground_truth/rasterize.py
+        - src/csnav/geometry/camera.py
+        - src/csnav/geometry/fov.py
         - src/csnav/geometry/local_frame.py
+        - src/csnav/geometry/polyline.py
+        - src/csnav/geometry/shapes.py
+        - src/csnav/geometry/vertical.py
+        - src/csnav/trajectory/coverage.py
+        - src/csnav/trajectory/manifest.py
+        - src/csnav/trajectory/trajectory.py
+        - src/csnav/trajectory/tube.py
+        - src/csnav/trajectory/waypoints.py
         - ${item.imagery_dir}
         - ${item.streets_geojson}
       outs:
@@ -214,7 +270,21 @@ stages:
         --report ${ground_truth.output_dir}/${key}_${ground_truth.check_report}
       deps:
         - scripts/check_ground_truth.py
-        - src/csnav/data/ground_truth
+        - src/csnav/data/arcgis/models.py
+        - src/csnav/data/arcgis/projections.py
+        - src/csnav/data/arcgis/tiles.py
+        - src/csnav/data/ground_truth/checks.py
+        - src/csnav/data/ground_truth/labels.py
+        - src/csnav/geometry/camera.py
+        - src/csnav/geometry/fov.py
+        - src/csnav/geometry/local_frame.py
+        - src/csnav/geometry/polyline.py
+        - src/csnav/geometry/shapes.py
+        - src/csnav/geometry/vertical.py
+        - src/csnav/trajectory/coverage.py
+        - src/csnav/trajectory/trajectory.py
+        - src/csnav/trajectory/tube.py
+        - src/csnav/trajectory/waypoints.py
         - ${ground_truth.output_dir}/${key}
       outs:
         - ${ground_truth.output_dir}/${key}_${ground_truth.check_report}
@@ -236,9 +306,30 @@ stages:
         --sample ${ground_truth.viz_sample}
       deps:
         - scripts/visualize_ground_truth.py
-        - src/csnav/viz/ground_truth_view.py
-        - src/csnav/viz/ground_truth_gallery.py
+        - src/csnav/data/arcgis/models.py
+        - src/csnav/data/arcgis/projections.py
+        - src/csnav/data/arcgis/tiles.py
+        - src/csnav/data/ground_truth/labels.py
         - src/csnav/data/imagery.py
+        - src/csnav/geometry/camera.py
+        - src/csnav/geometry/fov.py
+        - src/csnav/geometry/local_frame.py
+        - src/csnav/geometry/polyline.py
+        - src/csnav/geometry/shapes.py
+        - src/csnav/geometry/vertical.py
+        - src/csnav/trajectory/config.py
+        - src/csnav/trajectory/coverage.py
+        - src/csnav/trajectory/manifest.py
+        - src/csnav/trajectory/trajectory.py
+        - src/csnav/trajectory/transition.py
+        - src/csnav/trajectory/tube.py
+        - src/csnav/trajectory/waypoints.py
+        - src/csnav/viz/ground_truth_gallery.py
+        - src/csnav/viz/ground_truth_view.py
+        - src/csnav/viz/map_view.py
+        - src/csnav/viz/static/window_selector.js
+        - src/csnav/viz/style.py
+        - src/csnav/viz/window_selector.py
         - ${ground_truth.output_dir}/${key}
         - ${item.imagery_dir}
       outs:
@@ -309,16 +400,38 @@ stages:
       --preview ${segmentation.output.out_dir}/train/dataset_preview.png
     deps:
       - scripts/train_mask2former.py
-      - src/csnav/segmentation/config.py
-      - src/csnav/segmentation/splits.py
-      - src/csnav/segmentation/dataset.py
-      - src/csnav/segmentation/model.py
-      - src/csnav/segmentation/train.py
-      - src/csnav/segmentation/evaluate.py
-      - src/csnav/segmentation/metrics.py
-      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/imagery.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/evaluate.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/train.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/manifest.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/viz/map_view.py
+      - src/csnav/viz/segmentation_view.py
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
       - ${segmentation.output.manifest}
       - ${ground_truth.output_dir}
       - ${imagery.output_dir}
@@ -352,17 +465,29 @@ stages:
       --out-dir ${segmentation.output.out_dir}/eval
     deps:
       - scripts/evaluate_segmentation.py
-      - src/csnav/segmentation/config.py
-      - src/csnav/segmentation/splits.py
-      - src/csnav/segmentation/dataset.py
-      - src/csnav/segmentation/model.py
-      - src/csnav/segmentation/evaluate.py
-      - src/csnav/segmentation/metrics.py
-      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/imagery.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
       - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/evaluate.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
       - ${segmentation.output.models_dir}/best.pt
       - ${segmentation.output.manifest}
       - ${ground_truth.output_dir}
@@ -388,10 +513,24 @@ stages:
       --output ${segmentation.output.priors}
     deps:
       - scripts/build_noise_priors.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/tiles.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/confusion_matrix.py
       - src/csnav/segmentation/metrics.py
       - src/csnav/segmentation/noise_priors.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
       - ${segmentation.output.out_dir}/eval/confusion
       - ${segmentation.output.models_dir}/best.pt
     params:
@@ -418,16 +557,36 @@ stages:
       --out-dir ${segmentation.output.out_dir}/viz
     deps:
       - scripts/visualize_segmentation.py
-      - src/csnav/viz/segmentation_view.py
-      - src/csnav/viz/map_view.py
-      - src/csnav/segmentation/config.py
-      - src/csnav/segmentation/splits.py
-      - src/csnav/segmentation/dataset.py
-      - src/csnav/segmentation/model.py
-      - src/csnav/segmentation/confusion_matrix.py
-      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/imagery.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/manifest.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/viz/map_view.py
+      - src/csnav/viz/segmentation_view.py
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
       - ${segmentation.output.manifest}
       - ${segmentation.output.split_stats}
       - ${segmentation.output.out_dir}/train/train_metrics.json
@@ -463,32 +622,50 @@ stages:
       --out-dir ${causal_model.output.features_dir}
     deps:
       - scripts/calibrate_features.py
-      - src/csnav/segmentation/features.py
-      - src/csnav/segmentation/feature_calibration.py
-      - src/csnav/segmentation/feature_errors.py
-      - src/csnav/segmentation/windows.py
-      - src/csnav/segmentation/reference.py
-      - src/csnav/segmentation/config.py
-      - src/csnav/segmentation/splits.py
-      - src/csnav/segmentation/model.py
-      - src/csnav/segmentation/dataset.py
+      - src/csnav/data/arcgis/intersections.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/streets.py
+      - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/ground_truth/rasterize.py
-      - src/csnav/data/arcgis/streets.py
-      - src/csnav/data/arcgis/models.py
-      - src/csnav/data/arcgis/query.py
-      - src/csnav/data/arcgis/intersections.py
-      - src/csnav/geometry/shapes.py
-      - src/csnav/geometry/local_frame.py
-      - src/csnav/geometry/angles.py
-      - src/csnav/geometry/raster.py
-      - src/csnav/trajectory/coverage.py
-      - src/csnav/viz/feature_view.py
-      - src/csnav/viz/feature_map.py
-      - src/csnav/viz/map_view.py
-      - src/csnav/viz/style.py
-      - src/csnav/viz/segmentation_view.py
       - src/csnav/data/imagery.py
+      - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/raster.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/feature_calibration.py
+      - src/csnav/segmentation/feature_errors.py
+      - src/csnav/segmentation/features.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/segmentation/reference.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/windows.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/manifest.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/viz/feature_map.py
+      - src/csnav/viz/feature_view.py
+      - src/csnav/viz/map_view.py
+      - src/csnav/viz/segmentation_view.py
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
       - ${segmentation.output.models_dir}/best.pt
       - ${segmentation.output.manifest}
       - ${ground_truth.output_dir}
@@ -518,21 +695,24 @@ stages:
       --summary ${causal_model.output.sim_dir}/tracks_summary.json
     deps:
       - scripts/simulate_flights.py
-      - src/csnav/sim/tracks.py
-      - src/csnav/sim/track_io.py
-      - src/csnav/scene_graph/predict.py
-      - src/csnav/trajectory/config.py
-      - src/csnav/trajectory/trajectory.py
-      - src/csnav/trajectory/waypoints.py
-      - src/csnav/trajectory/transition.py
-      - src/csnav/trajectory/tube.py
-      - src/csnav/geometry/local_frame.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/lidar.py
       - src/csnav/geometry/camera.py
       - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
       - src/csnav/geometry/vertical.py
-      - src/csnav/data/lidar.py
-      - src/csnav/data/arcgis/models.py
-      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/scene_graph/predict.py
+      - src/csnav/sim/track_io.py
+      - src/csnav/sim/tracks.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
       - ${causal_model.sim.scenario}
       - ${lidar.output}
     params:
@@ -557,18 +737,21 @@ stages:
       - scripts/build_sim_manifests.py
       - src/csnav/data/arcgis/models.py
       - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/streets.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/lidar.py
-      - src/csnav/geometry/__init__.py
+      - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
       - src/csnav/geometry/camera.py
       - src/csnav/geometry/fov.py
       - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/vertical.py
       - src/csnav/trajectory/config.py
       - src/csnav/trajectory/coverage.py
-      - src/csnav/data/street_topology.py
       - src/csnav/trajectory/manifest.py
       - src/csnav/trajectory/manifest_builder.py
       - src/csnav/trajectory/trajectory.py
@@ -584,6 +767,9 @@ stages:
       - streets.output
       - lidar.output
       - vertical_datum
+      - ground_truth.default_width_m
+      - ground_truth.intersection_radius_m
+      - ground_truth.intersection_snap_m
     outs:
       - ${causal_model.output.sim_dir}/manifests.json
 
@@ -603,13 +789,15 @@ stages:
       - src/csnav/data/arcgis/intersections.py
       - src/csnav/data/arcgis/models.py
       - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/streets.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/ground_truth/rasterize.py
       - src/csnav/data/imagery.py
       - src/csnav/data/lidar.py
-      - src/csnav/geometry/__init__.py
+      - src/csnav/data/street_topology.py
       - src/csnav/geometry/angles.py
       - src/csnav/geometry/camera.py
       - src/csnav/geometry/fov.py
@@ -640,9 +828,9 @@ stages:
       - src/csnav/trajectory/waypoints.py
       - src/csnav/viz/map_view.py
       - src/csnav/viz/slice_view.py
+      - src/csnav/viz/static/window_selector.js
       - src/csnav/viz/style.py
       - src/csnav/viz/window_selector.py
-      - src/csnav/viz/static/window_selector.js
       - ${causal_model.output.sim_dir}/tracks.parquet
       - ${causal_model.output.sim_dir}/manifests.json
       - ${causal_model.sim.scenario}
@@ -658,6 +846,9 @@ stages:
       - streets.output
       - lidar.output
       - vertical_datum
+      - ground_truth.default_width_m
+      - ground_truth.intersection_radius_m
+      - ground_truth.intersection_snap_m
     outs:
       - ${causal_model.output.features_dir}/slice_view.html
       - ${causal_model.output.features_dir}/slice_records.csv

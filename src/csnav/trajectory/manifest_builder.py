@@ -40,7 +40,11 @@ from csnav.data.arcgis.streets import (
     street_name,
     street_width_m,
 )
-from csnav.data.street_topology import derive_junctions
+from csnav.data.street_topology import (
+    DEFAULT_INTERSECTION_SNAP_M,
+    StreetRules,
+    derive_junctions,
+)
 from csnav.geometry import shapes
 from csnav.geometry.camera import Camera
 from csnav.trajectory.coverage import (
@@ -70,11 +74,10 @@ from csnav.trajectory.tube import TubeModel
 logger = logging.getLogger(__name__)
 
 #: Distance, in meters, within which two computed junction points are treated
-#: as the same intersection, and within which two rows of one street must meet
-#: to chain into one run - the label builder's `DEFAULT_INTERSECTION_SNAP_M`
-#: (`csnav.data.street_topology`). It also sets how far a road must run on past
-#: a junction to count as a leg. Not a tube parameter.
-DEFAULT_INTERSECTION_SNAP = 2.0
+#: as the same intersection. Kept as a name for older references; the value is
+#: `csnav.data.street_topology.DEFAULT_INTERSECTION_SNAP_M`, and a real build
+#: passes ``StreetRules.from_params(params["ground_truth"])``. Not a tube parameter.
+DEFAULT_INTERSECTION_SNAP = DEFAULT_INTERSECTION_SNAP_M
 
 
 class StreetsSource(Protocol):
@@ -140,6 +143,11 @@ class ManifestBuilder:
     window covers - the set the ground-truth builder needs labels for - and
     leave them unset to build road/intersection manifests alone.
 
+    ``street_rules`` are the junction settings (merge distance, disc radius,
+    default road width). Pass ``StreetRules.from_params(params["ground_truth"])``
+    so the manifest's junctions and leg counts are the labels'; the default is
+    the label builder's default settings, for tests.
+
     ``agl_provider`` maps a waypoint to its height above ground in meters; the
     default treats waypoint height as AGL, which is only right for plans
     authored in AGL. Pass
@@ -154,19 +162,17 @@ class ManifestBuilder:
         tile_info: TileInfo | None = None,
         tile_level: int | None = None,
         agl_provider: AglProvider = height_as_agl,
-        intersection_snap: float = DEFAULT_INTERSECTION_SNAP,
+        street_rules: StreetRules | None = None,
         streets_where: str = "1=1",
         source_label: str | None = None,
     ) -> None:
         if (tile_info is None) != (tile_level is None):
             raise ValueError("tile_info and tile_level must be supplied together, or neither")
-        if intersection_snap <= 0.0:
-            raise ValueError(f"intersection_snap must be > 0 meters, got {intersection_snap}")
         self.streets = streets
         self.tile_info = tile_info
         self.tile_level = tile_level
         self.agl_provider = agl_provider
-        self.intersection_snap = intersection_snap
+        self.street_rules = street_rules or StreetRules()
         self.streets_where = streets_where
         self.source_label = source_label or getattr(streets, "layer_url", None) or getattr(
             streets, "source_label", None
@@ -429,7 +435,9 @@ class ManifestBuilder:
             "window_length_m": conops.window_length,
             "camera": _camera_parameters(conops.camera),
             "per_trajectory_tube_radius_m": dict(conops.per_trajectory_radius),
-            "intersection_snap_m": self.intersection_snap,
+            "intersection_snap_m": self.street_rules.intersection_snap_m,
+            "intersection_radius_m": self.street_rules.intersection_radius_m,
+            "default_width_m": self.street_rules.default_width_m,
         }
         if self.tile_info is not None:
             parameters["tile_level"] = self.tile_level
@@ -454,13 +462,14 @@ class ManifestBuilder:
         centerline (``whole_enu``, not clipped to the footprint, so a street
         that runs on past the footprint's edge still counts both legs), with
         the label builder's rules: see `csnav.data.street_topology`.
-        ``intersection_snap`` is the clustering and chaining tolerance, meters.
+        ``street_rules`` supplies the merge distance, disc radius and default
+        width - the label builder's settings, from ``params.yaml``.
         """
         junctions = derive_junctions(
             whole_enu,
             [road.segment_id for road in roads],
             [road.attributes for road in roads],
-            self.intersection_snap,
+            self.street_rules,
             within=footprint_enu,
         )
         frame = trajectory.local_frame

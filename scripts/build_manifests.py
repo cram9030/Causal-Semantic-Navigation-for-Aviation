@@ -49,14 +49,25 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.arcgis.catalog import ArcGISCatalog, DEFAULT_BASE_URL  # noqa: E402
-from csnav.data.arcgis.streets import CSJStreetsClient, segments_from_geojson  # noqa: E402
+from csnav.data.arcgis.catalog import DEFAULT_BASE_URL, ArcGISCatalog  # noqa: E402
+from csnav.data.arcgis.streets import (  # noqa: E402
+    CSJStreetsClient,
+    segments_from_geojson,
+)
 from csnav.data.arcgis.tiles import web_mercator_tile_info  # noqa: E402
 from csnav.data.lidar import LidarElevationClient  # noqa: E402
-from csnav.geometry.vertical import Navd88ToWgs84, OrthometricGround, VerticalDatumConfig  # noqa: E402
+from csnav.data.street_topology import StreetRules  # noqa: E402
+from csnav.geometry.vertical import (  # noqa: E402
+    Navd88ToWgs84,
+    OrthometricGround,
+    VerticalDatumConfig,
+)
 from csnav.trajectory.config import load_scenario  # noqa: E402
 from csnav.trajectory.coverage import agl_from_elevation, height_as_agl  # noqa: E402
-from csnav.trajectory.manifest_builder import ManifestBuilder, StaticStreetsSource  # noqa: E402
+from csnav.trajectory.manifest_builder import (  # noqa: E402
+    ManifestBuilder,
+    StaticStreetsSource,
+)
 from csnav.trajectory.trajectory import X0_NODE  # noqa: E402
 
 logger = logging.getLogger("build_manifests")
@@ -112,7 +123,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--params", type=Path, default=Path("params.yaml"),
-        help="params file whose vertical_datum block configures --elevation (default: params.yaml)",
+        help="params file: its ground_truth block sets the junction rules, its vertical_datum block --elevation "
+        "(default: params.yaml)",
     )
     parser.add_argument(
         "--per-window-query",
@@ -146,9 +158,11 @@ def main() -> None:
     tile_level = args.tile_level if args.tile_level is not None else conops.tile_level
     use_tiles = not args.no_tiles and tile_level is not None
 
+    raw = yaml.safe_load(args.params.read_text(encoding="utf-8")) or {}
+    # The label builder's junction settings, so the manifest's junctions and legs are the labels'.
+    street_rules = StreetRules.from_params(raw["ground_truth"])
     agl_provider = height_as_agl
     if args.elevation:
-        raw = yaml.safe_load(args.params.read_text(encoding="utf-8")) or {}
         converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
         client = LidarElevationClient()
         agl_provider = agl_from_elevation(OrthometricGround(client.identify, converter))
@@ -159,6 +173,7 @@ def main() -> None:
         tile_info=web_mercator_tile_info() if use_tiles else None,
         tile_level=tile_level if use_tiles else None,
         agl_provider=agl_provider,
+        street_rules=street_rules,
     )
 
     bundle = builder.build_set(

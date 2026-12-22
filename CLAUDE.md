@@ -14,6 +14,9 @@ of truth for design decisions and should be read before making structural change
 the status of each phase and the UML class diagrams. Phase 3 (the slice SCM, in progress) is
 specified in `docs/phase3_feature_extraction_plan.md`: node equations, build order, and the choices
 still pending confirmation (§12). Update both when a step is finished.
+The UML (§7) is kept in step with the code: a new class or module, a new shared rule (a row in
+§7.0 and an arrow from each user to the `<<module>>` that owns it) or a moved responsibility
+updates it in the same commit.
 
 **Read the integration plan before changing module boundaries, DAG structure, or the filter
 loop.** Most "why is it built this way" questions are answered there, not in code comments.
@@ -77,7 +80,7 @@ src/csnav/
   data/arcgis/          San Jose imagery tiles, CSJ Streets and intersections clients - output in EPSG:4326
   data/imagery.py       the one reader of imagery pixels (training, evaluation, simulation, review pages)
   data/lidar.py         USGS 3DEP elevation (NAVD88); convert with geometry/vertical.py before use
-  data/street_topology.py  junctions and leg counts between CSJ centerlines - the manifest's and the labels' rules
+  data/street_topology.py  junctions, disc radius and legs between CSJ centerlines; StreetRules (their settings)
   data/ground_truth/    CSJ street geometry + widths -> panoptic training labels
   geometry/             the only place for frame conversions: WGS84 <-> local ENU, camera and raster
                         pixels -> ground, NAVD88 -> WGS84 ellipsoidal heights
@@ -103,6 +106,20 @@ tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose w
   `segmentation.feature_errors`, the label rasterizer or the streets client. Those know the truth
   or bypass the pinned manifest.
 - Put a new pixel, ENU or WGS84 conversion in `geometry/`, not beside its first caller.
+
+**One rule, one home.** A rule two stages must apply the same way (a frame conversion, a bearing,
+what a junction is and how many legs it has, a split, a default) has one owner module, listed in
+`docs/INTEGRATION_PLAN.md` §7.0; every other module imports it. Before writing a formula or a
+geometric rule, look for its owner there, and give a new shared rule a row. Don't re-derive it
+inline "because it is one line": the manifest once counted junction legs with its own rule next to
+the calibration reference's, on the same streets. Where a copy can't be removed yet (the label
+rasterizer, see §7.0), pin it with a test that the two agree.
+
+**Shared settings come from one `params.yaml` key.** A setting more than one stage uses (the label
+builder's width default, junction radius and merge distance under `ground_truth:`) is read from
+that key by every script that needs it, through one constructor (`StreetRules.from_params`), and
+declared in each stage's `params:`. Never let a script fall back to the code default for a setting
+`params.yaml` defines: a changed value would then reach some outputs and not others.
 
 ## Data sources (pilot AOI: City of San José, CA)
 
@@ -209,6 +226,13 @@ being written down here.
   multi-hundred-GB re-fetch of live imagery over an edit that had nothing
   to do with imagery. Verify the real dep list against the script's own
   `import` statements; don't guess or copy a sibling stage's list.
+  `tests/test_dvc_deps.py` enforces this: every stage lists exactly the
+  `src/` files its script reaches through imports (and data files like
+  `viz/static/window_selector.js`). When it fails, fix the list it prints.
+  Adding a dep to a stage that already ran makes DVC see the stage as
+  changed even though its outputs are not; when the new dep cannot have
+  changed them, record that with `uv run dvc commit <stage>` instead of
+  rerunning, which matters for `build_ground_truth` and `train_segmentation`.
 
 ## What not to do
 

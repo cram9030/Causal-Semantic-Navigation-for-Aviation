@@ -64,6 +64,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder  # noqa: E402
+from csnav.data.street_topology import StreetRules  # noqa: E402
 from csnav.segmentation.config import load_params  # noqa: E402
 from csnav.segmentation.feature_calibration import (  # noqa: E402
     CalibrationConfig,
@@ -91,7 +92,11 @@ from csnav.segmentation.windows import (  # noqa: E402
     select_windows,
     window_grid,
 )
-from csnav.viz.feature_map import FeatureMapBuilder, PredictionInput, save_feature_map  # noqa: E402
+from csnav.viz.feature_map import (  # noqa: E402
+    FeatureMapBuilder,
+    PredictionInput,
+    save_feature_map,
+)
 from csnav.viz.feature_view import write_calibration_report  # noqa: E402
 
 logger = logging.getLogger("calibrate_features")
@@ -99,9 +104,7 @@ logger = logging.getLogger("calibrate_features")
 
 def _ground_truth(raw: dict, seg, params_path: Path) -> WindowGroundTruth:
     """Window label source from ``params.yaml``'s ``ground_truth`` section (same settings as the per-tile labels)."""
-    gt = raw.get("ground_truth", {}) or {}
-    builder_kwargs = {k: float(gt[k]) for k in ("default_width_m", "intersection_radius_m", "intersection_snap_m")
-                      if k in gt}  # fmt: skip
+    builder_kwargs = StreetRules.from_params(raw["ground_truth"]).builder_kwargs()
     root = params_path.resolve().parent
     streets = {}
     for key, spec in seg.vintages.items():
@@ -144,7 +147,9 @@ def main(argv: list[str] | None = None) -> int:
 
     model = None
     if args.checkpoint:
-        from csnav.segmentation.model import Mask2FormerModel  # torch: imported only when predicting
+        from csnav.segmentation.model import (
+            Mask2FormerModel,  # torch: imported only when predicting
+        )
 
         model, _ = Mask2FormerModel.load(args.checkpoint)
 

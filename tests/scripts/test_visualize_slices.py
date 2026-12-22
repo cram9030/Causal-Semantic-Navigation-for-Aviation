@@ -50,6 +50,7 @@ def _world(tmp_path: Path, view: dict) -> Path:
         "lidar": {"output": "dem.tif"},
         "streets": {"output": "streets.geojson"},
         "vertical_datum": {"target_crs": "EPSG:10605", "epoch": 2026.0},
+        "ground_truth": {"default_width_m": 6.0, "intersection_radius_m": 3.0, "intersection_snap_m": 2.0},
         "causal_model": {
             "sim": {"scenario": str(SCENARIO), "seed": 3, "n_tracks": 2, "dt_s": 2.0, "tube_radius_m": None,
                     "wander": {"cross_track_sigma_m": 10.0}},

@@ -32,9 +32,18 @@ from rasterio.transform import Affine
 from shapely.geometry import LineString
 
 from csnav.geometry.local_frame import LocalFrame
+from csnav.geometry.polyline import bearing_deg
 from csnav.geometry.raster import equal_area_scale_m, pixels_to_enu
-from csnav.segmentation.features import FrameObservation, IntersectionObservation, RoadObservation
-from csnav.segmentation.reference import ReferenceIntersection, ReferenceRoad, WindowReference
+from csnav.segmentation.features import (
+    FrameObservation,
+    IntersectionObservation,
+    RoadObservation,
+)
+from csnav.segmentation.reference import (
+    ReferenceIntersection,
+    ReferenceRoad,
+    WindowReference,
+)
 
 #: A road showing less than this much (m) of either edge has no measurable width in the window.
 MIN_EDGE_IN_VIEW_M = 2.0
@@ -101,7 +110,7 @@ def _road_measures(obs: RoadObservation, true: ReferenceRoad, transform: Affine,
     angles = []
     for a, b in zip(line[:-1], line[1:]):
         t = true.tangent_at((a + b) / 2)
-        angles.append(_angle_between(math.degrees(math.atan2(*(b - a))), math.degrees(math.atan2(*t)), 180.0))
+        angles.append(_angle_between(bearing_deg(b - a), bearing_deg(t), 180.0))
     reach = LineString(line).buffer(true.width_m / 2)
     clear = true.measurable.length
     width = NAN
@@ -123,7 +132,7 @@ def _junction_measures(obs: IntersectionObservation, true: ReferenceIntersection
     worst = NAN
     if obs.leg_directions_px and true.leg_bearings_deg:
         tips = pixels_to_enu([centre + 50.0 * np.array(d) for d in obs.leg_directions_px], transform, frame)
-        got = [math.degrees(math.atan2(e - east, n - north)) for e, n in tips]
+        got = [bearing_deg((e - east, n - north)) for e, n in tips]
         worst = max(min(_angle_between(g, b, 360.0) for g in got) for b in true.leg_bearings_deg)
     return {
         "legs": obs.legs,

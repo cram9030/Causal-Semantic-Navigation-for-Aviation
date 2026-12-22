@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from csnav.data.arcgis.streets import segments_from_geojson
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.data.lidar import DemRaster
+from csnav.data.street_topology import StreetRules
 from csnav.geometry.vertical import (
     Navd88ToWgs84,
     OrthometricGround,
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     tracks = {int(t) for t in view.get("tracks", [0])}
     every = max(1, int(view.get("every_n_slices", 10)))
     limit = int(view.get("max_slices", 30))
-    gt_builder = GroundTruthBuilder()
+    gt_builder = GroundTruthBuilder(**StreetRules.from_params(raw["ground_truth"]).builder_kwargs())
     for stored in read_tracks(tracks_path):
         if page.summary.slices >= limit:
             break

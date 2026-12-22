@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from csnav.data.arcgis.streets import segments_from_geojson
 from csnav.data.arcgis.tiles import web_mercator_tile_info
 from csnav.data.lidar import DemRaster
+from csnav.data.street_topology import StreetRules
 from csnav.geometry.vertical import (
     Navd88ToWgs84,
     OrthometricGround,
@@ -81,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
         tile_info=web_mercator_tile_info() if tile_level is not None else None,
         tile_level=tile_level,
         agl_provider=agl_from_elevation(ground),
+        street_rules=StreetRules.from_params(raw["ground_truth"]),  # the labels' junction settings
     )
     bundle = builder.build_set(scenario.trajectory_set, conops, include_transitions=False)
     destination = bundle.save(args.output)

@@ -25,7 +25,6 @@ degrees clockwise from north.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -46,13 +45,9 @@ from csnav.data.ground_truth.rasterize import (
     _derive_intersections,
     _segment_id,
 )
+from csnav.data.street_topology import leg_bearings
 from csnav.geometry import shapes
-from csnav.geometry.angles import merge_bearings
 from csnav.geometry.local_frame import LocalFrame
-
-#: Two directions leaving a junction closer than this (degrees) are one leg:
-#: centerlines of one physical leg digitized as separate CSJ rows.
-LEG_MERGE_DEG = 15.0
 
 #: Half-length (meters) of the chord a local tangent is taken over, so a
 #: digitizing vertex does not give a direction halfway between two edges' noise.
@@ -174,10 +169,6 @@ def _as_line(parts: Sequence[LineString]) -> BaseGeometry:
     return parts[0] if len(parts) == 1 else MultiLineString(list(parts))
 
 
-def _bearing_deg(de: float, dn: float) -> float:
-    return math.degrees(math.atan2(de, dn)) % 360.0
-
-
 def _junction_center(
     shape: LabelShape, lines: dict[str, BaseGeometry], window: Polygon, snap: float
 ) -> tuple[float, float]:
@@ -237,13 +228,12 @@ def build_reference(
         for sid in info.intersection_segment_ids:
             run = run_of_segment.get(sid)
             members[run if run is not None else sid] = centerlines[run] if run is not None else lines[sid]
-        exits = [p for line in members.values() for p in shapes.point_parts(line.intersection(circle.exterior))]
         junctions.append(
             ReferenceIntersection(
                 info=info,
                 center=center,
                 radius_m=float(info.radius_m),
-                leg_bearings_deg=merge_bearings([_bearing_deg(p.x - center[0], p.y - center[1]) for p in exits], LEG_MERGE_DEG),
+                leg_bearings_deg=leg_bearings(members.values(), center, info.radius_m),
                 partial=not window.contains(circle),
             )
         )
