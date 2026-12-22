@@ -798,10 +798,18 @@ First result, synthetic grid, oracle masks, 6 slices with |Δ| up to 20 m and
 ρ_h up to 1.08: N2 recall 1.0 for roads and intersections; width error
 0.5 % median; offset residual 1.5 cm RMS; bearing error 0.04° p90;
 intersection residual 2 cm median but 2.6 m p90, and leg counts agree for
-only 63 % of whole intersections. Two causes are visible on the page: Stage
-A's circle fit on some junctions (one with a 5 m residual and 2 of 4 legs),
-and `L_j = len(segment_ids)` counting a segment that runs straight through a
-junction once (§6.5).
+10 of 16 whole (not `cut`) intersections. All 10 junctions away from the
+grid's one diagonal avenue agree, with residuals of 3.5 cm or less. The six
+that disagree all involve the diagonal, which the synthetic generator
+(`sim/streets.py`) splits at only three points, so it runs unsplit across
+grid streets: (a) where it crosses a street or a junction, `L_j =
+len(segment_ids)` counts each through-running segment once (expected 2 or
+5 where the mask has 4 or 6 legs); (b) where it crosses 4-7 m from a grid
+junction's centre, more than `intersection_snap_m` (2 m), the manifest keeps
+two or three junctions for what the mask draws as one, so Stage A measures
+a fragment (1-2 legs, ~5 m off). Both are artifacts of the synthetic grid.
+On real data, review has so far found wrong leg counts only at window
+edges, which fits CSJ segments ending at intersections.
 
 ### Requested
 
