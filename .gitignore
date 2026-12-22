@@ -5,12 +5,7 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
-data/raw/
-data/cache/
-data/manifests/
-data/dvc-storage/
-data/ground_truth/
-data/segmentation/
+data/
 out/
 *.tif
 *.tiff
