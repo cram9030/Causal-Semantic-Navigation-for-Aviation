@@ -122,12 +122,20 @@ class ExpectedFeatures:
 
     @staticmethod
     def for_intersection(junction: ManifestIntersection, pose: SlicePose) -> ExpectedIntersection:
-        """`ExpectedIntersection` for one manifest junction."""
+        """`ExpectedIntersection` for one manifest junction.
+
+        ``L_j`` is the manifest's geometric leg count. ``ValueError`` for a
+        manifest built before legs were recorded: rebuild it.
+        """
+        if junction.legs is None:
+            raise ValueError(
+                f"manifest junction {junction.segment_ids} has no leg count; rebuild the manifest"
+            )
         q = pose.from_wgs84(np.array([[junction.lon, junction.lat]]))[0]
         return ExpectedIntersection(
             junction=junction,
             position_enu=q,
-            legs=len(junction.segment_ids),
+            legs=junction.legs,
             distance_m=float(np.linalg.norm(q - pose.nadir_enu)),
         )
 

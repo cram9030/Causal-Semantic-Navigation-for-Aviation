@@ -131,8 +131,14 @@ count and leg bearings come from the road ribbons that touch it (§5).
 
 **Manifest side** (`csnav.trajectory.manifest`): each `ManifestLandmark` holds
 the clipped centerline (WGS84), `width` (m, from `FOCWIDTH`), `offset` (m) and
-the raw CSJ `attributes`. Each `ManifestIntersection` holds its position and
-the `segment_ids` meeting there. This known geometry is what N5 uses.
+the raw CSJ `attributes`. Each `ManifestIntersection` holds its position, the
+`segment_ids` meeting there and `legs`, the number of ways out of it counted
+from the geometry (a street running straight through on one segment adds
+two). Junctions are derived with the label builder's rules
+(`csnav.data.street_topology`): rows of one street that meet end to end are
+one run, and a junction needs two runs, so a split where nothing crosses is
+not a junction. The manifest's junctions are therefore the ones the labels
+draw. This known geometry is what N5 uses.
 
 **CSJ attributes**, using the example record (`OBJECTID 13`, Luther Dr):
 
@@ -222,7 +228,7 @@ vs. ground ENU m) are explicit in the types, per CLAUDE.md.
 | # | Feature | Observed | Expected | Used by | Notes |
 |---|---|---|---|---|---|
 | F4 | **Intersection position** | centre of a circle fitted to the disc's own outline (px; m via x̂_t) | `ManifestIntersection` lat/lon | **N4** (gated) and **N5** (point-to-point residual, both horizontal directions) | disc radius ≥ half the widest road, so the centroid is well defined |
-| F5 | **Leg count** | fitted centerlines leaving the circle | `len(segment_ids)`, cross-checked with CSJ `INTERSECTIONTYPE` where joined | **N4** | prediction-independent; fitted confusion matrix |
+| F5 | **Leg count** | fitted centerlines leaving the circle | `ManifestIntersection.legs` (geometric), cross-checked with CSJ `INTERSECTIONTYPE` where joined | **N4** | prediction-independent; fitted confusion matrix |
 | F6 | **Leg bearings** (sorted inter-leg angles) | direction from the centre to where each centerline leaves the circle | manifest segment bearings at the junction | **N4** | heading-invariant |
 | F7 | **Local topology** | discs = nodes, road instances = edges | manifest subgraph via shared `segment_ids` | **N4**: topology factor T(θ) | the strongest disambiguator |
 
@@ -798,18 +804,20 @@ First result, synthetic grid, oracle masks, 6 slices with |Δ| up to 20 m and
 ρ_h up to 1.08: N2 recall 1.0 for roads and intersections; width error
 0.5 % median; offset residual 1.5 cm RMS; bearing error 0.04° p90;
 intersection residual 2 cm median but 2.6 m p90, and leg counts agree for
-10 of 16 whole (not `cut`) intersections. All 10 junctions away from the
-grid's one diagonal avenue agree, with residuals of 3.5 cm or less. The six
-that disagree all involve the diagonal, which the synthetic generator
-(`sim/streets.py`) splits at only three points, so it runs unsplit across
-grid streets: (a) where it crosses a street or a junction, `L_j =
-len(segment_ids)` counts each through-running segment once (expected 2 or
-5 where the mask has 4 or 6 legs); (b) where it crosses 4-7 m from a grid
-junction's centre, more than `intersection_snap_m` (2 m), the manifest keeps
-two or three junctions for what the mask draws as one, so Stage A measures
-a fragment (1-2 legs, ~5 m off). Both are artifacts of the synthetic grid.
-On real data, review has so far found wrong leg counts only at window
-edges, which fits CSJ segments ending at intersections.
+10 of 16 whole (not `cut`) intersections. All six that disagreed involve
+the grid's diagonal, which the synthetic generator (`sim/streets.py`)
+splits at only three points, so it runs unsplit across grid streets and is
+split end to end where nothing crosses. That exposed two manifest faults,
+since fixed (`csnav.data.street_topology`): `L_j` was `len(segment_ids)`,
+which counts a segment running straight through once (5 expected where
+there are 6 legs), and any two touching rows made a junction, including two
+pieces of one street (a 2-leg "intersection" with nothing crossing). With
+the fix, 12 of 16 agree. The four left are where the diagonal crosses 4-7 m
+from a grid junction's centre, more than `intersection_snap_m` (2 m): the
+manifest and the labels both keep two junctions there, the labels draw two
+overlapping discs, and Stage A measures a fragment of each (1-3 legs, up to
+~5 m off). That geometry is the synthetic grid's. On real data, review has
+so far found wrong leg counts only at window edges.
 
 ### Requested
 

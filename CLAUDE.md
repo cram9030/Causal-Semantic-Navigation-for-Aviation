@@ -77,6 +77,7 @@ src/csnav/
   data/arcgis/          San Jose imagery tiles, CSJ Streets and intersections clients - output in EPSG:4326
   data/imagery.py       the one reader of imagery pixels (training, evaluation, simulation, review pages)
   data/lidar.py         USGS 3DEP elevation (NAVD88); convert with geometry/vertical.py before use
+  data/street_topology.py  junctions and leg counts between CSJ centerlines - the manifest's and the labels' rules
   data/ground_truth/    CSJ street geometry + widths -> panoptic training labels
   geometry/             the only place for frame conversions: WGS84 <-> local ENU, camera and raster
                         pixels -> ground, NAVD88 -> WGS84 ellipsoidal heights

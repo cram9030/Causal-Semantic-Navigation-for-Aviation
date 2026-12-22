@@ -66,7 +66,11 @@ def render(truth: Waypoint, attitude: Attitude, streets):
 
 
 def manifest_from(streets, tube_m: float = TUBE_M) -> LandmarkManifest:
-    """A pinned-manifest stand-in over the whole grid, junctions where >= 2 rows share an end."""
+    """A pinned-manifest stand-in over the whole grid, junctions where >= 2 rows share an end.
+
+    Every grid row ends at the next crossing (no diagonal), so each row at a
+    junction is one leg.
+    """
     roads = tuple(
         ManifestLandmark(str(s.object_id), s.parts, 0.0, street_width_m(s.attributes), s.attributes.get("STREETNAME"))
         for s in streets
@@ -75,7 +79,7 @@ def manifest_from(streets, tube_m: float = TUBE_M) -> LandmarkManifest:
     for s in streets:
         for vertex in (s.parts[0][0], s.parts[-1][-1]):
             ends[(round(vertex[0], 7), round(vertex[1], 7))].append(str(s.object_id))
-    junctions = tuple(ManifestIntersection(lat, lon, tuple(ids)) for (lon, lat), ids in ends.items() if len(ids) >= 2)
+    junctions = tuple(ManifestIntersection(lat, lon, tuple(ids), legs=len(ids)) for (lon, lat), ids in ends.items() if len(ids) >= 2)
     lons = [p[0] for s in streets for p in s.parts[0]]
     lats = [p[1] for s in streets for p in s.parts[0]]
     extent = Extent(min(lons), min(lats), max(lons), max(lats))

@@ -176,6 +176,7 @@ src/csnav/
 │   ├── arcgis/                # San Jose tile, streets and intersection clients (-> EPSG:4326)
 │   ├── imagery.py             # the one reader of imagery pixels
 │   ├── lidar.py               # 3DEP client; DemRaster reads the archived NAVD88 DEM
+│   ├── street_topology.py     # junctions and leg counts between CSJ centerlines (manifest = labels)
 │   └── ground_truth/          # street geometry + widths -> panoptic labels
 ├── geometry/
 │   ├── local_frame.py         # WGS84 <-> local ENU, used by every metric operation

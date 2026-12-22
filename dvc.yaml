@@ -136,6 +136,7 @@ stages:
       - src/csnav/data/arcgis/streets.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/lidar.py
+      - src/csnav/data/street_topology.py
       - src/csnav/viz/map_view.py
       - ${manifest.scenario}
       - ${streets.output}
@@ -567,6 +568,7 @@ stages:
       - src/csnav/geometry/vertical.py
       - src/csnav/trajectory/config.py
       - src/csnav/trajectory/coverage.py
+      - src/csnav/data/street_topology.py
       - src/csnav/trajectory/manifest.py
       - src/csnav/trajectory/manifest_builder.py
       - src/csnav/trajectory/trajectory.py

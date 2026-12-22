@@ -8,7 +8,9 @@ This is the Phase 1 deliverable of `docs/INTEGRATION_PLAN.md` §5, implementing
 2. Query CSJ Streets against that footprint's envelope.
 3. Clip the returned centerlines to the footprint, in the trajectory's local
    ENU frame, and record each one's off-track offset in meters.
-4. Derive the intersections between the clipped centerlines.
+4. Derive the intersections inside the footprint, with the label builder's
+   rules (`csnav.data.street_topology`): same-street splits are not
+   junctions, and each junction's legs are counted from the geometry.
 5. Record which imagery tiles the footprint covers.
 
 Everything here runs **once, offline, per flight-planning cycle**. Nothing in
@@ -30,10 +32,15 @@ import logging
 from typing import Any, Protocol
 
 from shapely.geometry import LineString, MultiLineString, Polygon
-from shapely.strtree import STRtree
 
 from csnav.data.arcgis.models import Extent, TileInfo
-from csnav.data.arcgis.streets import StreetSegment, segment_geometry, street_name, street_width_m
+from csnav.data.arcgis.streets import (
+    StreetSegment,
+    segment_geometry,
+    street_name,
+    street_width_m,
+)
+from csnav.data.street_topology import derive_junctions
 from csnav.geometry import shapes
 from csnav.geometry.camera import Camera
 from csnav.trajectory.coverage import (
@@ -51,15 +58,22 @@ from csnav.trajectory.manifest import (
     ManifestIntersection,
     ManifestLandmark,
 )
-from csnav.trajectory.trajectory import X0_NODE, Trajectory, TrajectorySet, TrajectoryWindow
+from csnav.trajectory.trajectory import (
+    X0_NODE,
+    Trajectory,
+    TrajectorySet,
+    TrajectoryWindow,
+)
 from csnav.trajectory.transition import TransitionFamily, TransitionModel
 from csnav.trajectory.tube import TubeModel
 
 logger = logging.getLogger(__name__)
 
 #: Distance, in meters, within which two computed junction points are treated
-#: as the same intersection. Absorbs the sub-meter jitter of clipping several
-#: centerlines against the same footprint boundary; not a tube parameter.
+#: as the same intersection, and within which two rows of one street must meet
+#: to chain into one run - the label builder's `DEFAULT_INTERSECTION_SNAP_M`
+#: (`csnav.data.street_topology`). It also sets how far a road must run on past
+#: a junction to count as a leg. Not a tube parameter.
 DEFAULT_INTERSECTION_SNAP = 2.0
 
 
@@ -194,7 +208,7 @@ class ManifestBuilder:
         )
 
         roads: list[ManifestLandmark] = []
-        clipped_enu: list[LineString | MultiLineString] = []
+        whole_enu: list[LineString | MultiLineString] = []
         for index, segment in enumerate(segments):
             geometry_enu = shapes.to_enu(segment_geometry(segment), frame)
             clipped = geometry_enu.intersection(footprint_enu)
@@ -204,7 +218,7 @@ class ManifestBuilder:
             clipped_line = (
                 LineString(parts_enu[0]) if len(parts_enu) == 1 else MultiLineString([list(p) for p in parts_enu])
             )
-            clipped_enu.append(clipped_line)
+            whole_enu.append(geometry_enu)
             wgs84_parts = shapes.line_parts(shapes.to_wgs84(clipped_line, frame))
             roads.append(
                 ManifestLandmark(
@@ -227,7 +241,7 @@ class ManifestBuilder:
             envelope=envelope,
             footprint=footprint,
             candidate_roads=tuple(roads),
-            intersections=self._intersections(roads, clipped_enu, trajectory),
+            intersections=self._intersections(roads, whole_enu, footprint_enu, trajectory),
             tiles=self._tiles(footprint),
         )
 
@@ -430,57 +444,35 @@ class ManifestBuilder:
     def _intersections(
         self,
         roads: list[ManifestLandmark],
-        clipped_enu: list[LineString | MultiLineString],
+        whole_enu: list[LineString | MultiLineString],
+        footprint_enu: Polygon,
         trajectory: Trajectory,
     ) -> tuple[ManifestIntersection, ...]:
-        """Junctions between the clipped centerlines, snapped and de-duplicated.
+        """Junctions inside the footprint between the candidate roads, in WGS84.
 
-        Computed in the trajectory's local ENU frame so ``intersection_snap``
-        is a real distance in meters, then converted back to WGS84. Uses an
-        STRtree so this stays near-linear in the number of manifest roads
-        rather than testing every pair.
+        Derived in the trajectory's local ENU frame from each candidate's whole
+        centerline (``whole_enu``, not clipped to the footprint, so a street
+        that runs on past the footprint's edge still counts both legs), with
+        the label builder's rules: see `csnav.data.street_topology`.
+        ``intersection_snap`` is the clustering and chaining tolerance, meters.
         """
-        if len(clipped_enu) < 2:
-            return ()
-
-        tree = STRtree(clipped_enu)
-        clusters: list[tuple[list[float], list[float], set[str]]] = []
-        for index, geometry in enumerate(clipped_enu):
-            for other_index in tree.query(geometry):
-                if other_index <= index:
-                    continue
-                meeting = geometry.intersection(clipped_enu[other_index])
-                for point in shapes.point_parts(meeting):
-                    ids = {roads[index].segment_id, roads[other_index].segment_id}
-                    _add_to_cluster(clusters, point.x, point.y, ids, self.intersection_snap)
-
+        junctions = derive_junctions(
+            whole_enu,
+            [road.segment_id for road in roads],
+            [road.attributes for road in roads],
+            self.intersection_snap,
+            within=footprint_enu,
+        )
         frame = trajectory.local_frame
-        junctions = []
-        for easts, norths, ids in clusters:
-            centre = frame.to_wgs84(sum(easts) / len(easts), sum(norths) / len(norths))
-            junctions.append(
-                ManifestIntersection(lat=centre.lat, lon=centre.lon, segment_ids=tuple(sorted(ids)))
+        out = []
+        for junction in junctions:
+            centre = frame.to_wgs84(junction.east, junction.north)
+            out.append(
+                ManifestIntersection(
+                    lat=centre.lat, lon=centre.lon, segment_ids=junction.segment_ids, legs=junction.legs
+                )
             )
-        return tuple(sorted(junctions, key=lambda junction: (junction.lat, junction.lon)))
-
-
-def _add_to_cluster(
-    clusters: list[tuple[list[float], list[float], set[str]]],
-    east: float,
-    north: float,
-    ids: set[str],
-    snap: float,
-) -> None:
-    """Merge an ENU junction point into an existing cluster within ``snap`` meters, or start one."""
-    for easts, norths, cluster_ids in clusters:
-        centre_east = sum(easts) / len(easts)
-        centre_north = sum(norths) / len(norths)
-        if (east - centre_east) ** 2 + (north - centre_north) ** 2 <= snap**2:
-            easts.append(east)
-            norths.append(north)
-            cluster_ids.update(ids)
-            return
-    clusters.append(([east], [north], set(ids)))
+        return tuple(sorted(out, key=lambda junction: (junction.lat, junction.lon)))
 
 
 def _camera_parameters(camera: Camera | None) -> dict[str, Any] | None:
