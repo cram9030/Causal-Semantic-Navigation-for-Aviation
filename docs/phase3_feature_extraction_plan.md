@@ -818,6 +818,11 @@ manifest and the labels both keep two junctions there, the labels draw two
 overlapping discs, and Stage A measures a fragment of each (1-3 legs, up to
 ~5 m off). That geometry is the synthetic grid's. On real data, review has
 so far found wrong leg counts only at window edges.
+`tests/scripts/test_visualize_slices.py` now checks this end to end: over six
+slices, every junction the frame shows whole has Stage A's leg count equal
+to the manifest's `L_j` (the near-coincident ones exempt), including the
+six-leg junction where the diagonal runs straight through. It fails under
+the old `len(segment_ids)` rule.
 
 ### Requested
 

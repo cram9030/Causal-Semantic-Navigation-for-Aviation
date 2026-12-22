@@ -111,6 +111,51 @@ def test_v4_page_records_and_summary_on_oracle_frames(run):
     assert "openstreetmap" not in page.lower()
 
 
+#: Two manifest junctions closer than this (meters) are treated as one place on the ground. The grid's
+#: diagonal crosses a few grid streets 4-7 m from a junction: the labels draw two overlapping discs there,
+#: and Stage A measures a fragment of each, so their leg counts are not a test of either side.
+NEAR_COINCIDENT_M = 10.0
+
+
+def _near_coincident(manifests_path: Path) -> set[str]:
+    """Space-joined segment ids of every manifest junction within NEAR_COINCIDENT_M of another one."""
+    import numpy as np
+
+    from csnav.geometry.local_frame import LocalFrame
+
+    frame = LocalFrame(37.3385, -121.89)
+    junctions = {}
+    for manifest in ManifestBundle.load(manifests_path).manifests:
+        for j in manifest.intersections:
+            p = frame.to_enu(j.lat, j.lon)
+            junctions[" ".join(j.segment_ids)] = np.array([p.east, p.north])
+    return {a for a, pa in junctions.items()
+            if any(a != b and np.linalg.norm(pa - pb) < NEAR_COINCIDENT_M for b, pb in junctions.items())}  # fmt: skip
+
+
+def test_whole_junctions_show_the_manifest_leg_count(run):
+    """N3 Stage A's leg count equals the manifest's L_j at every junction the frame shows whole.
+
+    Six slices, so track 1 slice 5 is included: the diagonal runs straight through a grid junction there,
+    unsplit, making six legs from five segment ids - the case `len(segment_ids)` got wrong.
+    """
+    out = run({"tracks": [0, 1], "every_n_slices": 5, "max_slices": 6, "segmenter": "oracle", "image_px": 320})
+    rows = [r for r in csv.DictReader((out / "out" / "v4.csv").open()) if r["kind"] == "intersection"]
+    near = _near_coincident(out / "sim" / "manifests.json")
+    whole = [r for r in rows if r["status"] == "matched" and r["cut"] == "False"]
+    compared = [r for r in whole if r["landmark_id"] not in near]
+
+    six = [r for r in compared if (r["track"], r["index"]) == ("1", "5") and r["landmark_id"] == "273 274 367 91 92"]
+    assert [(r["legs"], r["expected_legs"]) for r in six] == [("6", "6")]
+    mismatched = [(r["track"], r["index"], r["landmark_id"], r["legs"], r["expected_legs"])
+                  for r in compared if r["legs"] != r["expected_legs"]]  # fmt: skip
+    assert not mismatched
+    assert len(compared) >= 10
+    # The exemption stays narrow: only the near-coincident junctions, and fewer of them than compared ones.
+    exempt = {r["landmark_id"] for r in whole} & near
+    assert exempt and len(exempt) < len({r["landmark_id"] for r in compared})
+
+
 def test_unknown_view_keys_are_rejected(tmp_path, monkeypatch):
     params = _world(tmp_path, {"slices": 3})
     module = _script("visualize_slices")
