@@ -94,7 +94,7 @@ edge list is in §1 of the Phase 3 plan.
 
 DoWhy-GCM is built to fit mechanisms on a static graph and answer interventional, counterfactual and similar queries against it — it isn't natively a recursive filter. The fit here is: **fit the within-slice mechanisms once**, then **write the slice-to-slice chaining as a surrounding loop** that feeds each posterior `(x_t, P_t, I_t)` in as the next slice's evidence.
 
-Within the slice, only N4 is fitted. GCM answers the identity query "how likely is this detection if it is landmark k", `do(L_d = k)`. N1, N2 and N5 are deterministic mechanisms in the same graph, and N5 is where the MAP query of §3.1 is answered, by least squares under each association hypothesis. The loop is custom code; GCM never holds the whole flight.
+Within the slice, only N4 is fitted. GCM answers the identity query "how likely is this detection if it is landmark k", `do(κ_d = k)` (κ_d: detection d's identity; symbols in the Phase 3 plan §6.1). N1, N2 and N5 are deterministic mechanisms in the same graph, and N5 is where the MAP query of §3.1 is answered, by least squares under each association hypothesis. The loop is custom code; GCM never holds the whole flight.
 
 ---
 

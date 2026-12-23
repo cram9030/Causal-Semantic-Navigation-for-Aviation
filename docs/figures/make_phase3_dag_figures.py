@@ -118,7 +118,7 @@ def slice_dag() -> None:
     s.box(620, 110, 190, 65, "ext", "Pinned manifest M_{w}", ["roads, FOCWIDTH, junctions"])
     s.box(960, 110, 220, 65, "ext", "Phase 2 noise priors", ["P_{D}, λ_{FP}, class swap"])
     s.box(730, 685, 220, 70, "latent", "True state x_{t}", ["(known only in simulation)"])
-    s.box(1000, 690, 180, 60, "ext", "Camera image I_{t}")
+    s.box(1000, 690, 180, 60, "ext", "Camera image 𝓘_{t}")
 
     # The five slice nodes.
     s.box(310, 285, 240, 90, "det", "N1 Predict", ["x̂_{t}, Σ̂_{t}, arc length s_{t}"], "deterministic")
@@ -198,9 +198,9 @@ def chain_dag() -> None:
         s.path(f"M{x + w},{y + h / 2} L{nx},{y + h / 2}")
 
     for cx, image, manifest, kind in (
-        (325, "image I_{t-1}", "manifest M_{w}", "ext"),
-        (825, "image I_{t}", "manifest M_{w}", "ext"),
-        (1325, "image I_{t+1}", "manifest M_{w+1}", "ext"),
+        (325, "image 𝓘_{t-1}", "manifest M_{w}", "ext"),
+        (825, "image 𝓘_{t}", "manifest M_{w}", "ext"),
+        (1325, "image 𝓘_{t+1}", "manifest M_{w+1}", "ext"),
     ):
         s.box(cx - 165, 215, 150, 55, kind, image)
         s.box(cx + 15, 215, 160, 55, kind, manifest)

@@ -4,7 +4,8 @@
 camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
 of the slice's evidence: N3 Stage B, the expected candidate features and the N2
 lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is the mathematical reference they are implemented against.
-Three of its choices are still marked **pending confirmation**; §12 lists them.
+Its open choices are marked **pending confirmation**; §12 lists them, including
+the definitions the notation pass of §6.1 had to supply.
 
 | Node | Built | Missing |
 |---|---|---|
@@ -77,11 +78,12 @@ images still have the full graph.
 |---|---|---|---|---|---|
 | N1 | Predict x(t) | x_{t-1}, P_{t-1}, I_{t-1} (previous slice); Δt; attitude a_t | x̂_t, Σ̂_t, arc length s_t | constant-velocity arc-length progress along the active trajectory (§6.2) | no (core decision 5) |
 | N2 | Possible roads | x̂_t, Σ̂_t; a_t; pinned manifest M_w | candidate set C_t with attributes and known geometry | lookup: M_w ∩ dilated FOV (§6.3) | no (core decision 3) |
-| N3 | Mask2Former (feature side) | camera image I_t; x̂_t, a_t | features f_t (metric, via ĥ_t); pixel observations u_d | Mask2Former + deterministic extraction (§5, §6.4) | no (network trained in Phase 2) |
+| N3 | Mask2Former (feature side) | camera image 𝓘_t; x̂_t, a_t | features f_t (metric, via ĥ_t); pixel observations u_d | Mask2Former + deterministic extraction (§5, §6.4) | no (network trained in Phase 2) |
 | N4 | Mask2Former match | f_t; C_t attributes; x̂_t, Σ̂_t; Phase 2 noise priors | per-detection identity posteriors π_{d,k}; K-best association hypotheses θ with P(θ \| f) | class-tied noise and detection mechanisms (§6.5) | **yes**: DoWhy-GCM |
 | N5 | Posterior x(t) = localization reconstruction | hypotheses from N4; u_d from N3; known geometry of C_t from N2; x̂_t, Σ̂_t, a_t from N1 | **state** x_t, P_t; **integrity** I_t ∈ {0, 1}, P_CA, PL_t | per-hypothesis least squares, hypothesis weights, integrity tests (§6.6) | no |
 
-The **true state** x_t^true is a latent parent of the image. It is known only
+Symbols are defined in §6.1. The camera image is 𝓘_t; I_t is always the
+integrity flag. The **true state** x_t^true is a latent parent of the image. It is known only
 in simulation, where it is used to fit N4 (§7).
 
 ### Edges
@@ -93,7 +95,7 @@ in simulation, where it is used to fit N4 (§7).
 | N1 | N2 | x̂_t, Σ̂_t (where to look, and how far to widen the search) |
 | manifest M_w | N2 | candidate landmarks and their CSJ attributes |
 | N1 | N3 | ĥ_t (meters-per-pixel scale), x̂_t, a_t (projection) |
-| image I_t | N3 | pixels |
+| image 𝓘_t | N3 | pixels |
 | N2 | N4 | candidate attributes (FOCWIDTH, bearing, position, legs) |
 | N3 | N4 | features f_d |
 | noise priors | N4 | P_D, λ_FP, class-swap Dirichlet (conjugate priors) |
@@ -373,26 +375,179 @@ Not built yet. What it has to settle:
 
 ## 6. Mathematical formulation
 
-This is the reference for implementation. Equations use GitHub math.
+This is the reference for implementation. Equations use GitHub math. §6.1
+defines every symbol used in §6; each later subsection repeats, under its
+equations, the definitions it relies on, so a subsection can be read on its
+own.
 
 ### 6.1 Notation, frames and units
 
+**Conventions.**
+- **Time.** $`t`$ is the slice index (an integer count, not seconds). Slice
+  $`t`$ is one camera frame and one pass through N1-N5.
+- **Frames.** Each slice computes in its own **slice frame**: a local ENU frame
+  (east, north, up; meters) whose origin is the ground point directly below the
+  prediction $`\hat{x}_t`$, at height 0 on the WGS84 ellipsoid
+  (`SlicePose.frame`). So $`\hat{x}_t = (0, 0, \hat{h}_t)`$ in its own slice
+  frame, and every height is WGS84 ellipsoidal. Anything carried between slices
+  (the state, the manifest) is stored in WGS84 and converted into the next
+  slice's frame on arrival.
+- **Accents.** A hat ($`\hat{x}`$) is N1's prediction. A tilde
+  ($`\tilde{x}`$) is N5's solution under one association hypothesis. No accent
+  on $`x_t`$ means the output state of slice $`t`$; $`x_t^{\mathrm{true}}`$ is
+  the true state, known only in simulation.
+- **Subscripts on features.** $`d`$ is an observed detection; $`k`$ a
+  candidate landmark (road or intersection); $`j`$ a candidate intersection
+  when it must be one. "obs" marks a value measured from the image; the same
+  letter without "obs" and with a candidate subscript is the value the manifest
+  predicts.
+- **Horizontal part.** $`(\cdot)_{EN}`$ keeps the east and north components of
+  a vector, and $`\Sigma_{EN}`$, $`P^{EN}`$ the upper-left 2 × 2 block of a
+  3 × 3 covariance.
+- **Bearings** are degrees clockwise from north. A road bearing has no
+  direction of travel, so it lies in $`[0^\circ, 180^\circ)`$
+  (`geometry/polyline.py`, the owner of this rule).
+- **Vectors and matrices** are bold or capital; $`\lVert v \rVert`$ is the
+  Euclidean norm, $`\lVert v \rVert^2_{A} = v^{\top} A v`$, $`|A|`$ the
+  determinant, $`\lambda_{\max}(A)`$ the largest eigenvalue.
+
+**Indices and sets.**
+
 | Symbol | Meaning | Units / frame | Source |
 |---|---|---|---|
-| $`x = (e, n, h)`$ | aircraft state | m, the slice frame: ENU anchored on the ground below $`\hat{x}_t`$ (`SlicePose.frame`, origin height 0, so $`h`$ is ellipsoidal); converted to WGS84 at N5's output | estimated |
-| $`s`$ | arc length along the active trajectory $`\tau`$ | m | N1 |
-| $`a_t`$ | attitude (roll, pitch, yaw) | deg | AHRS / trajectory tangent; known |
-| $`z_g(e, n)`$ | ground elevation | m, same vertical reference as $`h`$ | 3DEP |
-| $`h^{\mathrm{AGL}} = h - z_g(e, n)`$ | height above ground | m | derived |
-| $`M_w`$ | pinned manifest of window $`w`$ | WGS84 storage, ENU for math | Phase 1 |
-| $`\mathcal{C}_k,\ W_k = 0.3048\,\mathrm{FOCWIDTH}_k,\ \beta_k`$ | centerline, width, bearing of road $`k`$ | ENU m, m, deg mod 180 | manifest |
-| $`q_j,\ L_j`$ | position and leg count of intersection $`j`$ | ENU m, count | manifest |
-| $`N_x, N_y`$; HFOV, VFOV | sensor size; field of view | px; deg | `conops.camera` |
-| $`r_{\mathrm{tube}},\ r_{\mathrm{vert}}`$ | lateral and vertical containment radius (95 %) | m | `conops` (swept, never hardcoded) |
-| $`d`$ | detection index in frame $`t`$ | n/a | N3 |
-| $`u_d`$ | pixel observations of detection $`d`$ | px | N3 |
-| $`f_d`$ | metric features of detection $`d`$ | m, deg, count | N3 |
-| $`\theta`$ | association hypothesis | n/a | N4 |
+| $`t`$ | slice index | count | filter loop |
+| $`w`$ | trajectory window whose manifest is active at slice $`t`$ | n/a | `SliceBuilder.manifest_for` (by arc length) |
+| $`d \in D_t`$ | detection index; $`D_t`$ = all detections in frame $`t`$ (road and intersection instances from Stage A) | n/a | N3 |
+| $`k \in C_t`$ | candidate landmark index; $`C_t = R_t \cup Q_t`$ | n/a | N2 |
+| $`R_t,\ Q_t`$ | candidate roads, candidate intersections | n/a | N2 |
+| $`j \in Q_t`$ | a candidate that is an intersection | n/a | N2 |
+| $`\varnothing`$ | "no landmark": the detection is a false positive | n/a | N4 |
+| $`i`$ | cross-section index along a road detection (Stage A, every 4 px) | n/a | N3 |
+| $`m = 1, \dots, n_d`$ | sample-point index along road detection $`d`$'s fitted centerline | n/a | N3 |
+| $`\theta,\ \Theta_K`$ | one association hypothesis; the $`K`$ most probable hypotheses | n/a | N4 |
+
+**State, prediction and trajectory.**
+
+| Symbol | Meaning | Units / frame | Source |
+|---|---|---|---|
+| $`x = (e, n, h)`$ | an aircraft position: east, north, ellipsoidal height | m, slice frame | n/a |
+| $`x_t,\ P_t`$ | slice $`t`$'s state estimate and its 3 × 3 covariance | m, m²; WGS84 at output | N5 |
+| $`I_t \in \{0, 1\}`$ | slice $`t`$'s integrity flag (1 = the estimate may be used) | n/a | N5 |
+| $`\hat{x}_t = (0, 0, \hat{h}_t),\ \hat{\Sigma}_t`$ | prediction and its covariance | m, m², slice frame | N1 |
+| $`x_t^{\mathrm{true}}`$ | true position (simulation only) | m, slice frame | `csnav.sim` |
+| $`\tau`$ | active trajectory: the planned route being flown, or the generated transition path during a transition | WGS84 | scenario |
+| $`s_t`$ | arc length along $`\tau`$ at slice $`t`$ | m | N1 |
+| $`\tau(s)`$ | point of $`\tau`$ at arc length $`s`$ (`Trajectory.point_at`) | WGS84 | trajectory |
+| $`\Pi_\tau(x)`$ | arc length of the point of $`\tau`$ nearest $`x`$'s horizontal position (`Trajectory.project`) | m | trajectory |
+| $`v_\tau(s)`$ | scheduled ground speed at arc length $`s`$ (`Trajectory.speed_at`) | m/s | trajectory |
+| $`\Delta t`$ | time between slices $`t-1`$ and $`t`$ | s | camera rate |
+| $`r_{\mathrm{tube}},\ r_{\mathrm{vert}}`$ | lateral and vertical 95 % containment radii of the flight tube | m | `conops` (swept, never hardcoded) |
+| $`\sigma_{\mathrm{lat}},\ \sigma_{\mathrm{v}}`$ | per-axis standard deviations of the prediction, horizontal and vertical | m | N1, from the radii |
+| $`a_t`$ | attitude: roll (right wing down +), pitch (nose up +), yaw (heading, clockwise from north) | deg | AHRS; at first the trajectory tangent heading, wings level |
+| $`z_g`$ | ground height below $`\hat{x}_t`$, one flat plane per frame | m, ellipsoidal | 3DEP via `geometry/vertical.py` |
+| $`h^{\mathrm{AGL}} = h - z_g`$ | height above ground of position $`x`$; $`\hat{h}^{\mathrm{AGL}}_t = \hat{h}_t - z_g`$ | m | derived |
+| $`\operatorname{nadir}(x) = (e, n)`$ | ground point directly below $`x`$; $`\operatorname{nadir}(\hat{x}_t) = (0, 0)`$ | m, slice frame | derived |
+
+**Camera and projection.**
+
+| Symbol | Meaning | Units / frame | Source |
+|---|---|---|---|
+| $`\mathcal{I}_t`$ | the camera image of slice $`t`$ | pixels | camera |
+| $`N_x, N_y`$ | image width and height | px | `conops.camera` |
+| HFOV, VFOV | horizontal and vertical field of view | deg | `conops.camera` |
+| $`f_x, f_y`$ | focal lengths | px | derived (§6.4) |
+| $`c_x, c_y`$ | principal point, the image centre $`((N_x - 1)/2, (N_y - 1)/2)`$ | px | `Camera.intrinsics` |
+| $`\mathbf{u} = (u, v)`$ | a pixel position: column (right +), row (down +) | px | image |
+| $`R_{\mathrm{ENU}\leftarrow\mathrm{body}}(a)`$ | rotation from the body frame (forward, right, down) to ENU, given attitude $`a`$ | n/a | `Camera` |
+| $`R_{\mathrm{body}\leftarrow\mathrm{cam}}`$ | camera mounting: rotation from camera axes (image right, image down, boresight) to body axes; nadir by default | n/a | `SensorPose` |
+| $`\mathbf{r}(\mathbf{u}; a)`$ | direction of the ray through pixel $`\mathbf{u}`$, ENU; $`r_z`$ its up component | n/a | §6.4 |
+| $`\pi^{-1}(\mathbf{u}; x, a)`$ | ground point seen at pixel $`\mathbf{u}`$ from position $`x`$ with attitude $`a`$ (`Camera.pixel_to_ground`) | m, slice frame | §6.4 |
+| $`\mu`$ | distance along a ray to the ground, in units of $`\lVert\mathbf{r}\rVert`$ | n/a | §6.4 |
+| $`g(\mathbf{u}; x, a)`$ | ground sample distance at pixel $`\mathbf{u}`$ (`Camera.gsd_at`) | m/px | §6.4 |
+| $`g_t`$ | $`g`$ at the image centre for $`(\hat{x}_t, a_t)`$ | m/px | §6.5 |
+| $`F,\ A_t`$ | ground footprint of the frame (polygon), and its area | m, m² | N2 |
+| $`\mathcal{B}(r),\ \oplus,\ F^{+}`$ | disc of radius $`r`$; Minkowski sum (buffer); $`F \oplus \mathcal{B}(r_{\mathrm{tube}})`$, the footprint widened by the tube | m | N2 |
+
+**Manifest and candidates.**
+
+| Symbol | Meaning | Units / frame | Source |
+|---|---|---|---|
+| $`M_w`$ | pinned manifest of window $`w`$ | WGS84 storage, slice frame for math | Phase 1 |
+| $`\ell`$ | one landmark (road or intersection) in $`M_w`$; $`\operatorname{geom}(\ell)`$ its centerline or point | slice frame | manifest |
+| $`\mathcal{C}_k`$ | centerline of candidate road $`k`$ (`ManifestLandmark.parts`) | m, slice frame | manifest |
+| $`W_k = 0.3048\,\mathrm{FOCWIDTH}_k`$ | curb-to-curb width of road $`k`$ (`FOCWIDTH` is in feet) | m | manifest |
+| $`\beta_k`$ | bearing of $`\mathcal{C}_k`$ at its foot point (the point of $`\mathcal{C}_k`$ nearest $`\operatorname{nadir}(\hat{x}_t)`$, same rule as $`p_d`$) | deg, $`[0, 180)`$ | expected features |
+| $`\mathbf{n}_k`$ | unit normal of $`\mathcal{C}_k`$ at the foot point: the tangent turned 90° counter-clockwise | unit, EN | expected features |
+| $`o_k(x)`$ | signed perpendicular distance from $`\operatorname{nadir}(x)`$ to $`\mathcal{C}_k`$, positive along $`\mathbf{n}_k`$ | m | expected features (`offset_m`) |
+| $`q_j`$ | position of candidate intersection $`j`$ | m, EN, slice frame | manifest |
+| $`L_j`$ | leg count of candidate intersection $`j`$ (`ManifestIntersection.legs`, `data/street_topology.py`) | count | manifest |
+
+**Observed features (N3).**
+
+| Symbol | Meaning | Units / frame | Source |
+|---|---|---|---|
+| $`u_d`$ | all pixel observations of detection $`d`$: the sample points $`\mathbf{u}_{d,m}`$, the cross-section edge pairs $`\mathbf{u}^{\pm}_{d,i}`$, or the circle centre $`\bar{\mathbf{u}}_d`$ | px | Stage A |
+| $`\mathbf{u}_{d,m}`$ | $`m`$-th sample point on road $`d`$'s fitted centerline | px | Stage A |
+| $`\mathbf{u}^{+}_{d,i},\ \mathbf{u}^{-}_{d,i}`$ | the two edge points of cross-section $`i`$ (`RoadObservation.width_sections_px`) | px | Stage A |
+| $`\bar{\mathbf{u}}_d`$ | centre of the circle fitted to intersection $`d`$'s disc outline | px | Stage A |
+| $`\hat{\mathcal{C}}_d`$ | road $`d`$'s centerline projected to the ground through $`\hat{x}_t`$ | m, slice frame | Stage B |
+| $`p_d`$ | foot point: the point of $`\hat{\mathcal{C}}_d`$ nearest nadir, on the straight continuation past a free end if needed (`line_foot`) | m, EN | Stage B |
+| $`\mathbf{n}_d`$ | unit normal of $`\hat{\mathcal{C}}_d`$ at $`p_d`$ (tangent turned 90° counter-clockwise) | unit, EN | Stage B |
+| $`f_d`$ | metric features of detection $`d`$: $`(W^{\mathrm{obs}}_d, o^{\mathrm{obs}}_d, \beta_d, \mathrm{score}_d)`$ for a road, $`(q^{\mathrm{obs}}_d, \mathrm{legs}_d, \mathrm{score}_d)`$ for an intersection; $`f = (f_d)_{d \in D_t}`$ | m, deg, count | Stage B |
+| $`W^{\mathrm{obs}}_d`$ | observed road width | m | Stage B |
+| $`o^{\mathrm{obs}}_d`$ | signed perpendicular distance from nadir to $`\hat{\mathcal{C}}_d`$, positive along $`\mathbf{n}_d`$ | m | Stage B |
+| $`\beta_d`$ | bearing of $`\hat{\mathcal{C}}_d`$ at its foot point | deg, $`[0, 180)`$ | Stage B |
+| $`q^{\mathrm{obs}}_d`$ | observed intersection position | m, EN | Stage B |
+| $`\mathrm{legs}_d`$ | observed leg count: directions in which touching centerlines leave the fitted circle, merged within 15° | count | Stage A |
+| $`\mathrm{score}_d`$ | Mask2Former instance score (`PanopticInstance.score`) | $`[0, 1]`$ | Mask2Former |
+| $`\rho_h = \hat{h}^{\mathrm{AGL}}_t / h^{\mathrm{AGL}}_t`$ | scale error of the prediction: predicted over true height above ground | ratio | §6.4 |
+
+**N4: identity and association.**
+
+| Symbol | Meaning | Units | Source |
+|---|---|---|---|
+| $`\kappa_d \in C_t \cup \{\varnothing\}`$ | identity of detection $`d`$ (latent) | n/a | N4 |
+| $`do(\kappa_d = k)`$ | intervention: set detection $`d`$'s identity to $`k`$ | n/a | GCM |
+| $`\varepsilon_W;\ \xi_W, \omega_W, \alpha_W`$ | width noise; its skew-normal location, scale and shape | m, m, n/a | fitted |
+| $`\varepsilon_o,\ \sigma_o`$ | offset noise and its standard deviation | m | fitted |
+| $`\varepsilon_\beta,\ \sigma_\beta`$ | bearing noise (wrapped normal, period 180°) and its standard deviation | deg | fitted |
+| $`\varepsilon_q,\ \Sigma_q`$ | intersection-position noise and its 2 × 2 covariance | m, m² | fitted |
+| $`\Lambda`$ | leg-count confusion matrix: $`\Lambda[L, l] = P(\mathrm{legs}_d = l \mid L_j = L)`$ | probability | fitted |
+| $`p_W,\ p_\beta,\ p_s,\ p_{\mathrm{clutter}}`$ | densities: width, bearing, score, and the features of a false positive | per unit of their argument | fitted (§6.5) |
+| $`P_D(k)`$ | probability that candidate $`k`$, inside the footprint, is detected with its own class | probability | Phase 2 priors + simulation |
+| $`a_D, b_D`$ | Beta parameters of $`P_D`$ | counts | Phase 2 priors |
+| $`\lambda_{\mathrm{FP}}`$ | false-positive rate per unit ground area, per class | 1/m² | Phase 2 priors (stored per km²) |
+| $`a_{\mathrm{FP}}, b_{\mathrm{FP}}`$ | Gamma shape and rate of $`\lambda_{\mathrm{FP}}`$ | count, m² | Phase 2 priors |
+| $`\pi_{d,k}`$ | per-detection identity posterior (diagnostic) | probability | N4 |
+| $`\theta(d)`$ | the identity hypothesis $`\theta`$ gives detection $`d`$ | n/a | N4 |
+| $`\theta(D_t)`$ | the candidates $`\theta`$ assigns to some detection | n/a | N4 |
+| $`T(\theta),\ \epsilon_T`$ | topology factor and its penalty for an inconsistent hypothesis | n/a | N4, config |
+| $`G_{d,k},\ \gamma_G`$ | gate (1 if candidate $`k`$ is admissible for detection $`d`$) and its threshold in standard deviations | n/a | N4, config |
+| $`K`$ | number of hypotheses kept | count | config |
+
+**N5: localization and integrity.**
+
+| Symbol | Meaning | Units | Source |
+|---|---|---|---|
+| $`J_\theta(x)`$ | least-squares cost of position $`x`$ under hypothesis $`\theta`$ | dimensionless | N5 |
+| $`d_\perp(p, \mathcal{C})`$ | shortest distance from ground point $`p`$ to curve $`\mathcal{C}`$ | m | N5 |
+| $`\sigma_\perp`$ | standard deviation of one projected centerline point's distance from the true centerline | m | N5 |
+| $`\tilde{x}_\theta,\ P_\theta`$ | $`J_\theta`$'s minimizer and its covariance | m, m² | N5 |
+| $`H_\theta,\ \Omega_\theta`$ | Jacobian of $`\theta`$'s stacked measurement residuals; their inverse covariance | n/a | N5 |
+| $`w_\theta,\ \theta^\star`$ | normalized weight of hypothesis $`\theta`$; the most probable hypothesis | probability | N5 |
+| $`P_{\mathrm{CA}}`$ | probability that the landmarks were identified correctly | probability | N5 |
+| $`\mathrm{PL}_t`$ | horizontal protection level | m | N5 |
+| $`\mathrm{AL}`$ | horizontal alert limit (`integrity.alert_limit_m`) | m | `conops` |
+| $`\epsilon_{\mathrm{CA}}`$ | allowed probability of a wrong association (`integrity.epsilon_ca`) | probability | `conops` |
+| $`K_{\mathrm{md}}`$ | missed-detection multiplier on a standard deviation (`integrity.k_md`) | n/a | `conops` |
+| $`w_{\min}`$ | weight below which a hypothesis is ignored in the protection level (`integrity.w_min`) | probability | `conops` |
+| $`\alpha_{\mathrm{fa}}`$ | false-alarm probability of the residual test (`integrity.alpha`) | probability | `conops` |
+| $`\nu_\theta`$ | degrees of freedom of $`J_\theta`$ at its minimum | count | N5 |
+
+**Standard quantities.** $`\chi^2_{\nu, p}`$ is the $`p`$ quantile of the
+chi-square distribution with $`\nu`$ degrees of freedom; $`\mathcal{N}(y; \mu,
+\Sigma)`$ the normal density at $`y`$; $`\mathbb{E}[\cdot]`$ the mean of a
+distribution; $`\mathbf{1}[\cdot]`$ is 1 when its condition holds, else 0.
 
 ### 6.2 N1 Predict (deterministic)
 
@@ -402,7 +557,7 @@ $`\tau`$, and then advanced at the scheduled speed:
 ```math
 s_{t-1} = \Pi_\tau\!\left(x_{t-1}\right), \qquad
 s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
-\hat{x}_t = \mathrm{ENU}_w\!\big(\tau(s_t)\big)
+\hat{x}_t = \tau(s_t)
 ```
 
 ```math
@@ -411,11 +566,25 @@ s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
 \sigma_{\mathrm{v}} = \frac{r_{\mathrm{vert}}}{1.960}
 ```
 
-Here:
-- $`\Pi_\tau`$ is `Trajectory.project` (closest arc length);
-- $`v_\tau`$ is `Trajectory.speed_at`;
-- $`\tau(s)`$ is `Trajectory.point_at`;
-- during a transition, $`\tau`$ is the active generated transition path.
+Where:
+- $`x_{t-1}`$ is the previous slice's state (WGS84). Only its horizontal
+  position is used, by the projection.
+- $`\Pi_\tau`$ is `Trajectory.project`, the arc length of the nearest point of
+  $`\tau`$; $`v_\tau`$ is `Trajectory.speed_at`, the scheduled ground speed
+  (m/s); $`\tau(s)`$ is `Trajectory.point_at`, which includes the planned height.
+- $`\Delta t`$ is the time since slice $`t-1`$ (s).
+- $`\hat{x}_t`$ is computed in WGS84, and defines the slice frame: in it,
+  $`\hat{x}_t = (0, 0, \hat{h}_t)`$.
+- $`\hat{\Sigma}_t`$ is diagonal in (east, north, up). $`\sigma_{\mathrm{lat}}`$
+  makes $`r_{\mathrm{tube}}`$ the 95 % radius of a circular 2-D normal:
+  $`\chi^2_{2,0.95} = 5.991`$, the 95 % point of a chi-square with 2 degrees of
+  freedom, and $`\sqrt{5.991} = 2.448`$. $`\sigma_{\mathrm{v}}`$ makes
+  $`\pm r_{\mathrm{vert}}`$ a two-sided 95 % interval of a 1-D normal (1.960).
+- During a transition, $`\tau`$ is the active generated transition path.
+
+The node also receives $`P_{t-1}`$ and $`I_{t-1}`$. The first implementation
+does not use $`P_{t-1}`$: $`\hat{\Sigma}_t`$ is the tube's containment prior,
+whatever the previous covariance was.
 
 **Pending confirmation (§12, item 1).** If $`I_{t-1} = 0`$, the previous
 estimate is not trusted, and N1 coasts on the previous prediction instead:
@@ -424,10 +593,21 @@ $`x_{t-1} \leftarrow \hat{x}_{t-1}`$.
 ### 6.3 N2 Possible roads (deterministic lookup)
 
 ```math
-F(\hat{x}_t, a_t) = \text{camera ground footprint},\qquad
+F = \big\{\pi^{-1}(\mathbf{u}; \hat{x}_t, a_t) : \mathbf{u} \in \text{image}\big\},\qquad
 F^{+} = F \oplus \mathcal{B}(r_{\mathrm{tube}}),\qquad
 C_t = \{\ell \in M_w : \operatorname{geom}(\ell) \cap F^{+} \neq \varnothing\}
 ```
+
+Where:
+- $`F`$ is the ground footprint: the polygon of ground points the camera sees
+  from the predicted position $`\hat{x}_t`$ with attitude $`a_t`$
+  ($`\pi^{-1}`$ is defined in §6.4). $`A_t`$ is its area (m²).
+- $`\mathcal{B}(r)`$ is the disc of radius $`r`$ centred on the origin, and
+  $`\oplus`$ the Minkowski sum, so $`F^{+}`$ is $`F`$ buffered by
+  $`r_{\mathrm{tube}}`$: every ground point the camera could see from anywhere
+  in the tube around $`\hat{x}_t`$.
+- $`\ell`$ ranges over the landmarks of the pinned manifest $`M_w`$, and
+  $`\operatorname{geom}(\ell)`$ is a road's centerline or an intersection's point.
 
 $`C_t`$ splits into candidate roads $`R_t`$ and intersections $`Q_t`$. This is
 `LandmarkManifest.query` / `query_intersections` with the dilated footprint.
@@ -442,130 +622,187 @@ picks the window manifest by arc length.
 
 ### 6.4 N3 Features: pixel to ground through the predicted state
 
-Camera intrinsics and the ray through pixel $`u = (u, v)`$:
+Camera intrinsics and the ray through pixel $`\mathbf{u} = (u, v)`$:
 
 ```math
 f_x = \frac{N_x}{2\tan(\mathrm{HFOV}/2)},\quad
 f_y = \frac{N_y}{2\tan(\mathrm{VFOV}/2)},\quad
-\mathbf{r}(u; a) = R_{\mathrm{ENU}\leftarrow\mathrm{body}}(a)\, R_{\mathrm{body}\leftarrow\mathrm{cam}}
+\mathbf{r}(\mathbf{u}; a) = R_{\mathrm{ENU}\leftarrow\mathrm{body}}(a)\, R_{\mathrm{body}\leftarrow\mathrm{cam}}
 \begin{bmatrix} (u - c_x)/f_x \\ (v - c_y)/f_y \\ 1 \end{bmatrix}
 ```
+
+Where:
+- $`f_x, f_y`$ are the focal lengths in pixels, from the image size
+  $`N_x \times N_y`$ and the fields of view; $`(c_x, c_y)`$ is the image centre.
+- The column vector is the ray in camera axes (image right, image down,
+  boresight). $`R_{\mathrm{body}\leftarrow\mathrm{cam}}`$ turns it into body
+  axes (forward, right, down) for the camera's mounting, and
+  $`R_{\mathrm{ENU}\leftarrow\mathrm{body}}(a)`$ into ENU for attitude $`a`$
+  (body to north-east-down by yaw, pitch and roll, then NED to ENU).
+- $`\mathbf{r}`$ is not normalized; $`r_z`$ is its up component.
 
 Ground intersection (ENU, up positive, so $`r_z < 0`$ for a down-looking ray),
 and the local ground sample distance:
 
 ```math
-\pi^{-1}(u; x, a) = x + \lambda\,\mathbf{r}(u; a),\quad
-\lambda = \frac{z_g - h}{r_z(u; a)};\qquad
-g(u; x, a) = \left\lVert \frac{\partial \pi^{-1}}{\partial u} \right\rVert
+\pi^{-1}(\mathbf{u}; x, a) = \big(x + \mu\,\mathbf{r}(\mathbf{u}; a)\big)_{EN},\quad
+\mu = \frac{z_g - h}{r_z(\mathbf{u}; a)};\qquad
+g(\mathbf{u}; x, a) = \sqrt{\left| \det \frac{\partial \pi^{-1}(\mathbf{u}; x, a)}{\partial \mathbf{u}} \right|}
 \ \xrightarrow{\ \text{nadir}\ }\ \frac{h^{\mathrm{AGL}}}{f_x} = \frac{2\,h^{\mathrm{AGL}}\tan(\mathrm{HFOV}/2)}{N_x}
 ```
+
+Where:
+- $`x = (e, n, h)`$ is the camera position the pixel is projected from, and
+  $`a`$ the attitude.
+- $`\mu > 0`$ is the distance along the ray, in units of $`\lVert\mathbf{r}\rVert`$,
+  at which it reaches the ground plane at height $`z_g`$.
+- $`\pi^{-1}`$ returns the east-north ground point (m, slice frame). Its
+  inverse, $`\pi`$, maps a ground point to a pixel (`Camera.ground_to_pixel`).
+- $`\partial \pi^{-1} / \partial \mathbf{u}`$ is the 2 × 2 Jacobian of the
+  ground point with respect to the pixel, so $`g`$ is the square root of the
+  ground area one pixel covers (m/px): the pixel size for a nadir camera, the
+  geometric mean of the two axes off nadir. "Nadir" means level attitude and a
+  straight-down camera.
 
 Observed features of detection $`d`$, always evaluated at the **predicted**
 state $`\hat{x}_t`$:
 
 ```math
 \begin{aligned}
-W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,\left\lVert \pi^{-1}(u^{+}_{d,i}; \hat{x}_t, a_t) - \pi^{-1}(u^{-}_{d,i}; \hat{x}_t, a_t) \right\rVert\,\right] && \text{(m; stat = median or p75, chosen by V6)}\\
-o_d^{\mathrm{obs}} &= \text{signed}\perp\text{distance from } \operatorname{nadir}(\hat{x}_t) \text{ to } \pi^{-1}(u_d; \hat{x}_t, a_t) && \text{(m)}\\
-\beta_d &= \text{bearing of } \pi^{-1}(u_d; \hat{x}_t, a_t) \bmod 180^\circ && \text{(deg)}\\
-q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{u}_d; \hat{x}_t, a_t),\quad \mathrm{legs}_d = \#\text{ centerlines leaving the circle} && \text{(intersections)}
+\hat{\mathcal{C}}_d &= \pi^{-1}(\text{centerline}_d; \hat{x}_t, a_t) && \text{(the projected centerline)}\\
+W_d^{\mathrm{obs}} &= \operatorname{stat}_i\!\left[\,\left| \mathbf{n}_d^{\top}\big(\pi^{-1}(\mathbf{u}^{+}_{d,i}; \hat{x}_t, a_t) - \pi^{-1}(\mathbf{u}^{-}_{d,i}; \hat{x}_t, a_t)\big) \right|\,\right] && \text{(m)}\\
+o_d^{\mathrm{obs}} &= \mathbf{n}_d^{\top}\big(p_d - \operatorname{nadir}(\hat{x}_t)\big) && \text{(m)}\\
+\beta_d &= \text{bearing of the tangent of } \hat{\mathcal{C}}_d \text{ at } p_d,\ \text{in } [0^\circ, 180^\circ) && \text{(deg)}\\
+q_d^{\mathrm{obs}} &= \pi^{-1}(\bar{\mathbf{u}}_d; \hat{x}_t, a_t) && \text{(m, intersections)}\\
+\mathrm{legs}_d &= \#\{\text{directions in which touching centerlines leave the fitted circle, merged within } 15^\circ\} && \text{(count)}
 \end{aligned}
 ```
 
-Here $`u^{\pm}_{d,i}`$ are the two edge points of Stage A's cross-section
-$`i`$ (`RoadObservation.width_sections_px`).
+Where:
+- $`\text{centerline}_d`$ is Stage A's fitted centerline of road $`d`$ in
+  pixels; $`\hat{\mathcal{C}}_d`$ is that curve projected point by point.
+- $`p_d`$ is the **foot point**: the point of $`\hat{\mathcal{C}}_d`$ nearest
+  $`\operatorname{nadir}(\hat{x}_t)`$, on the straight continuation of the
+  curve if the nearest point lies past a free end (`geometry/polyline.line_foot`).
+- $`\mathbf{n}_d`$ is the unit normal of $`\hat{\mathcal{C}}_d`$ at $`p_d`$:
+  the tangent oriented to a bearing in $`[0^\circ, 180^\circ)`$, turned 90°
+  counter-clockwise. So $`o_d^{\mathrm{obs}}`$ is positive when the road lies
+  on $`\mathbf{n}_d`$'s side of nadir.
+- $`\mathbf{u}^{\pm}_{d,i}`$ are the two edge points of Stage A's cross-section
+  $`i`$ (`RoadObservation.width_sections_px`), and
+  $`\operatorname{stat}_i`$ is the median or the 75th percentile over all
+  cross-sections, chosen by V6.
+- $`\bar{\mathbf{u}}_d`$ is the centre of the circle Stage A fits to
+  intersection $`d`$'s disc outline (px).
+- The leg rule is the one the manifest's $`L_j`$ and the calibration reference
+  use (15° = `causal_model.features.leg_merge_deg`).
 
 **As built** (`scene_graph/metric.py`, `scene_graph/slice_pose.py`):
-- **The slice frame.** π⁻¹ runs in an ENU frame anchored on the ground below
-  $`\hat{x}_t`$, with the aircraft at $`(0, 0, \hat{h})`$ and nadir at the
-  origin. A frame anchored at the trajectory's first waypoint would add its
-  tangent-plane tilt to the camera geometry (tens of cm a few km out). It is
-  also the frame the simulator renders in. $`z_g`$ is the WGS84 ellipsoidal
-  ground height below $`\hat{x}_t`$, one flat plane per frame.
-- **Width** is the component of each chord along the road's local ground
-  normal, $`|\mathbf{n}_d^{\top}(\pi^{-1}(u^{+}) - \pi^{-1}(u^{-}))|`$. Stage A's
-  sections are perpendicular in the image, which off nadir is not
-  perpendicular on the ground; both ends still lie on the two parallel road
-  edges, so this component is the curb-to-curb width. At nadir it equals the
-  norm above. Median and p75 are both kept until V6 picks one.
-- **Offset, normal and bearing** are taken at the foot of the perpendicular
-  from nadir to the projected centerline, extended straight past a free end
-  (`geometry/polyline.line_foot`). The tangent is oriented to a bearing in
-  $`[0^\circ, 180^\circ)`$ and the normal is that tangent turned 90°
-  counter-clockwise. The expected features use the same function, so
-  $`o_d`$ and $`o_k`$ share a definition; `offset_along(n_k)` puts $`o_d`$ in
-  $`\mathbf{n}_k`$'s sign, which matters for bearings near 0°/180°.
+- **The slice frame.** π⁻¹ runs in the slice frame (§6.1), with the aircraft at
+  $`(0, 0, \hat{h}_t)`$ and nadir at the origin. A frame anchored at the
+  trajectory's first waypoint would add its tangent-plane tilt to the camera
+  geometry (tens of cm a few km out). It is also the frame the simulator
+  renders in. $`z_g`$ is the WGS84 ellipsoidal ground height below
+  $`\hat{x}_t`$, one flat plane per frame.
+- **Width** is the component of each chord along the road's ground normal
+  $`\mathbf{n}_d`$, as written above. Stage A's sections are perpendicular in
+  the image, which off nadir is not perpendicular on the ground; both ends
+  still lie on the two parallel road edges, so this component is the
+  curb-to-curb width. At nadir it equals the chord's length. Median and p75
+  are both kept until V6 picks one.
+- **Offset, normal and bearing** all come from the one foot point $`p_d`$. The
+  expected features use the same function, so $`o_d`$ and $`o_k`$ share a
+  definition; `offset_along(n_k)` puts $`o_d`$ in $`\mathbf{n}_k`$'s sign,
+  which matters for bearings near 0°/180°, where the two normals can point
+  opposite ways.
 - **No centerline** (Stage A's `poly_degree == 0`): the detection is passed on
   with nan width, bearing and offset, not filled in.
 - **Cut intersections.** With no reference at runtime, a junction is `cut`
   when its mask touches the border or its fitted circle reaches past it; its
   leg count may be low.
 - **How $`\hat{x}_t`$'s error enters** (exact on flat ground, any attitude, §10
-  test 4): every projected point is
-  $`\operatorname{nadir}(\hat{x}_t) + \rho_h\,(p - \operatorname{nadir}(x_t))`$
-  with $`\rho_h = \hat{h}^{\mathrm{AGL}} / h^{\mathrm{AGL}}`$. Widths and
-  distances from nadir scale by $`\rho_h`$; a horizontal error
-  $`\Delta = (\hat{x}_t - x_t)_{EN}`$ moves every point by exactly $`\Delta`$,
-  leaving $`o_d`$ unchanged, so $`o_d - o_k(\hat{x}_t) = \mathbf{n}_k^{\top}\Delta`$.
+  test 4): a ground point $`p`$ is seen at the projected position
+  $`\operatorname{nadir}(\hat{x}_t) + \rho_h\,\big(p - \operatorname{nadir}(x_t^{\mathrm{true}})\big)`$,
+  with $`\rho_h = \hat{h}^{\mathrm{AGL}}_t / h^{\mathrm{AGL}}_t`$ the predicted
+  over the true height above ground. Widths and distances from nadir scale by
+  $`\rho_h`$; a horizontal error $`\Delta = (\hat{x}_t - x_t^{\mathrm{true}})_{EN}`$
+  moves every point by exactly $`\Delta`$, leaving $`o_d`$ unchanged, so
+  $`o_d - o_k(\hat{x}_t) = \mathbf{n}_k^{\top}\Delta`$.
 
 ### 6.5 N4 Match / identity (fitted DoWhy-GCM mechanisms)
 
 **Latent identity.** Each detection $`d`$ has an identity
-$`L_d \in C_t \cup \{\varnothing\}`$, where $`\varnothing`$ means false
-positive. The true state $`x_t`$ is latent, with
-$`x_t \sim \mathcal{N}(\hat{x}_t, \hat{\Sigma}_t)`$.
+$`\kappa_d \in C_t \cup \{\varnothing\}`$: the candidate landmark it is, or
+$`\varnothing`$ for a false positive. The true state is latent, with
+$`x_t^{\mathrm{true}} \sim \mathcal{N}(\hat{x}_t, \hat{\Sigma}_t)`$.
 
-**Measurement mechanisms.** They are fitted per class, conditional on the
-true state, which simulation provides (§7):
+**Measurement mechanisms.** They are fitted per class (road, intersection),
+conditional on the true state, which simulation provides (§7). For a detection
+$`d`$ whose identity is road $`k`$, or intersection $`j`$:
 
 ```math
 \begin{aligned}
 W_d^{\mathrm{obs}} &= W_k\,\rho_h + \varepsilon_W,\quad \rho_h = \frac{\hat{h}_t^{\mathrm{AGL}}}{h_t^{\mathrm{AGL}}},\quad \varepsilon_W \sim \operatorname{SkewNormal}(\xi_W, \omega_W, \alpha_W)\\
-o_d^{\mathrm{obs}} &= o_k(\hat{x}_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t)_{EN} + \varepsilon_o,\quad \varepsilon_o \sim \mathcal{N}(0, \sigma_o^2)\\
-\beta_d &= \beta_k + \varepsilon_\beta,\quad \varepsilon_\beta \sim \text{wrapped }\mathcal{N}(0, \sigma_\beta^2)\\
-q_d^{\mathrm{obs}} &= q_j + (\hat{x}_t - x_t)_{EN} + \varepsilon_q,\quad \varepsilon_q \sim \mathcal{N}(0, \Sigma_q);\qquad
-P(\mathrm{legs}_d \mid L_j) = \Lambda[L_j, \mathrm{legs}_d]
+o_d^{\mathrm{obs}} &= o_k(\hat{x}_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t^{\mathrm{true}})_{EN} + \varepsilon_o,\quad \varepsilon_o \sim \mathcal{N}(0, \sigma_o^2)\\
+\beta_d &= \beta_k + \varepsilon_\beta,\quad \varepsilon_\beta \sim \text{wrapped }\mathcal{N}(0, \sigma_\beta^2)\ \text{(period } 180^\circ)\\
+q_d^{\mathrm{obs}} &= q_j + (\hat{x}_t - x_t^{\mathrm{true}})_{EN} + \varepsilon_q,\quad \varepsilon_q \sim \mathcal{N}(0, \Sigma_q)\\
+P(\mathrm{legs}_d = l \mid \kappa_d = j) &= \Lambda[L_j, l]
 \end{aligned}
 ```
 
-Here $`\mathbf{n}_k`$ is the unit normal of $`\mathcal{C}_k`$, and
-$`o_k(x)`$ is the signed perpendicular distance from $`\operatorname{nadir}(x)`$
-to $`\mathcal{C}_k`$.
+Where:
+- $`h_t^{\mathrm{AGL}}`$ is the true height above ground and
+  $`\hat{h}_t^{\mathrm{AGL}}`$ the predicted one, so $`\rho_h > 1`$ when the
+  prediction is too high, and roads then read too wide.
+- $`\varepsilon_W`$ is skew-normal because width error is one-sided (F2):
+  $`\xi_W`$ is its location (m), $`\omega_W`$ its scale (m) and $`\alpha_W`$
+  its shape (negative skews toward narrower readings, as occlusion does).
+- $`W_k`$, $`\beta_k`$, $`\mathbf{n}_k`$, $`o_k(x)`$, $`q_j`$ and $`L_j`$ are
+  the candidate's expected features (§6.1), computed from the manifest record
+  with the same foot-point rule as the observed ones.
+- $`\varepsilon_o`$, $`\varepsilon_\beta`$ and $`\varepsilon_q`$ are what is
+  left after the prediction error is removed: segmentation and extraction error.
+- $`\Lambda`$ is the leg-count confusion matrix. Row $`L`$ is the distribution
+  of observed counts for a junction with $`L`$ true legs, fitted from
+  simulated detections that are not `cut`.
 
 **Corrected in step 5** (checked against Stage B's tests): r3 had
 $`\rho_h = h/\hat{h}`$ and $`o_k(x_t)`$ in the offset mechanism. Projecting
 through $`\hat{x}_t`$ gives $`W_d = W_k\,\hat{h}^{\mathrm{AGL}}/h^{\mathrm{AGL}}`$
 (a prediction that is too high reads roads too wide), and
-$`o_d = o_k(x_t) = o_k(\hat{x}_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t)_{EN}`$;
-the gating term below already used the corrected form. Offsets and
-positions also scale by $`\rho_h`$ about nadir (§6.4 "as built"); the
-mechanisms above take $`\rho_h \approx 1`$ there. Step 6 decides whether to
-keep that factor, which is about 4 % at $`\sigma_v = 10`$ m and 250 m AGL.
+$`o_d = o_k(x_t^{\mathrm{true}}) = o_k(\hat{x}_t) + \mathbf{n}_k^{\top}(\hat{x}_t - x_t^{\mathrm{true}})_{EN}`$;
+the gate below already used the corrected form. Offsets and positions also
+scale by $`\rho_h`$ about nadir (§6.4 "as built"); the mechanisms above take
+$`\rho_h \approx 1`$ there. Step 6 decides whether to keep that factor, which
+is about 4 % at $`\sigma_v = 10`$ m and 250 m AGL.
 
 **Identity likelihood: the GCM interventional query.** For each candidate
-$`k`$, set $`do(L_d = k)`$ and marginalize the latent true state. This is
+$`k`$, set $`do(\kappa_d = k)`$ and marginalize the latent true state. This is
 done analytically for the linear-Gaussian terms and by GCM sampling for the
 rest:
 
 ```math
-p\!\left(f_d \mid do(L_d = k), \hat{x}_t\right)
-= \int p(f_d \mid L_d = k, x_t, \hat{x}_t)\ \mathcal{N}(x_t; \hat{x}_t, \hat{\Sigma}_t)\ dx_t
+p\!\left(f_d \mid do(\kappa_d = k), \hat{x}_t\right)
+= \int p(f_d \mid \kappa_d = k, x, \hat{x}_t)\ \mathcal{N}(x; \hat{x}_t, \hat{\Sigma}_t)\ dx
 ```
 
-For a road candidate this gives:
+Here $`x`$ is the integration variable, the possible true state;
+$`p(f_d \mid \kappa_d = k, x, \hat{x}_t)`$ is the product of the mechanisms
+above with $`x_t^{\mathrm{true}} = x`$.
+
+For a road candidate $`k \in R_t`$ this gives:
 
 ```math
-p(f_d \mid do(L_d=k)) \approx
+p(f_d \mid do(\kappa_d=k)) \approx
 p_W\!\left(W_d^{\mathrm{obs}} \mid W_k\right)\cdot
 \mathcal{N}\!\left(o_d^{\mathrm{obs}} - o_k(\hat{x}_t);\ 0,\ \sigma_o^2 + \mathbf{n}_k^{\top}\hat{\Sigma}_{EN}\mathbf{n}_k\right)\cdot
 p_\beta(\beta_d - \beta_k)\cdot p_s(\mathrm{score}_d \mid \text{real})
 ```
 
-For an intersection candidate:
+For an intersection candidate $`j \in Q_t`$:
 
 ```math
-p(f_d \mid do(L_d=j)) \approx
+p(f_d \mid do(\kappa_d=j)) \approx
 \mathcal{N}\!\left(q_d^{\mathrm{obs}} - q_j;\ 0,\ \Sigma_q + \hat{\Sigma}_{EN}\right)\cdot
 \Lambda[L_j, \mathrm{legs}_d]\cdot p_s(\mathrm{score}_d \mid \text{real})
 ```
@@ -573,42 +810,93 @@ p(f_d \mid do(L_d=j)) \approx
 For the false-positive hypothesis:
 
 ```math
-p(f_d \mid L_d = \varnothing) = p_{\mathrm{clutter}}(f_d)\cdot p_s(\mathrm{score}_d \mid \text{FP})
+p(f_d \mid \kappa_d = \varnothing) = \frac{1}{A_t}\,p_{\mathrm{clutter}}(f_d)\cdot p_s(\mathrm{score}_d \mid \text{FP})
 ```
+
+Where:
+- $`p_W(W \mid W_k) = \int \operatorname{SkewNormal}(W - W_k\rho;\ \xi_W, \omega_W, \alpha_W)\,p(\rho)\,d\rho`$
+  is the width density with the height error marginalized: $`p(\rho)`$ is the
+  distribution of $`\rho_h`$ when the true height is
+  $`\mathcal{N}(\hat{h}_t, \sigma_v^2)`$. For a road whose `FOCWIDTH` is
+  missing (drawn at the 6 m default) $`p_W \equiv 1`$: its width carries no
+  information.
+- $`\hat{\Sigma}_{EN}`$ is the horizontal block of $`\hat{\Sigma}_t`$, so
+  $`\mathbf{n}_k^{\top}\hat{\Sigma}_{EN}\mathbf{n}_k`$ is the prediction's
+  variance along the road's normal (`ExpectedRoad.offset_sigma_m` squared).
+- $`p_\beta`$ is the wrapped normal density of $`\varepsilon_\beta`$, evaluated
+  at the bearing difference wrapped to $`(-90^\circ, 90^\circ]`$.
+- $`p_s(\cdot \mid \text{real})`$ and $`p_s(\cdot \mid \text{FP})`$ are the
+  score densities of true and false detections of the detection's class.
+- $`p_{\mathrm{clutter}}`$ is the density of a false positive's other features
+  (width, bearing, leg count), and $`1/A_t`$ is a false positive's position
+  density, uniform over the footprint. Both are fitted on the false-positive
+  rows of the simulation (§7 item 4).
 
 **Priors from the Phase 2 noise priors** (testing priority 4), updated with
 flight-GSD simulation counts:
 
 ```math
-P_D(k \mid \hat{x}_t) = \mathbb{E}\!\left[\operatorname{Beta}(\alpha_D, \beta_D)\right]_{\text{class}(k),\ \text{bin}(W_k / g(\hat{x}_t))},\qquad
-\lambda_{\mathrm{FP}} = \mathbb{E}\!\left[\operatorname{Gamma}(\alpha_{\mathrm{FP}}, \beta_{\mathrm{FP}})\right],\qquad
-A_t = \operatorname{area}(F)
+P_D(k) = \mathbb{E}\!\left[\operatorname{Beta}(a_D, b_D)\right]_{\text{class}(k),\ \text{bin}(W_k / g_t)} = \frac{a_D}{a_D + b_D},\qquad
+\lambda_{\mathrm{FP}} = \mathbb{E}\!\left[\operatorname{Gamma}(a_{\mathrm{FP}}, b_{\mathrm{FP}})\right]_{\text{class}} = \frac{a_{\mathrm{FP}}}{b_{\mathrm{FP}}}
 ```
+
+Where:
+- $`a_D, b_D`$ are detected and missed counts (plus the prior's pseudo-counts)
+  for candidates of $`k`$'s class (road or intersection) in one bin of
+  expected size in pixels. A detection with the other class counts as missed.
+- $`g_t = g(c_x, c_y; \hat{x}_t, a_t)`$ is the ground sample distance at the
+  image centre, so $`W_k / g_t`$ is road $`k`$'s expected width in pixels;
+  $`\text{bin}(\cdot)`$ maps it to a scale bin. The Phase 2 priors have one
+  bin today (`native_6cm`); the flight-GSD bins come from simulation in step 6.
+- $`a_{\mathrm{FP}}`$ is the false-positive count and $`b_{\mathrm{FP}}`$ the
+  ground area it was counted over, so $`\lambda_{\mathrm{FP}}`$ is false
+  positives per m² of footprint, one rate per class, and
+  $`\lambda_{\mathrm{FP}} A_t`$ the expected number in a frame.
+
+**Gate.** A candidate is considered for a detection only if its
+prediction-relative residual is within $`\gamma_G`$ standard deviations:
+
+```math
+G_{d,k} = \mathbf{1}\!\left[\frac{\big(o_d^{\mathrm{obs}} - o_k(\hat{x}_t)\big)^2}{\sigma_o^2 + \mathbf{n}_k^{\top}\hat{\Sigma}_{EN}\mathbf{n}_k} \le \gamma_G^2\right]\ \text{(roads)},\qquad
+G_{d,j} = \mathbf{1}\!\left[\big\lVert q_d^{\mathrm{obs}} - q_j \big\rVert^2_{(\Sigma_q + \hat{\Sigma}_{EN})^{-1}} \le \gamma_G^2\right]\ \text{(intersections)}
+```
+
+A detection of one class is never gated to a candidate of the other.
 
 **Per-detection identity posterior.** This is a diagnostic shown in V11:
 
 ```math
-\pi_{d,k} = \frac{P_D(k)\,p(f_d \mid do(L_d=k))}
-{\sum_{k' \in C_t} P_D(k')\,p(f_d \mid do(L_d=k')) + \lambda_{\mathrm{FP}} A_t\, p(f_d \mid \varnothing)}
+\pi_{d,k} = \frac{G_{d,k}\,P_D(k)\,p(f_d \mid do(\kappa_d=k))}
+{\sum_{k' \in C_t} G_{d,k'}\,P_D(k')\,p(f_d \mid do(\kappa_d=k')) + \lambda_{\mathrm{FP}} A_t\, p(f_d \mid \kappa_d = \varnothing)}
 ```
 
-**Joint association.** A hypothesis $`\theta`$ maps each detection one-to-one
-onto $`C_t \cup \{\varnothing\}`$:
+It treats detection $`d`$ alone, ignoring that two detections cannot both be
+the same landmark; the joint association below does not.
+
+**Joint association.** A hypothesis $`\theta`$ gives every detection an
+identity, $`\theta(d) \in C_t \cup \{\varnothing\}`$, with no candidate given to
+two detections:
 
 ```math
 P(\theta \mid f, \hat{x}_t) \propto
-\prod_{d:\,\theta(d)=k} P_D(k)\,p(f_d \mid do(L_d=k))
-\prod_{k \notin \theta} \big(1 - P_D(k)\big)
-\prod_{d:\,\theta(d)=\varnothing} \lambda_{\mathrm{FP}}\,p(f_d \mid \varnothing)
+\prod_{d:\,\theta(d)=k} G_{d,k}\,P_D(k)\,p(f_d \mid do(\kappa_d=k))
+\prod_{k \in C_t \setminus \theta(D_t)} \big(1 - P_D(k)\big)
+\prod_{d:\,\theta(d)=\varnothing} \lambda_{\mathrm{FP}} A_t\,p(f_d \mid \kappa_d = \varnothing)
 \cdot T(\theta)
 ```
 
-$`T(\theta)`$ is the topology factor (F7): road detections that meet at an
-observed disc must map to segments that share that disc's manifest junction.
-It is 1 when consistent and $`\epsilon_T`$ otherwise.
+Where:
+- the first product runs over detections assigned a landmark, the second over
+  candidates no detection was assigned (missed), the third over detections
+  called false positives. $`\lambda_{\mathrm{FP}}`$ is the rate of the
+  detection's class.
+- $`T(\theta)`$ is the topology factor (F7): road detections that meet at an
+  observed disc must map to segments that share that disc's manifest junction.
+  It is 1 when consistent and $`\epsilon_T`$ (a small config value) otherwise.
 
-N4 outputs the K-best hypotheses $`\Theta_K`$, enumerated with Murty's
-algorithm over the gated cost matrix $`-\log`$ of the terms above.
+N4 outputs the $`K`$ most probable hypotheses $`\Theta_K`$, enumerated with
+Murty's algorithm over the cost matrix whose entries are $`-\log`$ of the
+per-detection terms above, with gated-out pairs given infinite cost.
 
 **What DoWhy-GCM holds.**
 - The graph (`SliceDAGSpec.to_networkx()`).
@@ -629,17 +917,37 @@ $`\hat{x}_t`$:
 
 ```math
 J_\theta(x) = (x - \hat{x}_t)^{\top}\hat{\Sigma}_t^{-1}(x - \hat{x}_t)
-+ \sum_{d:\,\theta(d)=k \in R_t}\ \sum_{i} \frac{d_\perp\!\left(\pi^{-1}(u_{d,i}; x, a_t),\ \mathcal{C}_k\right)^2}{\sigma_\perp^2}
-+ \sum_{d:\,\theta(d)=j \in Q_t} \left\lVert \pi^{-1}(\bar{u}_d; x, a_t) - q_j \right\rVert^2_{\Sigma_q^{-1}}
++ \sum_{d:\,\theta(d)=k \in R_t}\ \sum_{m=1}^{n_d} \frac{d_\perp\!\left(\pi^{-1}(\mathbf{u}_{d,m}; x, a_t),\ \mathcal{C}_k\right)^2}{\sigma_\perp^2}
++ \sum_{d:\,\theta(d)=j \in Q_t} \left\lVert \pi^{-1}(\bar{\mathbf{u}}_d; x, a_t) - q_j \right\rVert^2_{\Sigma_q^{-1}}
 ```
+
+Where:
+- the first term is the prediction prior; the second sums, over the road
+  detections $`\theta`$ identifies, the squared ground distance from each
+  reprojected centerline sample point $`\mathbf{u}_{d,m}`$ to the identified
+  road's manifest centerline $`\mathcal{C}_k`$; the third sums, over the
+  identified intersections, the reprojected circle centre's distance from the
+  manifest junction $`q_j`$. Detections with $`\theta(d) = \varnothing`$ add
+  nothing.
+- $`d_\perp(p, \mathcal{C})`$ is the shortest distance from ground point $`p`$
+  to curve $`\mathcal{C}`$ (m).
+- $`\sigma_\perp`$ is the standard deviation of one sample point's
+  perpendicular error (m). It is set in step 7, from the centerline residuals
+  of V6 and the spacing of the sample points (neighbouring points are
+  correlated, so $`n_d`$ points carry less than $`n_d`$ independent ones).
 
 ```math
 \tilde{x}_\theta = \operatorname*{arg\,min}_x J_\theta(x)\ \ (\text{Gauss–Newton from } \hat{x}_t),\qquad
-P_\theta = \left(H_\theta^{\top} W H_\theta + \hat{\Sigma}_t^{-1}\right)^{-1}
+P_\theta = \left(H_\theta^{\top} \Omega_\theta H_\theta + \hat{\Sigma}_t^{-1}\right)^{-1}
 ```
 
-Here $`H_\theta`$ is the Jacobian of the stacked residuals at
-$`\tilde{x}_\theta`$, and $`W`$ holds their inverse variances.
+Where:
+- $`H_\theta`$ is the Jacobian, at $`\tilde{x}_\theta`$, of the stacked
+  measurement residuals (one per road sample point, two per intersection) with
+  respect to $`x`$: a (number of residuals) × 3 matrix.
+- $`\Omega_\theta`$ is the block-diagonal inverse covariance of those residuals:
+  $`1/\sigma_\perp^2`$ per road point, $`\Sigma_q^{-1}`$ per intersection.
+- $`P_\theta`$ is the covariance of $`\tilde{x}_\theta`$ (m²).
 
 **Hypothesis weights.** Association evidence is multiplied by geometric
 consistency, using the Laplace approximation of the marginal likelihood:
@@ -650,6 +958,10 @@ w_\theta \propto P(\theta \mid f, \hat{x}_t)\cdot \exp\!\left(-\tfrac12 J_\theta
 \sum_{\theta \in \Theta_K} w_\theta = 1,\qquad
 \theta^\star = \operatorname*{arg\,max}_\theta w_\theta
 ```
+
+Where $`w_\theta`$ is renormalized over the $`K`$ kept hypotheses, and
+$`\theta^\star`$ is the most probable one. The determinant ratio is the volume
+the measurements leave the state in, relative to the prior's.
 
 **State output.** The pending choice (§12, item 2) is the MAP hypothesis
 rather than the weighted mixture:
@@ -666,32 +978,60 @@ P_{\mathrm{CA}} = w_{\theta^\star}\qquad(\text{probability of correct landmark a
 
 ```math
 \mathrm{PL}_t = \max\!\Big( K_{\mathrm{md}}\sqrt{\lambda_{\max}(P_t^{EN})},\
-\max_{\theta \neq \theta^\star,\ w_\theta > w_{\min}} \big\lVert \tilde{x}_\theta - \tilde{x}_{\theta^\star} \big\rVert_{EN} + K_{\mathrm{md}}\sqrt{\lambda_{\max}(P_\theta^{EN})} \Big)
+\max_{\theta \neq \theta^\star,\ w_\theta > w_{\min}} \big\lVert (\tilde{x}_\theta - \tilde{x}_{\theta^\star})_{EN} \big\rVert + K_{\mathrm{md}}\sqrt{\lambda_{\max}(P_\theta^{EN})} \Big)
 ```
 
 ```math
 I_t = \mathbf{1}\!\left[P_{\mathrm{CA}} \ge 1 - \epsilon_{\mathrm{CA}}\right]\cdot
 \mathbf{1}\!\left[\mathrm{PL}_t \le \mathrm{AL}\right]\cdot
-\mathbf{1}\!\left[J_{\theta^\star}(\tilde{x}_{\theta^\star}) \le \chi^2_{1-\alpha}(\mathrm{dof})\right]
+\mathbf{1}\!\left[J_{\theta^\star}(\tilde{x}_{\theta^\star}) \le \chi^2_{\nu_{\theta^\star},\,1-\alpha_{\mathrm{fa}}}\right]
 \qquad (\text{pending confirmation, §12 item 3})
 ```
 
+Where:
+- $`P_t^{EN}`$ and $`P_\theta^{EN}`$ are the horizontal 2 × 2 blocks, and
+  $`\sqrt{\lambda_{\max}(\cdot)}`$ the standard deviation along the worst
+  horizontal direction (m).
+- The first term of $`\mathrm{PL}_t`$ bounds the error if $`\theta^\star`$ is
+  right; the second, if a competing hypothesis with weight above $`w_{\min}`$
+  is right instead: the distance to its solution plus its own bound.
+- $`\nu_\theta`$ is the number of scalar measurement residuals in
+  $`J_\theta`$ (one per road sample point, two per intersection). The prior
+  adds three residuals and the solve estimates three state components, so they
+  cancel.
+- $`\mathrm{AL}`$, $`\epsilon_{\mathrm{CA}}`$, $`\alpha_{\mathrm{fa}}`$,
+  $`K_{\mathrm{md}}`$ and $`w_{\min}`$ are config values (`conops.integrity`:
+  `alert_limit_m`, `epsilon_ca`, `alpha`, `k_md`, `w_min`).
+
 The three tests are association integrity, the protection level against the
-alert limit, and residual consistency. $`\mathrm{AL}`$,
-$`\epsilon_{\mathrm{CA}}`$, $`\alpha`$, $`K_{\mathrm{md}}`$ and $`w_{\min}`$
-are config values. Phase 4 turns $`P_{\mathrm{CA}}`$, $`\mathrm{PL}_t`$ and
-the residuals into a continuous integrity risk; Phase 3 produces the binary
-flag and these inputs.
+alert limit, and residual consistency. Phase 4 turns $`P_{\mathrm{CA}}`$,
+$`\mathrm{PL}_t`$ and the residuals into a continuous integrity risk; Phase 3
+produces the binary flag and these inputs.
 
 ### 6.7 Chaining and the decoupling property
 
+Writing each node as a function of its parents (§1's tables):
+
 ```math
-(x_t, P_t, I_t) = N5\Big(N4\big(N3(I_t, N1(\cdot)),\ N2(N1(\cdot), M_w)\big),\ N3(\cdot),\ N2(\cdot),\ N1(x_{t-1}, P_{t-1}, I_{t-1}, \Delta t, a_t)\Big)
+\begin{aligned}
+(\hat{x}_t, \hat{\Sigma}_t, s_t) &= N1(x_{t-1}, P_{t-1}, I_{t-1}, \Delta t, a_t)\\
+C_t &= N2(\hat{x}_t, a_t, M_w)\\
+(f, U_t) &= N3(\mathcal{I}_t, \hat{x}_t, a_t)\\
+\Theta_K,\ P(\theta \mid f, \hat{x}_t) &= N4(f, C_t, \hat{x}_t, \hat{\Sigma}_t)\\
+(x_t, P_t, I_t) &= N5\big(\Theta_K, P(\theta \mid f, \hat{x}_t), U_t, C_t, \hat{x}_t, \hat{\Sigma}_t, a_t\big)
+\end{aligned}
 ```
+
+Here $`U_t = (u_d)_{d \in D_t}`$ are the pixel observations of all detections.
 
 ```math
 \{\text{internal nodes of slice } t\} \ \perp\!\!\!\perp\ \{\text{internal nodes of slice } t'\}\ \big|\ \{x_{t-1}, x_t\},\qquad t' \neq t
 ```
+
+Where $`\perp\!\!\!\perp`$ reads "is independent of", and the internal nodes
+of a slice are everything N1-N5 compute in it (not its input state or output
+state). Given the state that enters a slice and the state that leaves it,
+nothing inside the slice depends on any other slice.
 
 This is the regression test in §10 (testing priority 3) and the d-separation
 check shown in V2. The filter loop (`causal_model/filter_loop.py`) is the
@@ -700,7 +1040,7 @@ custom code that feeds $`(x_t, P_t, I_t)`$ into the next slice (core decision
 
 ### 6.8 A consequence worth knowing
 
-With $`r_{\mathrm{tube}} = 250`$ m, $`\sigma_{\mathrm{lat}} \approx 102`$ m.
+With $`r_{\mathrm{tube}} = 250`$ m, $`\sigma_{\mathrm{lat}} = 250 / 2.448 \approx 102`$ m.
 That is wider than the 352 × 252 m footprint at 1000 ft, so the
 prediction-relative offset term $`o_d^{\mathrm{obs}} - o_k(\hat{x}_t)`$
 barely separates candidates.
@@ -894,7 +1234,7 @@ src/csnav/
 ├── causal_model/              # planned
 │   ├── slice_dag_spec.py      #   SliceDAGSpec.to_networkx(): N1..N5 + plates
 │   ├── mechanisms.py          #   deterministic FCMs; class-tied noise models with densities
-│   ├── fit_gcm.py             #   GCMFitter.fit; identity likelihoods via do(L_d = k) (§6.5)
+│   ├── fit_gcm.py             #   GCMFitter.fit; identity likelihoods via do(κ_d = k) (§6.5)
 │   ├── association.py         #   Murty K-best + topology factor (§6.5)
 │   ├── localization.py        #   N5: per-hypothesis Gauss-Newton, weights, PL, I_t (§6.6)
 │   └── filter_loop.py         #   FilterLoop.run: chains slices (§6.7); ENU <-> WGS84 at the boundary
@@ -1002,8 +1342,8 @@ close.
 ## 12. Pending confirmation
 
 The proposed defaults below are written into §6 and marked there. None is built
-yet, so all three can still change cheaply. Item 1 is needed by step 8, items 2
-and 3 by step 7.
+yet, so all of them can still change cheaply. Item 1 is needed by step 8, items 2
+and 3 by step 7, item 4 by steps 6 and 7.
 
 1. **Coasting.** When $`I_{t-1} = 0`$, N1 starts from $`\hat{x}_{t-1}`$
    instead of $`x_{t-1}`$ (§6.2).
@@ -1011,6 +1351,29 @@ and 3 by step 7.
    $`\tilde{x}_{\theta^\star}`$, not the $`w_\theta`$-weighted mixture (§6.6).
 3. **Integrity flag.** $`I_t`$ is the product of three tests: association
    probability, protection level vs. alert limit, and residual χ² (§6.6).
+4. **Definitions the notation pass supplied** (2026-12-23). Writing down
+   every symbol of §6 found these gaps, now filled with the defaults below.
+   Items a-c are needed by step 6, d-e by step 7.
+   - a. **Gate.** "Gated" was never defined. $`G_{d,k}`$ is a
+     $`\gamma_G`$-standard-deviation test on the offset (roads) or position
+     (intersections) residual (§6.5); $`\gamma_G`$ is not in config yet.
+   - b. **False-positive factor.** The per-detection posterior used
+     $`\lambda_{\mathrm{FP}} A_t`$ and the joint association
+     $`\lambda_{\mathrm{FP}}`$ alone. With $`\lambda_{\mathrm{FP}}`$ per m²
+     (as the Phase 2 priors store it) and $`p(f_d \mid \varnothing)`$
+     including a uniform position density $`1/A_t`$, both now use
+     $`\lambda_{\mathrm{FP}} A_t\,p(f_d \mid \varnothing)`$, the Poisson
+     clutter intensity.
+   - c. **Class swaps.** The edge from the noise priors carries a class-swap
+     Dirichlet, but no equation used it. $`P_D(k)`$ is now the probability of
+     detection *with $`k`$'s own class*; a swapped detection is a miss of
+     $`k`$ and a false positive of the other class.
+   - d. **$`\sigma_\perp`$**, the per-point centerline noise in
+     $`J_\theta`$, had no source; it is set in step 7 from V6's centerline
+     residuals, allowing for correlation between neighbouring points.
+   - e. **Degrees of freedom** of the residual test: $`\nu_\theta`$ = number
+     of scalar measurement residuals (the prior's three residuals and the three
+     estimated state components cancel).
 
 ---
 
