@@ -11,7 +11,7 @@
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features. Not started: N4, N5 and the filter loop |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion (hand-set mechanisms). Not started: fitting the mechanisms, the integrity flag and the filter loop |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -202,13 +202,13 @@ src/csnav/
 │   ├── metric.py              # N3 Stage B: FrameObservation + x̂_t -> MetricObservation
 │   ├── expected.py            # candidate + x̂_t -> expected features
 │   └── slice_builder.py       # runs N1 -> N2 -> N3 for one slice
-├── causal_model/              # planned
-│   ├── slice_dag_spec.py      #   static per-slice DAG N1..N5
-│   ├── mechanisms.py          #   deterministic and fitted mechanisms
-│   ├── fit_gcm.py             #   N4: DoWhy-GCM fitting, identity likelihoods
-│   ├── association.py         #   N4: K-best association hypotheses
-│   ├── localization.py        #   N5: state, covariance, integrity
-│   └── filter_loop.py         #   chains slices
+├── causal_model/
+│   ├── config.py              # SolverConfig (joint or two_stage, occlusion handling), Mechanisms
+│   ├── association.py         # N4: CSJ IDs and hidden occlusion per row; solve_slice
+│   ├── localization.py        # N5: the Kalman update over the true position
+│   ├── slice_dag_spec.py      # planned: static per-slice DAG N1..N5
+│   ├── fit_gcm.py             # planned: DoWhy-GCM fits of Mechanisms
+│   └── filter_loop.py         # planned: chains slices
 ├── viz/                       # folium maps, Plotly figures, reports
 ├── baseline_slam/             # planned (Phase 4)
 └── eval/                      # planned (Phase 4)
@@ -480,6 +480,7 @@ gets a row.
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
 | Which true object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5; sim sources use only the first so far |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
+| Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
@@ -801,8 +802,9 @@ Mask2FormerSource ..> Mask2FormerModel : runs
 
 ### 7.3 Runtime slice and evaluation
 
-`SliceBuilder` assembles the evidence (N1-N3) and stops there. Matching is N4, in `GCMFitter` and
-`Association`; the state estimate is N5, in `Localization`.
+`SliceBuilder` assembles the evidence (N1-N3) and stops there. `solve_slice` in
+`association` does N4 (CSJ IDs and occlusion) and calls `localization` for N5 (position), in one
+inference or in two stages (`SolverConfig.mode`).
 
 `GCMFitter.fit` reads its training rows from the Parquet files the simulation stages write, so the
 causal model has no dependency on `csnav.sim`.
@@ -855,15 +857,41 @@ class SliceDAGSpec {
 class GCMFitter {
   <<planned>>
   +fit(dag_spec, training_rows)
-  +identity_likelihoods(observation, candidates, prediction) Matrix
 }
-class Association {
-  <<planned>>
-  +k_best(likelihoods, topology) List~Hypothesis~
+class SolverConfig {
+  +str mode
+  +str occluded_roads
+  +CleanRule clean
 }
-class Localization {
-  <<planned>>
-  +solve(hypotheses, observation, candidates, prediction) PosteriorState
+class Mechanisms {
+  +Dict occlusion_prior
+  +Dict outcomes
+  +Dict piece_rate
+  +float localization_sigma_m
+}
+class association {
+  <<module>>
+  +solve_slice(evidence, mechanisms, config) SliceSolution
+  +is_clean(road, config) bool
+}
+class localization {
+  <<module>>
+  +fuse(belief, measurements) StateBelief and log p
+  +belief_nodes(belief, step_m) Array
+  +position_enu(belief, pose) Array
+}
+class SliceSolution {
+  +Tuple~Hypothesis~ hypotheses
+  +Dict~RowOcclusion~ occlusion
+  +StateBelief state
+  +row_probability(instance_id) Dict
+}
+class Hypothesis {
+  +Dict roads
+  +Dict junctions
+  +float probability
+  +StateBelief belief
+  +Dict terms
 }
 class PosteriorState {
   <<planned>>
@@ -901,17 +929,19 @@ Candidates ..> ExpectedFeatures : per candidate
 ExpectedFeatures ..> LandmarkManifest : candidate geometry
 GCMFitter ..> SliceDAGSpec : fits mechanisms of
 GCMFitter ..> NoisePriors : detection priors
-GCMFitter ..> MetricObservation : scores
-GCMFitter ..> Candidates : against
-Association ..> GCMFitter : N4 likelihoods
-Localization ..> Association : hypotheses
-Localization ..> Camera : reprojects pixels
-Localization ..> ConopsConfig : alert limit, thresholds
-Localization --> PosteriorState : N5
+GCMFitter --> Mechanisms : fits
+association ..> SliceBuilder : its SliceEvidence
+association ..> Mechanisms : probabilities
+association ..> SolverConfig : algorithm
+association ..> street_topology : rows that look like one road
+association ..> localization : position for a set of IDs
+association --> SliceSolution : N4 and N5
+SliceSolution o-- Hypothesis : most probable first
+localization ..> SlicePose : N1 prior
+PosteriorState ..> SliceSolution : adds integrity
 FilterLoop ..> ManifestBundle : window by arc length (SliceBuilder.manifest_for)
 FilterLoop ..> SliceBuilder : orchestrates
-FilterLoop ..> Association : orchestrates
-FilterLoop ..> Localization : orchestrates
+FilterLoop ..> association : orchestrates
 FilterLoop --> PosteriorState : yields, feeds back
 MetricsComparator ..> FilterLoop : consumes
 MetricsComparator ..> SlamBaseline : consumes

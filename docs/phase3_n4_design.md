@@ -1,10 +1,11 @@
 # N4 design: causal diagram, occlusion, traceability
 
-**Status (2026-12-24), revision 2.** Decisions 1, 2 and 4 are made (§1). Decision 3, how
-the update weighs its evidence, is explained in §4 and waits for confirmation. Built so
-far: the tile-overlap setting and the labelling of road pieces (§5). N4 itself is not
-built. Symbols follow the Phase 3 plan §6.1. "The screenshot" is the V5 map of calibration
-block 101726_42311, current vintage; the test fixture `skewed_cross` is the same block.
+**Status (2026-12-24), revision 3.** Decided: §1. Built: the N4/N5 solver with occlusion as a
+hidden state and a choice of algorithm (§4), the tile-overlap setting and the labelling of road
+pieces (§5). The solver's mechanisms are hand-set until the calibration rerun; the integrity
+flag, the DoWhy-GCM fits and the traceability views are not built. Symbols follow the Phase 3
+plan §6.1. "The screenshot" is the V5 map of calibration block 101726_42311, current vintage;
+the test fixture `skewed_cross` is the same block.
 
 ## 1. Decisions
 
@@ -12,8 +13,9 @@ block 101726_42311, current vintage; the test fixture `skewed_cross` is the same
 |---|---|---|
 | 1 | What is a landmark? | **One CSJ row (`OBJECTID`)**, so row lengths and `FOCWIDTH` changes can be used |
 | 2 | May a clean but incomplete stretch set position? | **Yes** |
-| 3 | Compute the CSJ IDs as the model's posterior in one inference, not r3's two formulas | Open: §4 |
+| 3 | Solve for IDs and position together, or N4 then N5? | **Both, as a setting**: `causal_model.solver.mode` (§4) |
 | 4 | Overlapping tiles, and correct labelling of pieces, before fitting | **Yes, as DVC settings.** Built (§5); the rerun is still to do |
+| 5 | Is occlusion noise, or something to solve for? | **A hidden state of every CSJ row**, solved with the IDs (§3) |
 
 Also settled:
 - **Object Presence is the identity node.** Revision 1 said the proposed diagram had no
@@ -38,7 +40,7 @@ flowchart TD
   x --> FoV(FoV_t) --> Image(Image)
   attitude --> FoV
   segment(CSJ Row) --> Image
-  cause[Trees, paint, lean] --> occ(Occlusion) --> Image
+  cause[Trees, paint, lean] --> occ(Occlusion of the row) --> Image
   Image --> Label(Label)
   noise_L[Label Noise] --> Label
 
@@ -47,6 +49,9 @@ flowchart TD
   hat_FoV --> presence([Object Presence])
   segment --> presence
   Label --> presence
+  segment --> occ_hat([Occlusion State])
+  hat_FoV --> occ_hat
+  occ_hat --> presence
 
   segment --> loc(Centerline)
   segment --> FoC(Face of Curb Distance)
@@ -75,9 +80,9 @@ flowchart TD
   pred --> meas
   meas --> loc_hat & FoC_hat & bearing_hat & center_hat & radius_hat & legs_hat
 
-  loc_hat & bearing_hat & center_hat --> upd([Updated State, slice t])
+  loc_hat & center_hat --> upd([Updated State, slice t])
   presence --> upd
-  FoC_hat & legs_hat --> upd
+  FoC_hat --> upd
   pred --> upd
 
   classDef noise fill:#eeeeee,stroke:#777777,color:#000
@@ -87,7 +92,9 @@ flowchart TD
 ```
 
 Rounded boxes are the world, stadium shapes are what the software computes, grey is noise.
-The hexagon is only a drawing aid: it stands for its three inputs going to each of the six
+The graph has no cycles: arrows are causes, and inference runs against them, so a measured
+bearing, leg count or missing road still changes Object Presence and the Occlusion State. The
+hexagon is only a drawing aid: it stands for its three inputs going to each of the six
 estimates.
 
 **Additions to the proposed diagram, and why:**
@@ -96,8 +103,9 @@ estimates.
 |---|---|
 | Predict and update | x̂(t\|t-1) sets the FOV estimate, x̂(t\|t) is the answer. As one node the graph has a loop: state → FOV → presence → state |
 | Object Presence → every estimate | Presence says which mask belongs to which row. Without the edge, nothing says which mask Sharks Way's width is measured on |
+| Bearing → identity only | Attitude is known, so a road's bearing says which road it is but nothing about where the aircraft is |
 | Predicted State → every estimate in meters | Pixels become meters through the predicted height, so one height error scales all widths together |
-| Occlusion | It has to be a cause of its own to explain "present, but in pieces" |
+| Occlusion, and its estimate | A hidden state per row (§3). It explains "present, but in pieces", and separates a road that is hidden from a road that is not there |
 | FoC → Radius | The label disc is drawn with half the widest road's width, so radius adds nothing beyond width. It is shown but not counted as evidence |
 
 **Kalman form.** Predict is N1. The update solves the Phase 3 plan's J_θ by Gauss-Newton,
@@ -120,95 +128,98 @@ boundaries come from the pinned manifest and the hypothesis being tested, never 
 image.
 
 **What rows buy.** N San Pedro St goes from 48.4 ft (30209) to 21.1 ft (30207) at the
-junction. Seeing where a width changes fixes the position *along* the road, which a
-centerline alone never does. Between two rows of equal width nothing is visible, so the
+junction, so the two are told apart by width. Seeing *where* the width changes would also
+fix the position along the road, which a centerline alone never does. That measurement is
+not built yet; today a detection's length only limits which rows it can lie on. Between two rows of equal width nothing is visible, so the
 split of W St John St adds bookkeeping but no evidence.
 
-## 4. Solving the model for the CSJ IDs (decision 3)
+### Occlusion as a hidden state
 
-**The answer N4 gives is the causal model's own posterior**, P(Object Presence | everything
-measured in the slice). The most probable CSJ IDs are its maximum. "Weight" below is that
-probability for one complete set of IDs; it is not a second score added to the model. The
-probability of one CSJ row is the sum over the sets that contain it.
+Each row in view has a hidden state O_k:
 
-The steps of §4.2 are how it is computed. The true position x_t is a hidden cause shared by
-every road estimate, so it has to be summed out for each set of IDs. For Gaussian position
-noise that sum has a closed form, and it is the Kalman update. DoWhy-GCM fits the mechanisms
-but has no query that returns the posterior of a hidden node, so this step is our code.
+| State | What the segmenter tends to show |
+|---|---|
+| `clear` | the whole visible row, cleanly |
+| `partial` | pieces, perhaps with one clean stretch |
+| `hidden` | nothing |
 
-### 4.1 Is position really counted twice?
+The model has P(O_k), P(what is seen of the row | O_k) and the number of pieces expected in
+each state. The solver returns P(O_k | everything measured) for every row. Label noise stays
+separate: a `clear` road the network simply missed. Two uses:
+- a missing road counts little against a match when the row is probably hidden, and more
+  when it should be clear;
+- the state can be carried to the next slice by the filter loop, since a tree that hides a
+  road now probably still hides it a second later. Not built.
 
-Not by the diagram. There, Centerline Estimate is one node, and inference on the whole
-graph uses it once. The fault is in how r3 *splits* that inference into two formulas:
-- N4 computes P(θ | f), which already includes how well each road's offset fits (§6.5);
-- N5 multiplies that by exp(-J_θ/2), which scores the same centerline again (§6.6).
+Occlusion never moves the position by itself: pieces change the IDs' probabilities only.
 
-With one road, a 60 m tube and two candidates 10 m and 40 m away, the evidence for the
-nearer one is 3.5 to 1. r3 gives 3.5², or 12 to 1. The fix is to make the code do what the
-diagram says.
+## 4. Solving the model (decision 3)
 
-### 4.2 How it works
+`causal_model.solver.mode` picks the algorithm. Both use the same candidates, mechanisms,
+occlusion states and search over sets of CSJ IDs.
 
-This is the standard multiple-hypothesis Kalman filter. A **hypothesis** θ is one complete
-answer for Object Presence: which detection shows which row.
+| | `two_stage` | `joint` |
+|---|---|---|
+| N4 | Matches detections to the manifest. Each detection's position is judged against the *prediction*, on its own | Scores each set of IDs with one true position shared by all its roads |
+| N5 | Commits to the best set and solves the factor graph for position | The same factor graph, already solved for each set |
+| Probability of the IDs | From N4 alone: agreement between roads is not used | The model's full posterior |
 
-1. **Propose.** Rank hypotheses with the per-pair scores of §6.5 and keep the best K
-   (Murty). The scores are used only to choose which hypotheses to look at.
-2. **Update once per hypothesis.** Run the Kalman update with θ's clean detections. This
-   gives a state x̂_θ, a covariance P_θ and the innovation ν_θ (measured minus predicted)
-   with its covariance S_θ.
-3. **Position evidence.** How probable that innovation was:
-   $`\ln Z_\theta = -\tfrac12(\nu_\theta^{\top} S_\theta^{-1}\nu_\theta + \ln\lvert 2\pi S_\theta\rvert)`$.
-   Centerline, bearing and junction center are used here and nowhere else.
-4. **Other evidence, at the updated state.** Width, leg count and score, plus the terms for
-   missed rows and false positives.
-5. **Occluded roads, at the updated state.** Each piece asks: with the aircraft at x̂_θ, is
-   there a road under me? It scores the density for lying on a row (centroid across the
-   road, uniform along its visible length), mixed with the density of clutter, averaged
-   over P_θ. **No update is run on pieces, so they cannot move x̂_θ.**
-6. **Weight.** Add the logs of 3, 4 and 5 and normalize over the K hypotheses. The largest
-   gives the updated state, and its weight is P_CA.
+In both, position enters each probability once. (Plan §6.5-§6.6 multiplied N4's result by N5's
+fit, which used it twice.)
 
-Each observed quantity appears in exactly one step, and a test enforces it: in the linear
-case the weight must equal the brute-force solution of the model. In code, steps 1 and 6 are
-`causal_model/association.py`, steps 2 and 3 are `localization.py`, step 4 is
-`mechanisms.py`, and step 5 is a new function in `association.py`.
+**Steps**, in `causal_model/association.py`:
+1. Junctions, then roads from longest to shortest, are matched to candidates. The most
+   promising `beam_width` partial sets are kept at each step.
+2. `localization.fuse` solves position for each complete set: the prior, each centerline
+   offset, junction center and width together. On flat ground this is an exact Kalman update.
+3. Bearing, leg count and the junctions a road touches are scored.
+4. For every row in view, the hidden occlusion state is summed out, and unmatched detections
+   are scored as pieces of a row or as false positives.
+5. The sets' probabilities are normalized. The best set gives the state and P_CA.
 
-Neighbouring centerline points share their error, so they enter with a covariance that has
-a common shift as well as independent noise. Otherwise 40 points would count as 40
-measurements.
+The joint result is tested against a brute-force sum over a grid of true positions, every set
+of IDs and every occlusion state: IDs agree within 0.01 and occlusion within 0.02.
 
-### 4.3 Worked example
+### 4.1 What the two algorithms do
 
-A computed toy case: two clean roads, one of which fits three parallel candidates 30 m
-apart, and an occluded third road seen as two pieces. Values are natural logs, pieces
-relative to clutter. Step 4 is the same for all three and left out.
+**One occluded road** (the toy scene in `tests/causal_model/test_association.py`: two clean
+roads, one of which fits three parallel rows 30 m apart, and an occluded third road seen as
+two pieces):
 
-| Hypothesis | State error | Step 3: position | Step 5: two pieces | Total | Weight | Weight without pieces |
-|---|---|---|---|---|---|---|
-| Right road | 0.5 m | -8.32 | **+3.37** | -4.95 | **0.999** | 0.51 |
-| Wrong, 30 m one side | 30 m | -9.31 | -3.22 | -12.53 | < 0.001 | 0.19 |
-| Wrong, 30 m other side | 30 m | -8.83 | -3.22 | -12.04 | < 0.001 | 0.30 |
+| | P(right IDs), pieces ignored or absent | P(right IDs), with the pieces | P(third road is `partial`) |
+|---|---|---|---|
+| `joint` | 0.50 | **0.97** | 0.93 |
+| `two_stage` | 0.50 | 0.49 | 0.50 |
 
-- Solving the same model by brute force, summing over a grid of true positions with no Kalman
-  step, gives 0.9987 with the pieces and 0.507 without.
-- The clean roads alone cannot decide. The occluded road does: only the right hypothesis
-  puts a road under its pieces.
-- The state of each hypothesis is the same with and without the pieces.
-- Counting position twice, as r3 does, would report 0.67 where 0.51 is correct.
+An occluded road helps only if its pieces are compared with the position the *other* roads
+imply. `two_stage` compares them with the prediction, which is uncertain by tens of meters.
 
-Over 4000 random draws of a two-candidate version, the mean probability of the right match
-went from 0.64 to 0.996. The scene is favourable (independent pieces of a mapped road, no
-other road nearby), so this shows the mechanism, not the gain to expect.
+**Simulated slices** (real extraction on rendered frames; streets 60 m apart, five street
+widths, no junction detections, prediction off by up to 58 m; 5 slices per row):
 
-### 4.4 "Clean", and the setting that controls it
+| Roads broken up | Algorithm | Position error, median | Detections given the right CSJ rows | Mean P_CA |
+|---|---|---|---|---|
+| half | `joint` | 0.01 m | 67 of 67 | 0.88 |
+| half | `two_stage` | 0.01 m | 37 of 67 | 0.32 |
+| nine in ten | `joint` | 0.01 m | 79 of 79 | 1.00 |
+| nine in ten | `two_stage` | 0.01 m | 43 of 79 | 0.39 |
+
+- `two_stage` finds the right street, so its position is right. It often names the wrong
+  *block* of that street, because only the other roads say how far along the aircraft is.
+- Masks here are perfect apart from the holes, so centimeter errors are not a forecast.
+- With identical streets every 60 m, both algorithms put 3 of 5 slices one block off. Such a
+  scene looks the same from both places, so no solver can fix it.
+- A slice takes 1 to 7 s here in Python, slightly less for `joint`. That is not real time.
+
+### 4.2 "Clean", and the setting that controls it
 
 A detection is **clean** for a row when all of these hold. All but the width check use
 numbers Stage A already reports.
 
 ```yaml
 causal_model:
-  association:                 # planned, step 6.3
+  solver:
+    mode: joint                # joint | two_stage
     occluded_roads: support    # support | ignore | localize
     clean:
       min_length_widths: 1.5   # visible length / road width
@@ -294,7 +305,7 @@ written.
    and a test fails if the two differ.
 2. **`SliceTrace`**, one JSON file per slice, is the diagram filled in: one copy per CSJ row
    and detection, each node with its value, parents and mechanism. It also stores the table
-   of §4.3 for that slice, one line per hypothesis and one named term per piece of evidence.
+   of hypotheses for that slice, with the named terms of each (`Hypothesis.terms`).
 3. **The slice viewer** (V1 and V11) opens one slice: the filled-in diagram; observed,
    expected and true value of each node; the hypothesis table; a switch that removes one
    road and shows the new weights; a link to the slice on the V4 map.
@@ -312,10 +323,10 @@ come from our own mechanism densities and are checked against its samples.
 |---|---|---|
 | 6.0 | Tile overlap, seam-break measure, piece labels | Code done, rerun to do |
 | 6.1 | `SliceDAGSpec`, Mermaid export, README block, `SliceTrace` | |
-| 6.2 | Split detections along CSJ rows | |
-| 6.3 | `clean` rule and `occluded_roads` setting; a break-up mode in `NoisyOracleSource` | |
+| 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
+| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. A break-up mode in `NoisyOracleSource` is still to do |
 | 6.4 | `extract_slice_features` rows, mechanism fits, V3 | Needs the rerun |
-| 6.5 | Hypotheses and the update of §4. Includes the solve from step 7, not the integrity flag | Needs decision 3 |
+| 6.5 | The solver, `joint` and `two_stage` | Done, with hand-set mechanisms. Integrity flag to do |
 | 6.6 | Slice viewer | |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
@@ -325,8 +336,9 @@ measured on the calibration windows.
 
 ## 8. Open
 
-1. **Decision 3**: the update of §4.
-2. **Predicted covariance.** Keep the tube reset (r3) or carry P(t-1|t-1) forward?
-   Recommendation: keep the reset for now. The same tree hides the same road, and a wrong
-   map record stays wrong, in every following slice. Carrying the covariance forward would
-   count that one error as new evidence each time and make the filter overconfident.
+1. **Predicted covariance.** Keep the tube reset (r3) or carry P(t-1|t-1) forward?
+   Recommendation: keep the reset for now. The same tree hides the same road, and a wrong map
+   record stays wrong, in every following slice. Carrying the covariance forward would count
+   that one error as new evidence each time and make the filter overconfident.
+2. **Not used yet:** detection scores, the place along a road where its width changes, and
+   occlusion carried from one slice to the next.

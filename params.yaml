@@ -370,6 +370,49 @@ causal_model:
     leg_ring: [1.1, 1.5]        # ring (x circle radius) where a road must be seen to count as a leg
     leg_merge_deg: 15.0
 
+  # N4/N5 (csnav.causal_model). docs/phase3_n4_design.md §4. No stage reads
+  # these yet: the slice runner comes with the filter loop.
+  solver:
+    # joint     = one inference: the roads constrain each other through one shared position
+    # two_stage = N4 matches detections to the manifest, then N5 solves the factor graph
+    mode: joint
+    # Detections of a road that are not clean:
+    # support = weigh on the CSJ IDs, never on position; ignore = dropped; localize = treated as clean
+    occluded_roads: support
+    clean:
+      min_length_widths: 1.5    # visible length / road width
+      min_width_samples: 5
+      max_width_iqr: 0.25       # spread of the measured widths / median
+      reject_poor_fit: true
+      max_width_error: 0.25     # |measured / FOCWIDTH - 1| against the CSJ row being tested
+    gate_probability: 0.997     # P_G
+    beam_width: 100             # partial sets of IDs kept while searching
+    max_hypotheses: 30          # complete sets scored in full
+
+  # PROVISIONAL, hand-set: replaced by fits after calibrate_features is rerun.
+  mechanisms:
+    # Occlusion is a hidden state of every CSJ row in view.
+    occlusion_prior: {clear: 0.6, partial: 0.25, hidden: 0.15}
+    outcomes:                   # P(seen whole, a clean stretch, no clean detection | state)
+      clear: [0.90, 0.07, 0.03]
+      partial: [0.10, 0.45, 0.45]
+      hidden: [0.01, 0.01, 0.98]
+    piece_rate: {clear: 0.1, partial: 1.5, hidden: 0.05}  # mean pieces per row
+    localization_sigma_m: 1.0
+    bearing_sigma_deg: 2.0
+    piece_sigma_m: 3.0
+    center_sigma_m: 1.5
+    width_rel_sigma: 0.08
+    width_range_m: [3.0, 33.0]
+    legs_exact: 0.8
+    junction_detect: 0.6
+    fp_road_per_m2: 5.0e-5
+    fp_junction_per_m2: 1.0e-5
+    topology_penalty: 0.05
+    min_visible_m: 10.0
+    whole_coverage: 0.8
+    end_tolerance_m: 6.0
+
   # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
   # stitched windows, not single ~15 m tiles: one per spatial-test block,
   # widened by window_margin_cells canonical cells (<= segmentation.split.

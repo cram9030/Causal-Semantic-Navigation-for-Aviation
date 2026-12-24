@@ -1381,9 +1381,11 @@ and 3 by step 7.
    probability, protection level vs. alert limit, and residual χ² (§6.6).
 
 **N4 (2026-12-24), step 6.** `phase3_n4_design.md` holds the causal diagram,
-the occlusion model and the decisions taken. A landmark stays one CSJ row. Still
-open there: how the update weighs its evidence, because §6.5 and §6.6 as written
-count position twice. §6 is unchanged until that is confirmed.
+the occlusion model and the decisions taken, and supersedes §6.5-§6.6 where they
+differ: a landmark is one CSJ row, occlusion is a hidden state solved for each
+row, and `causal_model.solver.mode` chooses between one joint inference and
+N4-then-N5. The solver is built (`causal_model/association.py`,
+`localization.py`) with hand-set mechanisms; the fits and the integrity flag are not.
 
 **Confirmed (2026-12-24): definitions the notation pass supplied.** Writing
 down every symbol of §6 on 2026-12-23 found these gaps. The defaults below are
