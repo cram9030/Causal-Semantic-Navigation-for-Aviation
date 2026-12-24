@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header><h1>{{TITLE}}</h1>{{NOTES}}</header>
+<div class="filters">
+  <label>Solver <select id="mode"></select></label>
+  <label>Track <select id="track"></select></label>
+  <label>Error <select id="measure">
+    <option value="horizontal_m">Horizontal</option><option value="along_m">Along track</option>
+    <option value="cross_m">Cross track</option><option value="height_m">Height</option></select></label>
+</div>
+<section id="tiles" class="tiles" aria-label="Summary"></section>
+<section class="charts">
+  <figure><figcaption><b>Every slice, by error</b><span>One dot per slice. Click a dot to open it below.</span></figcaption>
+    <div id="legend-dots" class="legend"></div><svg id="dots" role="img" aria-label="Distribution of slice errors"></svg></figure>
+  <figure><figcaption><b>Share of slices within an error</b><span>Further left is better. Size of the error, log scale.</span></figcaption>
+    <div id="legend-cdf" class="legend"></div><svg id="cdf" role="img" aria-label="Cumulative error by source"></svg></figure>
+  <figure class="wide"><figcaption><b>Error along the flight</b><span>Click a slice to open it.</span></figcaption>
+    <svg id="flight" role="img" aria-label="Error by slice"></svg></figure>
+</section>
+<details class="table"><summary>All slices as a table</summary><div id="all"></div></details>
+
+<section id="slice">
+  <div class="slicebar">
+    <button id="back" type="button">Previous</button><h2 id="which"></h2><button id="next" type="button">Next</button>
+    <span id="facts"></span>
+  </div>
+  <div class="pair">
+    <div>
+      <div class="toggles" id="layers"></div>
+      <div id="frame"></div>
+      <div class="legend" id="legend-frame"></div>
+    </div>
+    <div>
+      <h3>CSJ rows in this slice</h3>
+      <p class="hint">Pick a row to put its values on the diagram.</p>
+      <div id="rows" class="scroll"></div>
+    </div>
+  </div>
+  <h3>Causal diagram <span id="dagfor"></span></h3>
+  <p class="hint">Click a node for its mechanism, causes and values. Values marked "truth" come from the simulator; the solver never sees them.</p>
+  <div class="legend" id="legend-dag"></div>
+  <div class="dagwrap"><div id="dag" class="scroll"></div><aside id="node"></aside></div>
+  <h3>Competing sets of IDs</h3>
+  <div id="sets" class="scroll"></div>
+  <h3>Road detections</h3>
+  <div id="detections" class="scroll"></div>
+</section>
+<div id="tip" role="status" hidden></div>
+<script id="data" type="application/json">{{DATA}}</script>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

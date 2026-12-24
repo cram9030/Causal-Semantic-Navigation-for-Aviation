@@ -370,8 +370,8 @@ causal_model:
     leg_ring: [1.1, 1.5]        # ring (x circle radius) where a road must be seen to count as a leg
     leg_merge_deg: 15.0
 
-  # N4/N5 (csnav.causal_model). docs/phase3_n4_design.md §4. No stage reads
-  # these yet: the slice runner comes with the filter loop.
+  # N4/N5 (csnav.causal_model). docs/phase3_n4_design.md §4. Read by
+  # solve_slices.
   solver:
     # joint     = one inference: the roads constrain each other through one shared position
     # two_stage = N4 matches detections to the manifest, then N5 solves the factor graph
@@ -412,6 +412,23 @@ causal_model:
     min_visible_m: 10.0
     whole_coverage: 0.8
     end_tolerance_m: 6.0
+
+  # Solves simulated slices and writes the slice inspector (scripts/
+  # solve_slices.py, csnav.viz.slice_inspector): error distributions and every
+  # slice's causal diagram. Bounded: tracks are streamed and reading stops at
+  # max_slices. segmenter as in slice_view. occlusion cuts tree crowns out of
+  # that share of the roads in each frame (0 = none). compare_modes also runs
+  # the solver mode that solver.mode does not select.
+  solve_slices:
+    tracks: [0, 1, 2, 3, 4]
+    every_n_slices: 2
+    max_slices: 60
+    segmenter: oracle
+    seed: 0
+    occlusion: {broken_share: 0.5, crowns: 5, crown_radius_m: 6.0}
+    compare_modes: true
+    imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+    image_px: 640
 
   # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
   # stitched windows, not single ~15 m tiles: one per spatial-test block,
@@ -480,4 +497,5 @@ causal_model:
 
   output:
     features_dir: out/phase3/features
+    slices_dir: out/phase3/slices
     sim_dir: data/phase3/sim

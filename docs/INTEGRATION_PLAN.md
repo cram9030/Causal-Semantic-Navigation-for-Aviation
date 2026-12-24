@@ -206,7 +206,8 @@ src/csnav/
 │   ├── config.py              # SolverConfig (joint or two_stage, occlusion handling), Mechanisms
 │   ├── association.py         # N4: CSJ IDs and hidden occlusion per row; solve_slice
 │   ├── localization.py        # N5: the Kalman update over the true position
-│   ├── slice_dag_spec.py      # planned: static per-slice DAG N1..N5
+│   ├── slice_dag_spec.py      # SLICE_DAG: the slice's causal diagram, the source of every drawing of it
+│   ├── trace.py               # one solved slice written onto SLICE_DAG
 │   ├── fit_gcm.py             # planned: DoWhy-GCM fits of Mechanisms
 │   └── filter_loop.py         # planned: chains slices
 ├── viz/                       # folium maps, Plotly figures, reports
@@ -411,7 +412,8 @@ Three decisions worth recording here, with the rationale in
 
 **Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
 built, with DVC stages `calibrate_features`, `simulate_flights`,
-`build_sim_manifests` and `visualize_slices` (V4 at step-5 scope), and
+`build_sim_manifests`, `visualize_slices` (V4 at step-5 scope) and
+`solve_slices` (the N4/N5 solver and its slice inspector), and
 `params.yaml`'s `causal_model:` block. Decisions that shape the rest:
 
 - **N3 is split at the predicted state.** Stage A (`segmentation/features.py`)
@@ -481,6 +483,8 @@ gets a row.
 | Which true object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5; sim sources use only the first so far |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
+| The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
+| When a detection's CSJ rows count as right | `sim/slice_scoring.py` `rows_under`, `rows_right` | `solve_slices`, solver tests |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
@@ -767,6 +771,7 @@ class SegmentationSource {
 }
 class OracleSource
 class NoisyOracleSource
+class OccludedSource
 class Mask2FormerSource
 FrameObservation "1" *-- "*" RoadObservation
 FrameObservation "1" *-- "*" IntersectionObservation
@@ -794,6 +799,8 @@ frames ..> GroundTruthBuilder : ideal labels
 frames --> CameraFrameLabel : creates
 SegmentationSource <|.. OracleSource
 SegmentationSource <|.. NoisyOracleSource
+SegmentationSource <|.. OccludedSource
+OccludedSource o-- SegmentationSource : cuts tree crowns out of
 SegmentationSource <|.. Mask2FormerSource
 SegmentationSource ..> CameraFrameLabel : segments
 NoisyOracleSource ..> NoisePriors : detection noise
@@ -851,8 +858,25 @@ class SliceBuilder {
   +build(prediction, attitude, manifest, panoptic) SliceEvidence
 }
 class SliceDAGSpec {
-  <<planned>>
+  +Dict~NodeSpec~ nodes
+  +Tuple edges
   +to_networkx() DiGraph
+  +to_mermaid() str
+}
+class trace {
+  <<module>>
+  +trace_slice(evidence, solution, mechanisms, config) Dict
+}
+class slice_scoring {
+  <<module>>
+  +rows_under(track_enu, rows) Dict
+  +rows_right(answer, truth) bool
+  +score_solution(solution, evidence, truth, true_rows) SliceScore
+  +summarize(scores) Dict
+}
+class SliceInspector {
+  +add(track, index, evidence, traces, scores, truth)
+  +save(path) Path
 }
 class GCMFitter {
   <<planned>>
@@ -937,6 +961,12 @@ association ..> street_topology : rows that look like one road
 association ..> localization : position for a set of IDs
 association --> SliceSolution : N4 and N5
 SliceSolution o-- Hypothesis : most probable first
+trace ..> SliceSolution : writes onto the diagram
+trace ..> SliceDAGSpec : node ids
+slice_scoring ..> SliceSolution : against the truth, offline
+SliceInspector ..> SliceDAGSpec : diagram (owner)
+SliceInspector ..> trace : node values
+SliceInspector ..> slice_scoring : errors
 localization ..> SlicePose : N1 prior
 PosteriorState ..> SliceSolution : adds integrity
 FilterLoop ..> ManifestBundle : window by arc length (SliceBuilder.manifest_for)

@@ -856,6 +856,102 @@ stages:
       - ${causal_model.output.features_dir}/slice_view_summary.json:
           cache: false
 
+  # V1, V8 and V11 on simulated slices (docs/phase3_n4_design.md §6): solves a
+  # bounded selection (causal_model.solve_slices) and writes the slice
+  # inspector, out/phase3/slices/inspector.html: error distributions, and the
+  # causal diagram of any slice. As in visualize_slices, the noisy_oracle
+  # segmenter also reads segmentation.output.priors, not listed here.
+  solve_slices:
+    cmd: >-
+      python scripts/solve_slices.py --params params.yaml
+      --page ${causal_model.output.slices_dir}/inspector.html
+      --errors ${causal_model.output.slices_dir}/errors.csv
+      --traces ${causal_model.output.slices_dir}/traces.jsonl
+      --summary ${causal_model.output.slices_dir}/summary.json
+    deps:
+      - scripts/solve_slices.py
+      - src/csnav/causal_model/association.py
+      - src/csnav/causal_model/config.py
+      - src/csnav/causal_model/localization.py
+      - src/csnav/causal_model/slice_dag_spec.py
+      - src/csnav/causal_model/trace.py
+      - src/csnav/data/arcgis/intersections.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/arcgis/streets.py
+      - src/csnav/data/arcgis/tiles.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/data/ground_truth/rasterize.py
+      - src/csnav/data/imagery.py
+      - src/csnav/data/lidar.py
+      - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/frame_change.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/scene_graph/expected.py
+      - src/csnav/scene_graph/metric.py
+      - src/csnav/scene_graph/predict.py
+      - src/csnav/scene_graph/slice_builder.py
+      - src/csnav/scene_graph/slice_pose.py
+      - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/features.py
+      - src/csnav/segmentation/metrics.py
+      - src/csnav/segmentation/noise_priors.py
+      - src/csnav/sim/frames.py
+      - src/csnav/sim/segmenters.py
+      - src/csnav/sim/slice_scoring.py
+      - src/csnav/sim/track_io.py
+      - src/csnav/sim/tracks.py
+      - src/csnav/trajectory/config.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/manifest.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/transition.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/viz/map_view.py
+      - src/csnav/viz/slice_inspector.py
+      - src/csnav/viz/slice_view.py
+      - src/csnav/viz/static/slice_inspector.css
+      - src/csnav/viz/static/slice_inspector.html
+      - src/csnav/viz/static/slice_inspector.js
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
+      - ${causal_model.output.sim_dir}/tracks.parquet
+      - ${causal_model.output.sim_dir}/manifests.json
+      - ${causal_model.sim.scenario}
+      - ${streets.output}
+      - ${lidar.output}
+      - ${causal_model.solve_slices.imagery_dir}
+    params:
+      - causal_model.solve_slices
+      - causal_model.solver
+      - causal_model.mechanisms
+      - causal_model.sim.scenario
+      - causal_model.sim.tube_radius_m
+      - causal_model.features
+      - streets.output
+      - lidar.output
+      - vertical_datum
+      - ground_truth.default_width_m
+      - ground_truth.intersection_radius_m
+      - ground_truth.intersection_snap_m
+    outs:
+      - ${causal_model.output.slices_dir}/inspector.html
+      - ${causal_model.output.slices_dir}/errors.csv
+      - ${causal_model.output.slices_dir}/traces.jsonl
+    metrics:
+      - ${causal_model.output.slices_dir}/summary.json:
+          cache: false
+
 # Top-level plot definitions (`uv run dvc plots show` / `dvc plots diff`):
 # the per-epoch training curves, split into two single-axis views - loss is
 # on its own scale, never on a shared axis with the 0-1 quality scores.

@@ -158,8 +158,9 @@ def _runs(roads: tuple[ExpectedRoad, ...]) -> list[_Run]:
     return out
 
 
-def _midpoint(polyline: np.ndarray) -> np.ndarray:
-    return np.array(LineString(polyline).interpolate(0.5, normalized=True).coords[0])
+def detection_middle(road: MetricRoad) -> np.ndarray:
+    """The point halfway along a detection's centerline, slice ENU meters."""
+    return np.array(LineString(road.polyline_enu).interpolate(0.5, normalized=True).coords[0])
 
 
 @dataclass(frozen=True)
@@ -208,7 +209,7 @@ class _Problem:
             located = [r for r in located if self.clean[r.instance_id]]
         self.dets: list[MetricRoad] = sorted(located, key=lambda r: -r.length_m)
         self.obs_junctions: list[MetricIntersection] = [q for q in evidence.observation.intersections if not q.cut]
-        self.middles = np.array([_midpoint(r.polyline_enu) for r in self.dets]).reshape(-1, 2)
+        self.middles = np.array([detection_middle(r) for r in self.dets]).reshape(-1, 2)
         self.rates = np.array([0.0 if config.occluded_roads == "ignore" else mech.piece_rate[o] for o in OCCLUSION_STATES])
         self.state_prior = np.array([mech.occlusion_prior[o] for o in OCCLUSION_STATES])
         self.outcomes = np.array([mech.outcomes[o] for o in OCCLUSION_STATES])  # (states, outcomes)

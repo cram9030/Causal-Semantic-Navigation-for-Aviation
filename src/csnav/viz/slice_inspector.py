@@ -1,0 +1,174 @@
+"""V1, V8 and V11: how large the errors are, and the causal diagram of any slice behind them.
+
+One self-contained page. The top half shows the error distribution over every
+solved slice; each dot is a slice, and clicking it opens that slice below:
+the camera frame with its detections, the slice's causal diagram with the
+value of every node for a chosen CSJ row, the occlusion state of each row and
+the competing sets of IDs. ``static/slice_inspector.js`` draws it.
+
+The solver's values come from `csnav.causal_model.trace` and hold no truth;
+this module adds the truth, always labelled as such.
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import io
+import json
+import math
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+from csnav.causal_model.localization import StateBelief
+from csnav.causal_model.slice_dag_spec import SLICE_DAG, SliceDAGSpec
+from csnav.scene_graph.slice_pose import SlicePose
+from csnav.sim.slice_scoring import SliceScore, as_row
+
+_STATIC = Path(__file__).with_name("static")
+
+#: Column, row of every node. Columns run from the world (left) to the answer (right).
+LAYOUT: dict[str, tuple[float, float]] = {
+    "noise_x": (0, 0), "xprev": (0, 1), "attitude": (0, 2), "prev": (0, 3), "cause": (0, 4.6), "segment": (0, 7.5),
+    "x": (1, 0.5), "FoV": (2, 1), "pred": (1, 3), "occ": (1, 4.6),
+    "Image": (3, 1), "noise_L": (3, 0), "hat_FoV": (2, 3), "occ_hat": (3, 4),
+    "Label": (4, 1), "presence": (4, 3),
+    "loc": (2, 5.3), "FoC": (2, 6.4), "bearing": (2, 7.5), "inter": (1, 9.2),
+    "center": (2, 8.6), "legs": (2, 9.7), "radius": (2, 10.8),
+    "noise_loc": (3, 4.9), "noise_FoC": (3, 6.0), "noise_bearing": (3, 7.1), "noise_center": (3, 8.2),
+    "noise_legs": (3, 9.3), "noise_radius": (3, 10.4),
+    "loc_hat": (4, 5.3), "FoC_hat": (4, 6.4), "bearing_hat": (4, 7.5), "center_hat": (4, 8.6), "legs_hat": (4, 9.7),
+    "radius_hat": (4, 10.8),
+    "upd": (5, 5.3),
+}  # fmt: skip
+
+
+def diagram(spec: SliceDAGSpec = SLICE_DAG) -> dict[str, Any]:
+    """The causal diagram as the page draws it: nodes with a position, and edges."""
+    nodes = [
+        {"id": n.id, "label": n.label, "kind": n.kind, "per_row": n.per_row, "mechanism": n.mechanism,
+         "x": LAYOUT[n.id][0], "y": LAYOUT[n.id][1]}
+        for n in spec.nodes.values()
+    ]  # fmt: skip
+    return {"nodes": nodes, "edges": [list(e) for e in spec.edges]}
+
+
+def _jpeg(rgb: np.ndarray, width_px: int) -> str:
+    img = Image.fromarray(rgb)
+    if img.width > width_px:
+        img = img.resize((width_px, round(img.height * width_px / img.width)), Image.BILINEAR)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=78)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def frame_rgb(image: np.ndarray | None, semantic: np.ndarray, road: int, junction: int) -> np.ndarray:
+    """The camera image (grey without one) with the segmentation tinted in, ``uint8 (rows, cols, 3)``."""
+    base = image.astype(float) if image is not None else np.full((*semantic.shape, 3), 90.0)
+    for cls, tint in ((road, (255, 230, 0)), (junction, (220, 0, 220))):
+        mask = semantic == cls
+        base[mask] = 0.7 * base[mask] + 0.3 * np.asarray(tint, dtype=float)
+    return base.clip(0, 255).astype(np.uint8)
+
+
+def _project(pose: SlicePose, parts: Sequence[np.ndarray], delta: np.ndarray) -> list[list[list[float]]]:
+    """Ground polylines (slice ENU, meters) as pixels seen from the predicted state moved by ``delta``
+    (east m, north m, relative height)."""
+    position = (float(delta[0]), float(delta[1]), pose.ground_height_m + (1.0 + float(delta[2])) * pose.agl_m)
+    cols, rows = pose.camera.image_width_px, pose.camera.image_height_px
+    out = []
+    for part in parts:
+        steps = np.diff(part, axis=0)
+        dense = [part[:1]] + [a + np.linspace(0, 1, max(int(np.hypot(*d) / 5.0), 1) + 1)[1:, None] * d
+                              for a, d in zip(part[:-1], steps)]  # fmt: skip
+        xy = np.vstack(dense)
+        u, v = pose.camera.ground_to_pixel(xy[:, 0], xy[:, 1], position, pose.attitude, pose.ground_height_m)
+        keep = np.isfinite(u) & np.isfinite(v) & (u > -40) & (u < cols + 40) & (v > -40) & (v < rows + 40)
+        points = np.column_stack([u, v])[keep]
+        if len(points) >= 2:
+            out.append([[round(float(a), 1), round(float(b), 1)] for a, b in points])
+    return out
+
+
+class SliceInspector:
+    """Collects solved slices and writes the page. Hold only as many as one page can show (the caller bounds it)."""
+
+    def __init__(self, title: str, notes: Sequence[str] = (), image_px: int = 640) -> None:
+        self.title, self.notes, self.image_px = title, tuple(notes), image_px
+        self.slices: list[dict[str, Any]] = []
+
+    def add(
+        self,
+        track: int,
+        index: int,
+        evidence: Any,
+        image: np.ndarray,
+        traces: Mapping[str, dict[str, Any]],
+        beliefs: Mapping[str, StateBelief],
+        scores: Sequence[SliceScore],
+        truth_enu: np.ndarray,
+        true_rows: Mapping[int, Mapping[str, float]],
+        right: Mapping[str, Mapping[int, bool]],
+        hidden_share: Mapping[str, float],
+    ) -> None:
+        """One slice. ``traces``, ``beliefs`` and ``right`` (detection -> CSJ rows right) are keyed by solver mode;
+        ``image`` is `frame_rgb`; ``truth_enu`` the true position in the slice frame (m); ``hidden_share`` the
+        true share of each CSJ row's road surface that is occluded."""
+        pose = evidence.pose
+        truth_delta = np.array([truth_enu[0], truth_enu[1], (truth_enu[2] - pose.ground_height_m) / pose.agl_m - 1.0])
+        shown = {row for t in traces.values() for row in t["rows"]}
+        lines = {}
+        for k in evidence.candidates.roads:
+            if k.segment_id in shown:
+                views = {"prediction": np.zeros(3), "truth": truth_delta} | {m: b.mean for m, b in beliefs.items()}
+                lines[k.segment_id] = {name: _project(pose, k.parts_enu, delta) for name, delta in views.items()}
+        detections = [
+            {"id": r.instance_id, "kind": "road", "px": np.round(np.asarray(r.polyline_px, dtype=float).reshape(-1, 2), 1).tolist()}
+            for r in evidence.observation.pixels.roads
+        ] + [
+            {"id": q.instance_id, "kind": "junction", "px": [np.round(q.centroid_px, 1).tolist()], "r": round(float(q.radius_px), 1)}
+            for q in evidence.observation.pixels.intersections
+        ]  # fmt: skip
+        self.slices.append({
+            "track": int(track), "index": int(index), "image": _jpeg(image, self.image_px),
+            "size": [int(image.shape[1]), int(image.shape[0])], "lines": lines, "detections": detections,
+            "traces": dict(traces),
+            "scores": {s.source: {k: v if not isinstance(v, float) else round(v, 4) if math.isfinite(v) else None
+                                  for k, v in as_row(s).items()} for s in scores},
+            "truth": {
+                "x": {"east_m": round(float(truth_enu[0]), 3), "north_m": round(float(truth_enu[1]), 3),
+                      "height_change_m": round(float(truth_enu[2] - pose.position_enu[2]), 3)},
+                "rows": {str(d): {k: round(m, 1) for k, m in rows.items() if m >= 1.0} for d, rows in true_rows.items()},
+                "right": {mode: {str(d): bool(ok) for d, ok in by.items()} for mode, by in right.items()},
+                "hidden": {k: round(float(v), 3) for k, v in hidden_share.items()},
+            },
+        })  # fmt: skip
+
+    def build(self) -> str:
+        """The page as HTML."""
+        if not self.slices:
+            raise ValueError("no slices to show")
+        data = {"dag": diagram(), "modes": list(self.slices[0]["traces"]), "slices": self.slices}
+        payload = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
+        page = (_STATIC / "slice_inspector.html").read_text(encoding="utf-8")
+        parts = {
+            "TITLE": html.escape(self.title),  # placeholders are filled in this order; DATA last
+            "NOTES": "".join(f"<p>{html.escape(n)}</p>" for n in self.notes),
+            "STYLE": (_STATIC / "slice_inspector.css").read_text(encoding="utf-8"),
+            "SCRIPT": (_STATIC / "slice_inspector.js").read_text(encoding="utf-8"),
+            "DATA": payload,
+        }
+        for key, value in parts.items():
+            page = page.replace(f"{{{{{key}}}}}", value)
+        return page
+
+    def save(self, path: str | Path) -> Path:
+        """Write the page."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.build(), encoding="utf-8")
+        return path

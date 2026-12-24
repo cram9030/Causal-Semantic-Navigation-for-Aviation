@@ -187,6 +187,26 @@ def test_simulated_flight_over_real_pixels(real_project, review_dir, monkeypatch
     assert len(re.findall("data:image/jpeg;base64,", page)) >= 4
 
 
+@needs_grid
+def test_solved_slices_over_real_pixels(real_project, review_dir, monkeypatch):
+    """simulate_flights -> build_sim_manifests -> solve_slices on the real streets, with trees over half the roads."""
+    root, out = real_project, review_dir / "solved"
+    params = ("--params", root / "params.yaml")
+    run_script(monkeypatch, "simulate_flights", *params, "--output", root / "sim/tracks.parquet")
+    run_script(monkeypatch, "build_sim_manifests", *params, "--output", root / "sim/manifests.json")
+    run_script(monkeypatch, "solve_slices", *params, "--page", out / "inspector.html", "--errors", out / "errors.csv",
+               "--traces", out / "traces.jsonl", "--summary", out / "summary.json")  # fmt: skip
+    sources = json.loads((out / "summary.json").read_text())["sources"]
+    assert {name: s["slices"] for name, s in sources.items()} == {"prediction": 12, "joint": 12, "two_stage": 12}
+    assert sources["joint"]["horizontal_m"]["median"] < 1.0
+    assert sources["joint"]["ids_right"] >= 0.8
+    with (out / "errors.csv").open(newline="") as fh:
+        assert len(list(csv.DictReader(fh))) == 36
+    assert sum(1 for _ in (out / "traces.jsonl").open()) == 24
+    page = (out / "inspector.html").read_text(encoding="utf-8")
+    assert page.count("data:image/jpeg;base64,") == 12
+
+
 def test_camera_frame_shows_the_pixels_under_it(window_bounds):
     """Each frame pixel equals a tile pixel at the ground point an independent PROJ projection gives."""
     b = window_bounds

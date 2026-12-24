@@ -1150,8 +1150,10 @@ Graph views are Plotly with layered layouts, never lat/lon (CLAUDE.md "what
 not to do"). Geographic views are folium. Every view with many slices or
 frames takes a bounded selection (`--slices`, `--limit`, one window).
 
-**Status:** V5 and V6 are built, and V4 at step-5 scope (below). The others
-wait for the node they show (§11).
+**Status:** V5 and V6 are built, V4 at step-5 scope (below), and V1, V11 and
+the error distributions of V8 as one page, the slice inspector (DVC
+`solve_slices`, `phase3_n4_design.md` §6). The others wait for the node they
+show (§11).
 
 **V4 as built for step 5** (`viz/slice_view.py`, `scripts/visualize_slices.py`,
 DVC `visualize_slices` -> `out/phase3/features/slice_view.html`). For a bounded

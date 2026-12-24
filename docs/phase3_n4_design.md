@@ -3,7 +3,7 @@
 **Status (2026-12-24), revision 3.** Decided: §1. Built: the N4/N5 solver with occlusion as a
 hidden state and a choice of algorithm (§4), the tile-overlap setting and the labelling of road
 pieces (§5). The solver's mechanisms are hand-set until the calibration rerun; the integrity
-flag, the DoWhy-GCM fits and the traceability views are not built. Symbols follow the Phase 3
+flag and the DoWhy-GCM fits are not built. Traceability is built (§6). Symbols follow the Phase 3
 plan §6.1. "The screenshot" is the V5 map of calibration block 101726_42311, current vintage;
 the test fixture `skewed_cross` is the same block.
 
@@ -30,68 +30,104 @@ Also settled:
 The proposed diagram with the state split into predict and update, and noise on every
 measured quantity.
 
+<!-- slice-dag -->
 ```mermaid
 flowchart TD
-  prev([Updated State, slice t-1]) --> pred([Predicted State])
-  attitude[/Attitude, ground height/]
-  xprev(x_t-1) --> x(x_t)
-  noise_x[Motion Noise] --> x
-
-  x --> FoV(FoV_t) --> Image(Image)
+  prev([Updated State, slice t-1])
+  pred([Predicted State])
+  noise_x[Motion Noise]
+  xprev(x_t-1)
+  x(x_t)
+  attitude(Attitude, ground height)
+  FoV(FoV_t)
+  segment(CSJ Row)
+  cause[Trees, paint, lean]
+  occ(Occlusion of the row)
+  Image(Image)
+  noise_L[Label Noise]
+  Label([Label])
+  hat_FoV([FoV Estimate])
+  occ_hat([Occlusion State])
+  presence([Object Presence])
+  loc(Centerline)
+  FoC(Face of Curb Distance)
+  bearing(Bearing)
+  inter(Intersection)
+  radius(Intersection Radius)
+  legs(Number of Legs)
+  center(Intersection Center)
+  noise_loc[Localization Noise]
+  noise_FoC[FoC Noise]
+  noise_bearing[Bearing Noise]
+  noise_center[Center Noise]
+  noise_radius[Radius Noise]
+  noise_legs[Legs Noise]
+  loc_hat([Centerline Estimate])
+  FoC_hat([FoC Estimate])
+  bearing_hat([Bearing Estimate])
+  center_hat([Center Estimate])
+  radius_hat([Radius Estimate])
+  legs_hat([Number of Legs Estimate])
+  upd([Updated State, slice t])
+  meas{{"for every estimate: Label, Object Presence, Predicted State"}}
+  prev --> pred
+  xprev --> x
+  noise_x --> x
+  x --> FoV
   attitude --> FoV
-  segment(CSJ Row) --> Image
-  cause[Trees, paint, lean] --> occ(Occlusion of the row) --> Image
-  Image --> Label(Label)
-  noise_L[Label Noise] --> Label
-
-  pred --> hat_FoV([FoV Estimate])
+  FoV --> Image
+  segment --> Image
+  cause --> occ
+  occ --> Image
+  Image --> Label
+  noise_L --> Label
+  pred --> hat_FoV
   attitude --> hat_FoV
-  hat_FoV --> presence([Object Presence])
+  hat_FoV --> presence
   segment --> presence
   Label --> presence
-  segment --> occ_hat([Occlusion State])
+  segment --> occ_hat
   hat_FoV --> occ_hat
   occ_hat --> presence
-
-  segment --> loc(Centerline)
-  segment --> FoC(Face of Curb Distance)
-  segment --> bearing(Bearing)
-  segment --> inter(Intersection)
-  FoC --> radius(Intersection Radius)
+  segment --> loc
+  segment --> FoC
+  segment --> bearing
+  segment --> inter
+  FoC --> radius
   inter --> radius
-  inter --> legs(Number of Legs)
-  inter --> center(Intersection Center)
-
-  loc --> loc_hat([Centerline Estimate])
-  noise_loc[Localization Noise] --> loc_hat
-  FoC --> FoC_hat([FoC Estimate])
-  noise_FoC[FoC Noise] --> FoC_hat
-  bearing --> bearing_hat([Bearing Estimate])
-  noise_bearing[Bearing Noise] --> bearing_hat
-  center --> center_hat([Center Estimate])
-  noise_center[Center Noise] --> center_hat
-  radius --> radius_hat([Radius Estimate])
-  noise_radius[Radius Noise] --> radius_hat
-  legs --> legs_hat([Number of Legs Estimate])
-  noise_legs[Legs Noise] --> legs_hat
-
-  presence --> meas{{"for every estimate: Label, Object Presence, Predicted State"}}
+  inter --> legs
+  inter --> center
+  loc --> loc_hat
+  FoC --> FoC_hat
+  bearing --> bearing_hat
+  center --> center_hat
+  radius --> radius_hat
+  legs --> legs_hat
+  noise_loc --> loc_hat
+  noise_FoC --> FoC_hat
+  noise_bearing --> bearing_hat
+  noise_center --> center_hat
+  noise_radius --> radius_hat
+  noise_legs --> legs_hat
+  loc_hat --> upd
+  center_hat --> upd
+  FoC_hat --> upd
+  presence --> upd
+  pred --> upd
   Label --> meas
+  presence --> meas
   pred --> meas
   meas --> loc_hat & FoC_hat & bearing_hat & center_hat & radius_hat & legs_hat
-
-  loc_hat & center_hat --> upd([Updated State, slice t])
-  presence --> upd
-  FoC_hat --> upd
-  pred --> upd
-
   classDef noise fill:#eeeeee,stroke:#777777,color:#000
+  class noise_x,cause,noise_L,noise_loc,noise_FoC,noise_bearing,noise_center,noise_radius,noise_legs noise
   classDef state fill:#dff0d8,stroke:#3c763d,color:#000
-  class noise_x,noise_L,noise_loc,noise_FoC,noise_bearing,noise_center,noise_radius,noise_legs,cause noise
   class prev,pred,upd state
+  classDef hidden fill:#fff3cd,stroke:#997404,color:#000
+  class x,occ hidden
 ```
 
-Rounded boxes are the world, stadium shapes are what the software computes, grey is noise.
+Rounded boxes are the world (yellow: hidden, solved for), stadium shapes are what the software
+computes (green: the position), grey is noise.
 The graph has no cycles: arrows are causes, and inference runs against them, so a measured
 bearing, leg count or missing road still changes Object Presence and the Occlusion State. The
 hexagon is only a drawing aid: it stands for its three inputs going to each of the six
@@ -300,18 +336,28 @@ written.
 
 ## 6. Traceability
 
-1. **`SliceDAGSpec`** holds the diagram of §2 once: node, kind, parents, mechanism, units.
-   It exports `to_networkx()` and `to_mermaid()`. The README diagram is generated from it,
-   and a test fails if the two differ.
-2. **`SliceTrace`**, one JSON file per slice, is the diagram filled in: one copy per CSJ row
-   and detection, each node with its value, parents and mechanism. It also stores the table
-   of hypotheses for that slice, with the named terms of each (`Hypothesis.terms`).
-3. **The slice viewer** (V1 and V11) opens one slice: the filled-in diagram; observed,
-   expected and true value of each node; the hypothesis table; a switch that removes one
-   road and shows the new weights; a link to the slice on the V4 map.
+Built, as DVC stage `solve_slices` -> `out/phase3/slices/`:
 
-`causal_model` may not import `sim`, so the trace holds no truth. The visualization script
-joins the true values from the simulated track.
+1. **`SLICE_DAG`** (`causal_model/slice_dag_spec.py`) holds the diagram of §2 once: node, kind,
+   mechanism, whether it has a copy per CSJ row, and edges. The Mermaid blocks here and in the
+   README are generated from it; a test fails if they differ.
+2. **`trace_slice`** (`causal_model/trace.py`) writes one solved slice onto the diagram: each
+   value sits under its node's id, per CSJ row where the node is. One JSON line per slice and
+   solver in `traces.jsonl`. It holds no truth.
+3. **The slice inspector** (`viz/slice_inspector.py`, `inspector.html`) covers V1, V11 and the
+   error part of V8:
+   - the error distribution, as one clickable dot per slice, as a cumulative curve for the
+     prediction and each solver, and along the flight; horizontal, along-track, cross-track or height;
+   - for the chosen slice: the frame with its detections and the map as seen from the predicted,
+     updated and true states; every CSJ row with its Object Presence and occlusion state; the
+     diagram with each node's value for the chosen row, its causes and what it causes; the
+     competing sets of IDs with the terms of their probability; every detection against the truth.
+4. **Scoring** (`sim/slice_scoring.py`) is the only place the truth meets the answer.
+
+Slices are solved one at a time from the simulator's stored prediction, which starts from the
+previous *true* state, so the prediction is usually only a few meters off. Larger errors, NEES
+over time and integrity need the filter loop (rest of V8). Not built: removing one road and
+solving again from the page, which needs the solver in the browser or precomputed runs.
 
 **DoWhy-GCM** holds and fits the diagram for one (detection, row) pair. DoWhy 0.14 samples
 from interventions but has no function for the density of an observation, so likelihoods
@@ -322,12 +368,12 @@ come from our own mechanism densities and are checked against its samples.
 | Step | Work | Status |
 |---|---|---|
 | 6.0 | Tile overlap, seam-break measure, piece labels | Code done, rerun to do |
-| 6.1 | `SliceDAGSpec`, Mermaid export, README block, `SliceTrace` | |
+| 6.1 | `SLICE_DAG`, Mermaid export, README block, `trace_slice` | Done |
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
-| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. A break-up mode in `NoisyOracleSource` is still to do |
+| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
 | 6.4 | `extract_slice_features` rows, mechanism fits, V3 | Needs the rerun |
 | 6.5 | The solver, `joint` and `two_stage` | Done, with hand-set mechanisms. Integrity flag to do |
-| 6.6 | Slice viewer | |
+| 6.6 | Slice inspector and error distributions | Done for single slices (§6) |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
 per input pixel), a dev flight frame about 210 m (41 cm). Fits on Mask2Former flight frames

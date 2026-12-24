@@ -335,3 +335,119 @@ Open `out/segmentation/viz/report.html` for the one-page run summary and
 `out/segmentation/viz/gallery/index.html` for flaggable prediction spot
 checks. See [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) -
 including its "Status" section for the run order on a GPU machine.
+
+### Phase 3: the slice causal model (in progress)
+
+Each camera frame is one time slice. The model below says how the true position,
+the mapped roads and what hides them cause what the segmenter shows; solving it
+gives the CSJ rows in view, how occluded each one is, and the updated position.
+Nodes under "CSJ Row" have one copy per row.
+
+<!-- slice-dag -->
+```mermaid
+flowchart TD
+  prev([Updated State, slice t-1])
+  pred([Predicted State])
+  noise_x[Motion Noise]
+  xprev(x_t-1)
+  x(x_t)
+  attitude(Attitude, ground height)
+  FoV(FoV_t)
+  segment(CSJ Row)
+  cause[Trees, paint, lean]
+  occ(Occlusion of the row)
+  Image(Image)
+  noise_L[Label Noise]
+  Label([Label])
+  hat_FoV([FoV Estimate])
+  occ_hat([Occlusion State])
+  presence([Object Presence])
+  loc(Centerline)
+  FoC(Face of Curb Distance)
+  bearing(Bearing)
+  inter(Intersection)
+  radius(Intersection Radius)
+  legs(Number of Legs)
+  center(Intersection Center)
+  noise_loc[Localization Noise]
+  noise_FoC[FoC Noise]
+  noise_bearing[Bearing Noise]
+  noise_center[Center Noise]
+  noise_radius[Radius Noise]
+  noise_legs[Legs Noise]
+  loc_hat([Centerline Estimate])
+  FoC_hat([FoC Estimate])
+  bearing_hat([Bearing Estimate])
+  center_hat([Center Estimate])
+  radius_hat([Radius Estimate])
+  legs_hat([Number of Legs Estimate])
+  upd([Updated State, slice t])
+  meas{{"for every estimate: Label, Object Presence, Predicted State"}}
+  prev --> pred
+  xprev --> x
+  noise_x --> x
+  x --> FoV
+  attitude --> FoV
+  FoV --> Image
+  segment --> Image
+  cause --> occ
+  occ --> Image
+  Image --> Label
+  noise_L --> Label
+  pred --> hat_FoV
+  attitude --> hat_FoV
+  hat_FoV --> presence
+  segment --> presence
+  Label --> presence
+  segment --> occ_hat
+  hat_FoV --> occ_hat
+  occ_hat --> presence
+  segment --> loc
+  segment --> FoC
+  segment --> bearing
+  segment --> inter
+  FoC --> radius
+  inter --> radius
+  inter --> legs
+  inter --> center
+  loc --> loc_hat
+  FoC --> FoC_hat
+  bearing --> bearing_hat
+  center --> center_hat
+  radius --> radius_hat
+  legs --> legs_hat
+  noise_loc --> loc_hat
+  noise_FoC --> FoC_hat
+  noise_bearing --> bearing_hat
+  noise_center --> center_hat
+  noise_radius --> radius_hat
+  noise_legs --> legs_hat
+  loc_hat --> upd
+  center_hat --> upd
+  FoC_hat --> upd
+  presence --> upd
+  pred --> upd
+  Label --> meas
+  presence --> meas
+  pred --> meas
+  meas --> loc_hat & FoC_hat & bearing_hat & center_hat & radius_hat & legs_hat
+  classDef noise fill:#eeeeee,stroke:#777777,color:#000
+  class noise_x,cause,noise_L,noise_loc,noise_FoC,noise_bearing,noise_center,noise_radius,noise_legs noise
+  classDef state fill:#dff0d8,stroke:#3c763d,color:#000
+  class prev,pred,upd state
+  classDef hidden fill:#fff3cd,stroke:#997404,color:#000
+  class x,occ hidden
+```
+
+The diagram is generated from `csnav.causal_model.slice_dag_spec`. To see it filled
+in with the values of real or simulated slices:
+
+```bash
+uv run dvc repro solve_slices   # then open out/phase3/slices/inspector.html
+```
+
+The page shows the distribution of the position error before and after the update,
+for both solvers. Click any slice to see its frame, its causal diagram with every
+node's value, the occlusion state of each road and the competing sets of CSJ rows.
+`causal_model.solve_slices` in `params.yaml` picks the slices and how much
+occlusion to simulate. Design: `docs/phase3_n4_design.md`.
