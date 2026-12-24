@@ -523,7 +523,8 @@ own.
 | $`\theta(d)`$ | the identity hypothesis $`\theta`$ gives detection $`d`$ | n/a | N4 |
 | $`\theta(D_t)`$ | the candidates $`\theta`$ assigns to some detection | n/a | N4 |
 | $`T(\theta),\ \epsilon_T`$ | topology factor and its penalty for an inconsistent hypothesis | n/a | N4, config |
-| $`G_{d,k},\ \gamma_G`$ | gate (1 if candidate $`k`$ is admissible for detection $`d`$) and its threshold in standard deviations | n/a | N4, config |
+| $`G_{d,k}`$ | gate: 1 if candidate $`k`$ is admissible for detection $`d`$, else 0 | n/a | N4 |
+| $`P_G`$ | gate probability: the probability that a true match passes the gate, the same for roads and intersections | probability | config |
 | $`K`$ | number of hypotheses kept | count | config |
 
 **N5: localization and integrity.**
@@ -855,12 +856,26 @@ Where:
   $`\lambda_{\mathrm{FP}} A_t`$ the expected number in a frame.
 
 **Gate.** A candidate is considered for a detection only if its
-prediction-relative residual is within $`\gamma_G`$ standard deviations:
+prediction-relative residual is one a true match produces with probability
+$`P_G`$:
 
 ```math
-G_{d,k} = \mathbf{1}\!\left[\frac{\big(o_d^{\mathrm{obs}} - o_k(\hat{x}_t)\big)^2}{\sigma_o^2 + \mathbf{n}_k^{\top}\hat{\Sigma}_{EN}\mathbf{n}_k} \le \gamma_G^2\right]\ \text{(roads)},\qquad
-G_{d,j} = \mathbf{1}\!\left[\big\lVert q_d^{\mathrm{obs}} - q_j \big\rVert^2_{(\Sigma_q + \hat{\Sigma}_{EN})^{-1}} \le \gamma_G^2\right]\ \text{(intersections)}
+G_{d,k} = \mathbf{1}\!\left[\frac{\big(o_d^{\mathrm{obs}} - o_k(\hat{x}_t)\big)^2}{\sigma_o^2 + \mathbf{n}_k^{\top}\hat{\Sigma}_{EN}\mathbf{n}_k} \le \chi^2_{1,\,P_G}\right]\ \text{(roads)},\qquad
+G_{d,j} = \mathbf{1}\!\left[\big\lVert q_d^{\mathrm{obs}} - q_j \big\rVert^2_{(\Sigma_q + \hat{\Sigma}_{EN})^{-1}} \le \chi^2_{2,\,P_G}\right]\ \text{(intersections)}
 ```
+
+Where:
+- the left-hand sides are squared Mahalanobis distances. For a true match,
+  under the mechanisms above, the road's is chi-square with 1 degree of
+  freedom (one residual, the offset) and the intersection's chi-square with 2
+  (east and north), so each threshold is the $`P_G`$ quantile of its own
+  distribution.
+- $`P_G`$ is one config value for both classes, so a true road and a true
+  intersection are wrongly gated out equally often, $`1 - P_G`$ of the time. A
+  single threshold in standard deviations would not do that: 3 σ loses 0.27 %
+  of true roads but 1.1 % of true intersections.
+- For example, $`P_G = 0.997`$ gives $`\chi^2_{1,0.997} = 8.81`$ (2.97 σ)
+  and $`\chi^2_{2,0.997} = 11.62`$.
 
 A detection of one class is never gated to a candidate of the other.
 
@@ -1357,9 +1372,13 @@ and 3 by step 7.
 down every symbol of §6 on 2026-12-23 found these gaps. The defaults below are
 accepted and §6 is written with them; a-c are implemented in step 6, d-e in
 step 7.
-- a. **Gate.** "Gated" was never defined. $`G_{d,k}`$ is a
-  $`\gamma_G`$-standard-deviation test on the offset (roads) or position
-  (intersections) residual (§6.5); $`\gamma_G`$ becomes a config value in step 6.
+- a. **Gate.** "Gated" was never defined. $`G_{d,k}`$ is a chi-square test
+  on the offset (roads, 1 degree of freedom) or position (intersections, 2)
+  residual at one gate probability $`P_G`$ (§6.5), so both classes lose the
+  same fraction of true matches. $`P_G`$ becomes a config value in step 6.
+  (First written as a threshold $`\gamma_G`$ in standard deviations; changed
+  to $`P_G`$ on 2026-12-24 because one threshold gates the two classes
+  unequally.)
 - b. **False-positive factor.** The per-detection posterior used
   $`\lambda_{\mathrm{FP}} A_t`$ and the joint association
   $`\lambda_{\mathrm{FP}}`$ alone. With $`\lambda_{\mathrm{FP}}`$ per m²
