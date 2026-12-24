@@ -1373,6 +1373,12 @@ and 3 by step 7.
 3. **Integrity flag.** $`I_t`$ is the product of three tests: association
    probability, protection level vs. alert limit, and residual χ² (§6.6).
 
+**Proposed for N4 (2026-12-24), needed by step 6.** A review before building N4
+found faults in §6.5-§6.6 as written: position evidence is counted twice, a
+broken-up road cannot be represented, and a candidate is a CSJ row while a
+detection is a run. `phase3_n4_design.md` has the evidence, the proposed causal
+diagram and four decisions. §6 is unchanged until they are made.
+
 **Confirmed (2026-12-24): definitions the notation pass supplied.** Writing
 down every symbol of §6 on 2026-12-23 found these gaps. The defaults below are
 accepted and §6 is written with them; a-c are implemented in step 6, d-e in
