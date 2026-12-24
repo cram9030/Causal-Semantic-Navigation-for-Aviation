@@ -1,4 +1,4 @@
-"""The fetch scripts against the real servers, on a few tiles (nightly; ``uv run pytest -m live``).
+"""The fetch scripts against the real servers, on a few tiles (on request; ``uv run pytest -m live``).
 
 Catches what recorded responses cannot: a moved service, a changed field, or a
 re-tiled cache.

@@ -94,7 +94,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# `live` and `slow` tests run nightly (.github/workflows/nightly.yml); run them
+# `live` and `slow` tests run only on request (.github/workflows/manual.yml); run them
 # by hand with `-m live` / `-m slow`, which replaces the filter below.
 addopts = '-m "not live and not slow"'
 markers = [

@@ -1,16 +1,15 @@
-name: Nightly
+name: Manual checks
 
-# GitHub runs schedules from the default branch only.
+# Started by hand: Actions tab > Manual checks > Run workflow. GitHub shows the
+# button once this file is on the default branch.
 on:
-  schedule:
-    - cron: "17 10 * * *" # 10:17 UTC, ~02:17 in San Jose
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  nightly:
+  manual:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

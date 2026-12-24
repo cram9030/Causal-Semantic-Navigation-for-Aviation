@@ -1,4 +1,4 @@
-"""Per-tile stages stay in bounded memory at thousands of tiles (nightly; ``uv run pytest -m slow``)."""
+"""Per-tile stages stay in bounded memory at thousands of tiles (on request; ``uv run pytest -m slow``)."""
 
 from __future__ import annotations
 

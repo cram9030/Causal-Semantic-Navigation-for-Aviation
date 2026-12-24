@@ -84,7 +84,7 @@ the geometry, not segmentation accuracy.
 | `git push` | architecture, DVC dependency, geometry and trajectory tests; refuses a push to `main` |
 | Every push and pull request (`ci.yml`) | the commit checks on all files, `uv lock --check`, `dvc.yaml` parsing, the whole suite. A skipped test fails the run |
 | Pull requests only | coverage summary; review pages as an artifact; reminders about a stale `dvc.lock` or a module missing from the integration plan |
-| Nightly (`nightly.yml`, or started by hand) | the `live` and `slow` tests, and the suite on Python 3.13 |
+| On request (`manual.yml`: Actions tab, "Manual checks", "Run workflow") | the `live` and `slow` tests, and the suite on Python 3.13 |
 
 CI installs the versions in `uv.lock` with the CPU build of torch
 (`.github/actions/setup`). It has no access to the DVC remote or the trained checkpoint.
