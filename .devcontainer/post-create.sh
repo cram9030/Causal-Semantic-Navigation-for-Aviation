@@ -50,14 +50,25 @@ git config --global core.editor "code --wait"
 #          remember to opt into.
 # `dvc`  - data/pipeline version control for dvc.yaml + params.yaml (see
 #          README's "Data versioning (DVC)" section).
+# `causal` - Phase 3 slice SCM (dowhy, scikit-image, scipy, pandas,
+#          pyarrow): road-feature extraction, simulation and the GCM fit.
+#          Leaving it out makes `uv sync` uninstall scipy and friends.
 # All are declared in pyproject.toml, and pinned (with the rest of the
 # dependency graph) in uv.lock, so those two files stay the single source
 # of truth for versions. `uv sync` installs into $VIRTUAL_ENV (set in the
 # Dockerfile) and installs the project itself editable by default -
-# equivalent to the old `pip install -e ".[dev,viz,ml,dvc]"`, but resolved
+# equivalent to the old `pip install -e ".[dev,viz,ml,dvc,causal]"`, but resolved
 # from the committed lockfile instead of pip re-resolving loose `>=`
 # bounds on every rebuild.
-uv sync --extra dev --extra viz --extra ml --extra dvc
+uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
+
+# GEOID18 grid (~16 MB) for csnav.geometry.vertical: converts USGS 3DEP's
+# NAVD88 elevations to heights above the WGS84 ellipsoid. PROJ finds it by
+# name in its user data directory. Without it, PROJ would silently return
+# heights unchanged, so the code refuses to run instead - this step only
+# saves doing it by hand. Non-fatal so an offline rebuild still finishes.
+uv run pyproj sync --file us_noaa_g2018u0 \
+  || echo "GEOID18 grid download failed - run 'uv run pyproj sync --file us_noaa_g2018u0' before simulate_flights or build_manifests --elevation."
 
 echo "--- GPU check ---"
 python -c "

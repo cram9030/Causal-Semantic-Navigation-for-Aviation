@@ -9,12 +9,14 @@ the coverage code says are in view.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 
 from csnav.data.arcgis.tiles import web_mercator_tile_info
 from csnav.trajectory.coverage import merge_tiles, tiles_for_footprint, visible_footprint
 from csnav.trajectory.manifest_builder import ManifestBuilder, StaticStreetsSource
+from csnav.viz import map_view
 from csnav.viz.map_view import (
     _transition_window_label,
     base_map,
@@ -46,12 +48,12 @@ def bundle(trajectory_set, conops):
 def test_base_map_offers_the_san_jose_imagery_layer():
     html = base_map((37.3382, -121.8863)).get_root().render()
     assert "geo.sanjoseca.gov" in html and "DPW_ImageryCached2025" in html
-    assert "OpenStreetMap" in html
 
 
 def test_base_map_can_omit_the_imagery_layer_for_offline_review():
     html = base_map((37.3382, -121.8863), include_imagery=False).get_root().render()
     assert "geo.sanjoseca.gov" not in html
+    assert _is_active_tile_layer(html, "arcgisonline.com")  # something still shows
 
 
 def _is_active_tile_layer(html: str, tile_url_fragment: str) -> bool:
@@ -66,15 +68,19 @@ def _is_active_tile_layer(html: str, tile_url_fragment: str) -> bool:
     return f"{match.group(1)}.addTo(" in html
 
 
-def test_base_map_defaults_to_esri_imagery_not_raw_openstreetmap_tiles():
-    """OSM's tile servers block/rate-limit what looks like automated or repeated heavy use
-    (https://osm.wiki/Blocked) - exactly the profile of a locally-generated HTML review map
-    that gets reopened or regenerated often. Esri World Imagery must be the one that loads
-    automatically; OpenStreetMap must stay available but opt-in.
-    """
+def test_base_map_defaults_to_san_jose_dpw_and_never_offers_openstreetmap():
+    """CLAUDE.md, "Maps": DPW loads by default; OSM's servers block these pages, so it is not offered at all."""
     html = base_map((37.3382, -121.8863)).get_root().render()
-    assert _is_active_tile_layer(html, "arcgisonline.com")
-    assert not _is_active_tile_layer(html, "openstreetmap.org")
+    assert _is_active_tile_layer(html, "geo.sanjoseca.gov")
+    assert not _is_active_tile_layer(html, "arcgisonline.com")
+    assert "openstreetmap" not in html.lower()
+
+
+def test_no_viz_module_bypasses_the_shared_basemap():
+    """A map built on `folium.Map` directly would bring back folium's own default: OpenStreetMap tiles."""
+    viz = Path(map_view.__file__).parent
+    offenders = [p.name for p in viz.glob("*.py") if p.name != "map_view.py" and "folium.Map(" in p.read_text()]
+    assert offenders == []
 
 
 def test_set_map_gives_every_trajectory_its_own_layer(trajectory_set, conops):

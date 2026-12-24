@@ -208,9 +208,15 @@ holds whatever the aircraft's heading is, which matters because heading inside
 the tube is not constrained a priori.
 
 AGL itself comes from an `AglProvider`. The default treats waypoint height as
-AGL, which is only right for plans authored in AGL; `agl_from_elevation` wraps
-`LidarElevationClient.identify` (USGS 3DEP) for real terrain, per §2's point
-that GPS-derived height is ellipsoidal/MSL.
+AGL, which is only right for plans authored in AGL; `agl_from_elevation` takes
+an `EllipsoidalGround` for real terrain, per §2's point that GPS-derived height
+is ellipsoidal/MSL. USGS 3DEP (`LidarElevationClient.identify`) returns NAVD88
+orthometric heights, ~33 m above the WGS84-ellipsoid value in San José, so
+`--elevation` wraps it in `csnav.geometry.vertical.OrthometricGround`, which
+converts through GEOID18 and NAD83(2011) -> WGS84 (`vertical_datum` in
+`params.yaml`). `agl_from_elevation` refuses a bare lookup function, so the raw
+NAVD88 value can no longer be subtracted from an ellipsoidal height by mistake
+(earlier versions did exactly that, understating AGL by ~33 m).
 
 ### One street query per trajectory, clipped per window
 
@@ -352,8 +358,8 @@ object literal rather than JSON, because layer references have to come out as
 the bare variable names folium declared — every string in it is escaped so a
 label can break out neither of the literal nor of the `<script>` element.
 
-The San Jose DPW 2025 imagery cache is available as a basemap layer (off by
-default in the layer control), addressed through the same `/tile/{z}/{y}/{x}`
+The San Jose DPW 2025 imagery cache is the default basemap (Esri World Imagery is
+the selectable fallback), addressed through the same `/tile/{z}/{y}/{x}`
 endpoint `ArcGISTileClient` fetches from — so what you see under a corridor is
 what the pipeline will see.
 

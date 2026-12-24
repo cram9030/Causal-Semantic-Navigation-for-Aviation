@@ -157,6 +157,20 @@ def test_intersections_are_found_where_streets_actually_cross(builder, due_east)
     expected_lon = _FRAME.to_wgs84(CROSSING_EAST, 0.0).lon
     for junction in junctions:
         assert junction.lon == pytest.approx(expected_lon, abs=1e-6)
+        # Both streets run straight through on one segment each: four legs from two segment ids.
+        assert junction.legs == 4
+
+
+def test_a_street_split_where_nothing_crosses_is_not_a_junction(due_east):
+    """CSJ splits a street into rows; the pieces of one street meeting end to end are not an intersection."""
+    attributes = {"STREETNAME": "Split St", "STREETMASTERID": 7, "WIDTH": 40}
+    west = StreetSegment(1, (_enu_line([(-4_000.0, 50.0), (500.0, 50.0)]),), {"OBJECTID": 1, **attributes})
+    east = StreetSegment(2, (_enu_line([(500.0, 50.0), (6_000.0, 50.0)]),), {"OBJECTID": 2, **attributes})
+    # Before: ("1", "2") was a junction at 500 m, with two "legs".
+    builder = ManifestBuilder(streets=StaticStreetsSource([west, east, _crossing_street()]))
+    manifest = builder.build_trajectory(due_east, TubeModel(radius=200.0), 10_000.0)[0]
+    assert {j.segment_ids for j in manifest.intersections} == {("2", "99")}  # the split is at 500 m, the crossing at 1 km
+    assert [j.legs for j in manifest.intersections] == [4]
 
 
 def test_widths_are_converted_from_feet_to_meters(builder, due_east):

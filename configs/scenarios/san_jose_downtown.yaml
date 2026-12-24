@@ -9,8 +9,12 @@
 # above the WGS84 ellipsoid; time_s in seconds from flight-plan start; every
 # distance/radius in meters; every angle in degrees.
 #
-# The heights below sit ~310 m above San Jose's ~35 m ground elevation, i.e.
-# ~1000 ft AGL - inside the 200-4000 ft AGL envelope the project targets.
+# The heights below (350-400 m above the WGS84 ellipsoid) sit ~358-408 m
+# (~1175-1340 ft) above the ground: the ground at the AOI centre is ~25 m NAVD88
+# (USGS 3DEP), which is ~-8.4 m ellipsoidal (GEOID18 N ~ -32.6 m, NAD83(2011) ->
+# WGS84 ~ -0.5 m; see params.yaml vertical_datum). Inside the 200-4000 ft AGL
+# envelope the project targets. This comment used to say ~310 m (~1000 ft) AGL
+# over ~35 m ground, treating the NAVD88 elevation as ellipsoidal.
 # Waypoint times assume ~45 m/s (~87 kt) ground speed.
 #
 # Note what is NOT here: transition geometry. A transition is not known before
@@ -167,6 +171,29 @@ conops:
       maneuver_roll_deg: 0.0
       maneuver_pitch_deg: 0.0
       maneuver_radius_m: 0.0
+    # Sensor size in pixels - needed for pixel <-> ground projection (Phase 3).
+    # PLACEHOLDER until a real sensor is chosen (docs/phase3_feature_extraction_plan.md
+    # §13). 4096 x 2938 keeps pixels square for the 60 x 45 deg field of view
+    # above (N_y = N_x * tan(22.5) / tan(30)).
+    image_width_px: 4096
+    image_height_px: 2938
+
+  # Vertical containment (meters, 95 %) around the planned height: the height
+  # prior the Predict node hands each slice (Phase 3 plan §6.2). Swept like the
+  # tube radius.
+  vertical_containment_m: 30.0
+
+  # Thresholds for each slice's binary integrity output (Phase 3 plan §6.6):
+  # alert limit (m), allowed wrong-association probability, chi-square
+  # false-alarm probability, missed-detection multiplier, and the smallest
+  # alternative-hypothesis weight kept in the protection level. CONOPS
+  # settings, swept later - not constants.
+  integrity:
+    alert_limit_m: 50.0
+    epsilon_ca: 0.001
+    alpha: 0.001
+    k_md: 5.33
+    w_min: 0.0001
 
   transition:
     # Hermite endpoint tangents are tangent_gain x the straight-line distance

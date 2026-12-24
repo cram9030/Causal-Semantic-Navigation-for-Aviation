@@ -117,27 +117,38 @@ class ManifestIntersection:
     """A junction between two or more manifest roads, in EPSG:4326.
 
     ``lat``/``lon`` in decimal degrees; ``segment_ids`` are the
-    :attr:`ManifestLandmark.segment_id` values meeting there. Intersections are
-    derived from the manifest's own clipped centerlines - they are a distinct
-    landmark class for the Mask2Former match step (§3.4), which detects road
-    and intersection instances separately.
+    :attr:`ManifestLandmark.segment_id` values meeting there. ``legs`` is the
+    number of ways out of the junction along those roads, counted from the
+    geometry: a street running straight through on one segment adds two, so
+    it is not ``len(segment_ids)``. ``None`` only in a manifest built before
+    legs were recorded. Intersections are derived with the label builder's
+    rules (`csnav.data.street_topology`) - they are a distinct landmark class
+    for the Mask2Former match step (§3.4), which detects road and intersection
+    instances separately.
     """
 
     lat: float
     lon: float
     segment_ids: tuple[str, ...]
+    legs: int | None = None
 
     def to_geojson_feature(self) -> dict[str, Any]:
+        properties: dict[str, Any] = {"segment_ids": list(self.segment_ids)}
+        if self.legs is not None:
+            properties["legs"] = self.legs
         return {
             "type": "Feature",
             "geometry": {"type": "Point", "coordinates": [self.lon, self.lat]},
-            "properties": {"segment_ids": list(self.segment_ids)},
+            "properties": properties,
         }
 
     @classmethod
     def from_geojson_feature(cls, feature: dict[str, Any]) -> "ManifestIntersection":
         lon, lat = feature["geometry"]["coordinates"]
-        return cls(lat=lat, lon=lon, segment_ids=tuple(feature.get("properties", {}).get("segment_ids", ())))
+        properties = feature.get("properties", {})
+        legs = properties.get("legs")
+        return cls(lat=lat, lon=lon, segment_ids=tuple(properties.get("segment_ids", ())),
+                   legs=None if legs is None else int(legs))  # fmt: skip
 
 
 @dataclass(frozen=True)

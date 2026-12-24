@@ -35,6 +35,47 @@ class ScenarioConfigError(ValueError):
 
 
 @dataclass(frozen=True)
+class IntegrityConfig:
+    """Thresholds for the slice's binary integrity output (Phase 3 plan §6.6).
+
+    ``alert_limit_m`` (AL) is the horizontal alert limit in meters the
+    protection level is compared against. ``epsilon_ca`` is the allowed
+    probability of wrong landmark association (``I_t`` requires
+    ``P_CA >= 1 - epsilon_ca``). ``alpha`` is the false-alarm probability of the
+    residual chi-square test. ``k_md`` is the missed-detection multiplier on the
+    position standard deviation in the protection level. ``w_min`` is the
+    smallest alternative-hypothesis weight that still enters the protection
+    level's solution-separation term. All are CONOPS settings to be swept, not
+    constants.
+    """
+
+    alert_limit_m: float
+    epsilon_ca: float = 1e-3
+    alpha: float = 1e-3
+    k_md: float = 5.33
+    w_min: float = 1e-4
+
+    def __post_init__(self) -> None:
+        if self.alert_limit_m <= 0.0:
+            raise ScenarioConfigError(f"integrity.alert_limit_m must be > 0, got {self.alert_limit_m}")
+        for name in ("epsilon_ca", "alpha", "w_min"):
+            value = getattr(self, name)
+            if not 0.0 < value < 1.0:
+                raise ScenarioConfigError(f"integrity.{name} must be in (0, 1), got {value}")
+        if self.k_md <= 0.0:
+            raise ScenarioConfigError(f"integrity.k_md must be > 0, got {self.k_md}")
+
+    def to_dict(self) -> dict[str, float]:
+        return {
+            "alert_limit_m": self.alert_limit_m,
+            "epsilon_ca": self.epsilon_ca,
+            "alpha": self.alpha,
+            "k_md": self.k_md,
+            "w_min": self.w_min,
+        }
+
+
+@dataclass(frozen=True)
 class ConopsConfig:
     """The swept experimental parameters for one concept-of-operations case.
 
@@ -60,8 +101,17 @@ class ConopsConfig:
     per_trajectory_radius: dict[str, float] = field(default_factory=dict)
     tile_level: int | None = None
     label: str | None = None
+    #: Vertical containment (meters, 95 %) around the planned height - the
+    #: height prior N1 hands the slice (Phase 3 plan §6.2). ``None`` until set.
+    vertical_containment: float | None = None
+    #: Integrity thresholds for the slice's binary output (§6.6). ``None`` until set.
+    integrity: IntegrityConfig | None = None
 
     def __post_init__(self) -> None:
+        if self.vertical_containment is not None and self.vertical_containment <= 0.0:
+            raise ScenarioConfigError(
+                f"vertical_containment_m must be > 0 when set, got {self.vertical_containment}"
+            )
         if self.tube_radius <= 0.0:
             raise ScenarioConfigError(f"tube_radius_m must be > 0, got {self.tube_radius}")
         if self.window_length <= 0.0:
@@ -132,6 +182,8 @@ class ConopsConfig:
             },
             "tile_level": self.tile_level,
             "label": self.label,
+            "vertical_containment_m": self.vertical_containment,
+            "integrity": None if self.integrity is None else self.integrity.to_dict(),
         }
 
 
@@ -156,6 +208,8 @@ def _camera_to_dict(camera: Camera | None) -> dict[str, Any] | None:
             "maneuver_pitch_deg": camera.attitude_margin.maneuver_pitch_deg,
             "maneuver_radius_m": camera.attitude_margin.maneuver_radius,
         },
+        "image_width_px": camera.image_width_px,
+        "image_height_px": camera.image_height_px,
     }
 
 
@@ -281,6 +335,23 @@ def _camera_from_config(raw: Mapping[str, Any] | None) -> Camera | None:
             maneuver_pitch_deg=float(margin_raw.get("maneuver_pitch_deg", 0.0)),
             maneuver_radius=float(margin_raw.get("maneuver_radius_m", 0.0)),
         ),
+        image_width_px=None if raw.get("image_width_px") is None else int(raw["image_width_px"]),
+        image_height_px=None if raw.get("image_height_px") is None else int(raw["image_height_px"]),
+    )
+
+
+def _integrity_from_config(raw: Mapping[str, Any] | None) -> IntegrityConfig | None:
+    if not raw:
+        return None
+    if "alert_limit_m" not in raw:
+        raise ScenarioConfigError("conops.integrity.alert_limit_m is required when integrity is configured")
+    defaults = IntegrityConfig(alert_limit_m=1.0)
+    return IntegrityConfig(
+        alert_limit_m=float(raw["alert_limit_m"]),
+        epsilon_ca=float(raw.get("epsilon_ca", defaults.epsilon_ca)),
+        alpha=float(raw.get("alpha", defaults.alpha)),
+        k_md=float(raw.get("k_md", defaults.k_md)),
+        w_min=float(raw.get("w_min", defaults.w_min)),
     )
 
 
@@ -315,6 +386,10 @@ def _conops_from_config(raw: Mapping[str, Any]) -> ConopsConfig:
         },
         tile_level=None if raw.get("tile_level") is None else int(raw["tile_level"]),
         label=raw.get("label"),
+        vertical_containment=(
+            None if raw.get("vertical_containment_m") is None else float(raw["vertical_containment_m"])
+        ),
+        integrity=_integrity_from_config(raw.get("integrity")),
     )
 
 

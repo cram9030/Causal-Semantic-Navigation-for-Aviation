@@ -1,0 +1,95 @@
+# Dev scenario for Phase 3: a short, low flight that stays inside the current
+# dev imagery AOI (params.yaml `aoi`: lon -121.895..-121.885, lat
+# 37.335..37.342), so every simulated camera frame has imagery under it.
+# See docs/phase3_feature_extraction_plan.md §11 step 4 and §13.
+#
+# Units as in san_jose_downtown.yaml: lat/lon decimal degrees (WGS84); height_m
+# meters above the WGS84 ellipsoid; time_s seconds; distances meters; angles
+# degrees.
+#
+# Heights are 172 m ellipsoidal, i.e. ~180 m (~600 ft) AGL: the ground here is
+# ~25 m NAVD88 (USGS 3DEP), which is ~-8.4 m above the WGS84 ellipsoid (GEOID18
+# N ~ -32.6 m, NAD83(2011) -> WGS84 ~ -0.5 m; see params.yaml vertical_datum).
+# Heights were 215 m until the datum fix: that assumed ~35 m *ellipsoidal* ground
+# and gave ~223 m AGL in reality. Low enough that the ~210 x 150 m footprint,
+# plus margin, stays inside the AOI along the whole route. ~30 m/s ground speed.
+
+id: san_jose_dev_block
+description: >
+  Short diagonal survey across the dev imagery block, with one alternate and
+  a permitted hand-off to it. Sized for Phase 3 component development, not
+  for experiments.
+
+trajectory_set:
+  id: san_jose_dev_block
+  primary: t_dev
+  x0: {lat: 37.3365, lon: -121.8930, height_m: 172.0, time_s: 0.0}
+
+  trajectories:
+    - id: t_dev
+      role: primary
+      metadata: {name: "Dev block diagonal"}
+      waypoints:
+        - {lat: 37.3365, lon: -121.8930, height_m: 172.0, time_s: 0.0}
+        - {lat: 37.3385, lon: -121.8900, height_m: 172.0, time_s: 11.5}
+        - {lat: 37.3405, lon: -121.8870, height_m: 172.0, time_s: 23.0}
+
+    - id: t_dev_north
+      role: alternate
+      metadata: {name: "Dev block northern alternate"}
+      waypoints:
+        - {lat: 37.3365, lon: -121.8930, height_m: 172.0, time_s: 0.0}
+        - {lat: 37.3390, lon: -121.8925, height_m: 172.0, time_s: 9.5}
+        - {lat: 37.3405, lon: -121.8905, height_m: 172.0, time_s: 17.5}
+
+  transitions:
+    - {source: x0, target: t_dev}
+    - {source: x0, target: t_dev_north}
+    - {source: t_dev, target: t_dev_north}
+
+conops:
+  label: dev_60m
+
+  # Kept small for the dev block (a 250 m tube would be wider than the whole
+  # footprint here - see the plan's §6.8). Still a config value, swept later.
+  tube_radius_m: 60.0
+  transition_tube_radius_m: 80.0
+  window_length_m: 300.0
+
+  vertical_containment_m: 20.0
+
+  integrity:
+    alert_limit_m: 40.0
+    epsilon_ca: 0.001
+    alpha: 0.001
+    k_md: 5.33
+    w_min: 0.0001
+
+  camera:
+    field_of_view:
+      horizontal_deg: 60.0
+      vertical_deg: 45.0
+    pose:
+      roll_deg: 0.0
+      pitch_deg: 0.0
+      yaw_deg: 0.0
+      lever_arm_m: [0.0, 0.0, 0.0]
+    attitude_margin:
+      roll_deg: 0.0
+      pitch_deg: 0.0
+      maneuver_roll_deg: 0.0
+      maneuver_pitch_deg: 0.0
+      maneuver_radius_m: 0.0
+    # Smaller than the downtown placeholder so simulation stays fast in
+    # development: ~20 cm/px at ~180 m AGL. Square pixels for 60 x 45 deg.
+    image_width_px: 1024
+    image_height_px: 735
+
+  transition:
+    tangent_gain: 1.0
+    max_turn_deg: 120.0
+    samples: 6
+    resolution: 24
+    speed_mps: 30.0
+
+  tile_level: 21

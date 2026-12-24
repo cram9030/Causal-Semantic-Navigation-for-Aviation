@@ -11,7 +11,12 @@ landmark-based / SLAM approaches.
 
 Full architecture and rationale: see `docs/INTEGRATION_PLAN.md` in this repo — it is the source
 of truth for design decisions and should be read before making structural changes. It includes
-the UML class diagram for the module layout.
+the status of each phase and the UML class diagrams. Phase 3 (the slice SCM, in progress) is
+specified in `docs/phase3_feature_extraction_plan.md`: node equations, build order, and the choices
+still pending confirmation (§12). Update both when a step is finished.
+The UML (§7) is kept in step with the code: a new class or module, a new shared rule (a row in
+§7.0 and an arrow from each user to the `<<module>>` that owns it) or a moved responsibility
+updates it in the same commit.
 
 **Read the integration plan before changing module boundaries, DAG structure, or the filter
 loop.** Most "why is it built this way" questions are answered there, not in code comments.
@@ -42,8 +47,10 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
    trajectory window's precomputed manifest applies next.
 6. **DoWhy-GCM fits mechanisms within a slice; it does not chain slices itself.** The
    slice-to-slice filter loop (`causal_model/filter_loop.py`) is custom code that feeds the
-   previous posterior in as evidence and reads the MAP query result back out. Don't try to make
-   GCM hold the whole flight's DAG at once.
+   previous posterior in as evidence and reads the new one back out. Don't try to make
+   GCM hold the whole flight's DAG at once. Within a slice (N1 Predict, N2 Possible roads,
+   N3 Features, N4 Match, N5 Posterior) only N4, landmark identity, is fitted; N5 computes the MAP
+   state and the integrity outputs deterministically from N4's hypotheses.
 7. **Transitions are generated, never authored.** A transition is not known before flight: it may
    initiate at any arc length along the route being flown, not only at a waypoint. A scenario
    declares a `TransitionRule` (which hand-offs are permitted, and optionally where they may
@@ -64,21 +71,55 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
 
 ## Repository layout
 
+Everything importable is in `src/csnav/`; `scripts/` holds thin entry points, run by the stages in
+`dvc.yaml` with values from `params.yaml`. *(planned)* means it does not exist yet. The module-level
+tree, class diagrams and current status are in `docs/INTEGRATION_PLAN.md` §6-§7.
+
 ```
-data/acquisition/     San Jose imagery (DPW_ImageryCached2025), CSJ Streets, LIDAR clients — all normalize output to EPSG:4326
-data/ground_truth/    Rasterize CSJ street geometry (+ widths) over imagery tiles into panoptic training labels
-geometry/             WGS84 <-> local ENU conversions; the only place metric geometry math should live
-trajectory/           Trajectory / TrajectorySet / Waypoint definitions, TubeModel, generated TransitionModel, offline ManifestBuilder, scenario config
-viz/                  Interactive transition-graph + profile figures (Plotly) and tube/transition/tile/manifest maps (folium)
-segmentation/         Mask2Former training + inference, confusion-matrix uncertainty quantification
-                      (implemented as src/csnav/segmentation/: splits, dataset, model, train, evaluate,
-                      confusion_matrix, noise_priors - see docs/phase2_segmentation.md)
-scene_graph/          Per-slice builder: predict -> possible-roads lookup -> Mask2Former match
-causal_model/         Slice DAG spec, DoWhy-GCM mechanism fitting, the slice-chaining filter loop
-baseline_slam/        Modified SLAM baseline (RANSAC removed) for the integrity-risk comparison
-eval/                 Integrity Risk / Time-to-Alert / Availability comparison between the two approaches
-docs/                 Integration plan, UML diagram, and other design references
+src/csnav/
+  data/arcgis/          San Jose imagery tiles, CSJ Streets and intersections clients - output in EPSG:4326
+  data/imagery.py       the one reader of imagery pixels (training, evaluation, simulation, review pages)
+  data/lidar.py         USGS 3DEP elevation (NAVD88); convert with geometry/vertical.py before use
+  data/street_topology.py  junctions, disc radius and legs between CSJ centerlines; StreetRules (their settings)
+  data/ground_truth/    CSJ street geometry + widths -> panoptic training labels
+  geometry/             the only place for frame conversions: WGS84 <-> local ENU, camera and raster
+                        pixels -> ground, NAVD88 -> WGS84 ellipsoidal heights
+  trajectory/           trajectories, tube model, generated transitions, scenario config, offline manifests
+  segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
+                        (N3 Stage A) and its scoring against CSJ geometry
+  sim/                  offline only: simulated tracks, camera frames, segmentation sources
+  scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
+  causal_model/         (planned) N4 match with DoWhy-GCM, N5 localization and integrity, filter loop
+  viz/                  folium maps, Plotly figures, review pages
+  baseline_slam/        (planned) modified SLAM baseline, RANSAC removed
+  eval/                 (planned) Integrity Risk / Time-to-Alert / Availability comparison
+configs/scenarios/      versioned trajectory sets and CONOPS (tube radius, camera, integrity limits)
+docs/                   integration plan, Phase 3 plan, one design note per phase
+tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose windows
 ```
+
+**Dependency rules** (checked on every import by `tests/test_architecture.py`):
+- Imports point one way: `geometry` <- `data`/`trajectory` <- `segmentation` <- `scene_graph` <-
+  `causal_model`. `viz` sits on top: nothing below imports it. If lower code needs a picture, the
+  calling script passes the drawing function in, as `train(render_canary=...)` does.
+- `scene_graph` and `causal_model` never import `sim`, `segmentation.reference`,
+  `segmentation.feature_errors`, the label rasterizer or the streets client. Those know the truth
+  or bypass the pinned manifest.
+- Put a new pixel, ENU or WGS84 conversion in `geometry/`, not beside its first caller.
+
+**One rule, one home.** A rule two stages must apply the same way (a frame conversion, a bearing,
+what a junction is and how many legs it has, a split, a default) has one owner module, listed in
+`docs/INTEGRATION_PLAN.md` §7.0; every other module imports it. Before writing a formula or a
+geometric rule, look for its owner there, and give a new shared rule a row. Don't re-derive it
+inline "because it is one line": the manifest once counted junction legs with its own rule next to
+the calibration reference's, on the same streets. Where a copy can't be removed yet (the label
+rasterizer, see §7.0), pin it with a test that the two agree.
+
+**Shared settings come from one `params.yaml` key.** A setting more than one stage uses (the label
+builder's width default, junction radius and merge distance under `ground_truth:`) is read from
+that key by every script that needs it, through one constructor (`StreetRules.from_params`), and
+declared in each stage's `params:`. Never let a script fall back to the code default for a setting
+`params.yaml` defines: a changed value would then reach some outputs and not others.
 
 ## Data sources (pilot AOI: City of San José, CA)
 
@@ -88,8 +129,9 @@ docs/                 Integration plan, UML diagram, and other design references
 - **Streets:** CSJ `Streets` FeatureServer/Hub dataset — centerlines with width/lane attributes,
   refreshed weekly. Manifests built from this are pinned per flight-planning cycle and are not
   rebuilt mid-cycle on the weekly refresh.
-- **Elevation:** San Jose's Imagery & Elevation LIDAR product — used for AGL correction and FOV
-  occlusion modeling, not just visualization.
+- **Elevation:** USGS 3DEP (San Jose's own LIDAR product turned out to be contour lines, not a
+  DEM) — used for AGL correction and, later, FOV occlusion modeling. Its heights are NAVD88, about
+  33 m above the WGS84 ellipsoidal value here: convert with `csnav.geometry.vertical` first.
 
 ## Coding conventions
 
@@ -125,6 +167,14 @@ docs/                 Integration plan, UML diagram, and other design references
   large-N entry points an explicit, cheap way to select a bounded subset (e.g. `--limit`/
   `--sample`, or scoping to a smaller precomputed set like one trajectory's manifest) rather
   than assuming "the whole label set" is ever the right amount of data to hand to one view.
+
+## Maps
+
+- **San José DPW imagery (`DPW_ImageryCached2025`) is the default basemap on every map.** Build
+  every folium map on `csnav.viz.map_view.base_map`; never call `folium.Map(...)` directly, because
+  folium's own default is OpenStreetMap. Esri World Imagery is the selectable fallback.
+- **Never add OpenStreetMap tiles, not even as an opt-in layer.** Their access rules block locally
+  generated pages like these (https://osm.wiki/Blocked), so the layer can never work here.
 
 ## Testing priorities
 
@@ -176,6 +226,13 @@ being written down here.
   multi-hundred-GB re-fetch of live imagery over an edit that had nothing
   to do with imagery. Verify the real dep list against the script's own
   `import` statements; don't guess or copy a sibling stage's list.
+  `tests/test_dvc_deps.py` enforces this: every stage lists exactly the
+  `src/` files its script reaches through imports (and data files like
+  `viz/static/window_selector.js`). When it fails, fix the list it prints.
+  Adding a dep to a stage that already ran makes DVC see the stage as
+  changed even though its outputs are not; when the new dep cannot have
+  changed them, record that with `uv run dvc commit <stage>` instead of
+  rerunning, which matters for `build_ground_truth` and `train_segmentation`.
 
 ## What not to do
 

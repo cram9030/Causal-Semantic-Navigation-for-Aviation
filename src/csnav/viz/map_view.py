@@ -109,36 +109,29 @@ def _polygons(geometry) -> list[Polygon]:
 def base_map(center: tuple[float, float], zoom: int = 13, include_imagery: bool = True):
     """A folium map centred on ``(lat, lon)`` with the basemaps this project uses.
 
-    ``include_imagery`` adds San Jose's DPW cached imagery as a toggleable
-    overlay, off by default in the layer control - it needs network access to
-    ``geo.sanjoseca.gov``, so a map saved for offline review still opens
-    cleanly without it.
+    San Jose's own DPW imagery (the cache the pipeline trains on and
+    observes) is the basemap that loads by default in **every** map; Esri World
+    Imagery is the selectable fallback. ``include_imagery=False`` leaves the DPW
+    layer out, and Esri is then the active one.
 
-    Esri World Imagery, not the raw OpenStreetMap tile layer, is the default
-    *active* basemap (``show=True``) - OSM's tile servers are volunteer-run
-    and rate-limit/block automatically on what looks like heavy or automated
-    use (https://osm.wiki/Blocked), which is exactly the profile of a
-    locally-generated HTML file that gets reopened or regenerated often
-    during review (this happened for real against a ground-truth review map:
-    every open fired a fresh burst of tile requests, which got the app
-    blocked). OpenStreetMap is still offered as an opt-in layer in the
-    control for anyone who wants it - one manual toggle is a handful of
-    requests, not a background habit.
+    Never add OpenStreetMap's tile servers, not even as an opt-in layer: their
+    usage policy blocks this kind of locally generated page
+    (https://osm.wiki/Blocked), so the layer only ever shows error tiles. See
+    CLAUDE.md, "Maps".
     """
     folium = _folium()
     fmap = folium.Map(location=list(center), zoom_start=zoom, tiles=None, control_scale=True)
-    folium.TileLayer(
-        tiles=_ESRI_WORLD_IMAGERY_URL, attr=_ESRI_ATTRIBUTION, name="Esri World Imagery", show=True
-    ).add_to(fmap)
-    folium.TileLayer("OpenStreetMap", name="OpenStreetMap", show=False).add_to(fmap)
     if include_imagery:
         folium.TileLayer(
             tiles=DPW_IMAGERY_TILE_URL,
             attr=DPW_IMAGERY_ATTRIBUTION,
             name="San Jose DPW imagery (2025 cache)",
             max_zoom=21,
-            show=False,
+            show=True,
         ).add_to(fmap)
+    folium.TileLayer(
+        tiles=_ESRI_WORLD_IMAGERY_URL, attr=_ESRI_ATTRIBUTION, name="Esri World Imagery", show=not include_imagery
+    ).add_to(fmap)
     return fmap
 
 

@@ -65,8 +65,10 @@ def test_train_writes_tracking_and_resumes(synthetic_project, tmp_path, tiny_mod
     val_records = [r for r in records if r.role == "val"]
     cfg = TrainConfig(epochs=2, batch_size=4, num_workers=0, val_max_tiles=6, canary_tiles=2, canary_every=1, patience=0)
     eval_cfg = EvalConfig(score_thresh=0.0, batch_size=4)
+    panels = []
     out = train(tiny_model, train_records, val_records, params.vintages, cfg, eval_cfg,
-                tmp_path / "ckpt", tmp_path / "out", tmp_path / "tb", max_steps_per_epoch=2)
+                tmp_path / "ckpt", tmp_path / "out", tmp_path / "tb", max_steps_per_epoch=2,
+                render_canary=lambda *arrays: panels.append(arrays) or arrays[0])
     assert out["epochs_run"] == 2 and out["val_tiles"] == 6
     assert (tmp_path / "ckpt" / "best.pt").exists() and (tmp_path / "ckpt" / "last.pt").exists()
     rows = list(csv.DictReader((tmp_path / "out" / "train_log.csv").open()))
@@ -74,6 +76,7 @@ def test_train_writes_tracking_and_resumes(synthetic_project, tmp_path, tiny_mod
     metrics = json.loads((tmp_path / "out" / "train_metrics.json").read_text())
     assert metrics["epochs_run"] == 2
     assert any((tmp_path / "tb").iterdir())  # TensorBoard event file written
+    assert len(panels) == 4 and all(len(p) == 3 for p in panels)  # 2 canaries x 2 epochs
 
     # Resume: asking for 3 epochs continues at epoch 2 instead of restarting.
     model2, _ = Mask2FormerModel.load(tmp_path / "ckpt" / "last.pt", "cpu")

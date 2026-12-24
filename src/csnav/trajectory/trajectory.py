@@ -24,11 +24,12 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 import networkx as nx
-
-from shapely.geometry import LineString, Point as ShapelyPoint
+from shapely.geometry import LineString
+from shapely.geometry import Point as ShapelyPoint
 
 from csnav.data.arcgis.models import Extent
 from csnav.geometry.local_frame import LocalFrame, Point
+from csnav.geometry.polyline import bearing_deg
 from csnav.trajectory.waypoints import TrajectoryRole, Waypoint
 
 #: Graph node id standing for the known start state ``x_0``, so that a
@@ -363,7 +364,7 @@ class Trajectory:
     def heading_at(self, distance: float) -> float:
         """Ground-track heading at ``distance`` meters of arc length, in degrees clockwise from north."""
         east, north, _ = self.tangent_at(distance)
-        return math.degrees(math.atan2(east, north)) % 360.0
+        return bearing_deg((east, north))
 
     def distance_to_nearest_waypoint(self, distance: float) -> float:
         """Arc-length distance, in meters, from ``distance`` to the nearest waypoint.

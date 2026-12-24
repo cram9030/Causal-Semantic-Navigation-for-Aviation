@@ -1,8 +1,24 @@
-# Causal Semantic Navigation for Aviation — Integration Plan & Architecture (v3)
+# Causal Semantic Navigation for Aviation — Integration Plan & Architecture (v4)
 
 **Stack:** San Jose DPW cached imagery · San Jose Streets (CSJ) + LIDAR elevation · Mask2Former · DoWhy-GCM
 **AOI:** City of San José, CA (pilot case study; NAIP/OSMnx retained as the generalization path beyond San Jose)
 **Coordinate system:** WGS84 (EPSG:4326) for all storage/interop; local ENU tangent-plane frame for metric geometry (see §2)
+
+**Status (2026-12-19)**
+
+| Phase | Status |
+|---|---|
+| 0 Data plumbing | Done |
+| 1 Trajectories and manifests | Done |
+| 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features. Not started: N4, N5 and the filter loop |
+| 4 Integrity metric and SLAM baseline | Not started |
+| 5 Failure-mode injection | Not started |
+
+`docs/phase3_feature_extraction_plan.md` holds the Phase 3 detail: node
+mathematics, extraction algorithm, test list and step-by-step status. This
+document holds the module boundaries and class structure (§6, §7), and the two
+must agree.
 
 ---
 
@@ -22,7 +38,7 @@
 
 - **Storage / interop / SCM node values:** WGS84 (EPSG:4326) throughout — imagery georeference, street geometry, trajectory waypoints, and the aircraft state estimate `x_t = (lat_t, lon_t, height_t)`.
 - **Metric geometry operations:** degrees of latitude/longitude are not uniform distances, so RNP tube radii, street buffer widths, and FOV-to-ground-distance projections are computed in a **local East-North-Up (ENU) tangent-plane frame**, anchored at `x_0` (or recomputed per trajectory window for long flights to limit projection distortion). Results are converted back to WGS84 before being stored or passed to the SCM.
-- **Height reference:** GPS-derived height is typically ellipsoidal or MSL; LIDAR-derived ground elevation at `(lat, lon)` is needed to compute true AGL, which matters both for the 200–4000 ft AGL operating envelope and for FOV occlusion modeling (a road can be visually blocked by terrain or buildings depending on AGL, not just distance).
+- **Height reference:** GPS-derived height is typically ellipsoidal or MSL; LIDAR-derived ground elevation at `(lat, lon)` is needed to compute true AGL, which matters both for the 200–4000 ft AGL operating envelope and for FOV occlusion modeling (a road can be visually blocked by terrain or buildings depending on AGL, not just distance). 3DEP publishes orthometric NAVD88 heights, about 33 m above their ellipsoidal value here, so `csnav.geometry.vertical` converts them to WGS84 ellipsoidal heights (GEOID18) before any AGL is computed. Nothing downstream accepts a raw NAVD88 value.
 
 ---
 
@@ -54,24 +70,31 @@ This manifest is computed once, offline, per trajectory/window — not queried l
 
 ### 3.4 Chain-structured DAG (per-timestep slice)
 
-Each time slice is a small causal subgraph:
+Each time slice is a small causal subgraph of five nodes:
 
 ```
-x(t-1) posterior --> Predict x(t) --> Possible roads --> Mask2Former match --> Posterior x(t) --> x(t+1) prior
-                      (trajectory prior     (precomputed          (detected features
-                       + tube containment)   manifest ∩ FOV(t))    vs. manifest)
+x(t-1), P, I --> N1 Predict --> N2 Possible roads --> N4 Match --> N5 Posterior x(t), P, I --> slice t+1
+                     |                                   ^              ^
+                     +---------> N3 Features ------------+--------------+
+                                 (camera image)
 ```
 
-- **Predict x(t):** a deterministic mechanism, not a fitted/statistical one. Initial version: given `x(t-1)` and elapsed time, select the valid point along the active trajectory (primary trajectory or, during a transition, the active transition path) toward the next waypoint that fits a simple kinematics model — e.g., constant-velocity progress along the path segment. This yields a single candidate point; the (constant) tube radius supplies the uncertainty band around it for the containment/matching step downstream. More expressive kinematics (turn-rate limits, acceleration bounds) can replace this function later without changing the slice's DAG structure — only this one node's mechanism changes.
-- **Possible roads:** deterministic lookup — intersect the predicted FOV with the precomputed manifest for the current trajectory window. No live spatial query.
-- **Mask2Former match:** the segmentation model's detections (road/intersection instances + confidence) matched against manifest landmarks, producing a likelihood over candidate `x_t`.
-- **Posterior x(t):** the MAP estimate given predicted state + matched evidence — this is the slice's output, and the integrity-risk metric is derived from how sharply peaked / well-supported this posterior is.
+N1's prediction and N2's known geometry also feed N4 and N5 directly. The full
+edge list is in §1 of the Phase 3 plan.
+
+- **N1 Predict x(t):** a deterministic mechanism, not a fitted/statistical one. Given `x(t-1)` and elapsed time, it selects the valid point along the active trajectory (primary trajectory or, during a transition, the active transition path) at constant-velocity progress along the path. This yields a single candidate point; the (constant) tube radius supplies the uncertainty band around it. More expressive kinematics (turn-rate limits, acceleration bounds) can replace this function later without changing the slice's DAG structure.
+- **N2 Possible roads:** deterministic lookup — intersect the predicted FOV, widened by the tube radius, with the precomputed manifest for the current trajectory window. No live spatial query.
+- **N3 Features:** Mask2Former segments the frame, then a deterministic extraction measures each road (centerline, width, length) and intersection (position, legs). It runs in two stages: A in image pixels, with no state involved, and B in metres through the predicted state.
+- **N4 Match:** the fitted mechanisms. They score which manifest landmark each detection is, and return the best joint association hypotheses with their probabilities. N4 says *which* landmarks were seen, not where the aircraft is.
+- **N5 Posterior x(t):** solves for the state under each hypothesis and returns the MAP state `x_t` with covariance `P_t`, plus a binary integrity flag `I_t` with the probability of correct association and the protection level behind it. Phase 4 derives the continuous integrity risk from these.
 
 **Why this is tractable:** conditioning on the boundary nodes `x(t-1)` and `x(t+1)` d-separates each slice's internal nodes from every other slice's. This is a Markov blanket in the standard sense — the same locality property that makes a Kalman/particle filter cheap to run online rather than re-solving the full joint distribution over the whole flight history at every step. Practically, this means: **determine which trajectory window the aircraft is in (from the previous posterior + flight-plan mode), pull that window's precomputed manifest, run one slice-local update.** No global re-solve.
 
 ### 3.5 DoWhy-GCM integration note
 
-DoWhy-GCM is built to fit mechanisms on a static graph and answer do/counterfactual/MAP queries against it — it isn't natively a recursive filter. The fit here is: **fit the within-slice mechanisms once** (predict → possible-roads lookup → match-likelihood → posterior), then **write the slice-to-slice chaining as a surrounding loop** — each call feeds the previous posterior in as evidence for the "Predict x(t)" node and reads the new posterior back out as the MAP query result, which becomes the next call's input. GCM handles the causal reasoning within a slice; your own filtering loop handles sequencing across slices. This preserves the "don't re-solve everything every frame" property without requiring GCM itself to support online/recursive inference.
+DoWhy-GCM is built to fit mechanisms on a static graph and answer interventional, counterfactual and similar queries against it — it isn't natively a recursive filter. The fit here is: **fit the within-slice mechanisms once**, then **write the slice-to-slice chaining as a surrounding loop** that feeds each posterior `(x_t, P_t, I_t)` in as the next slice's evidence.
+
+Within the slice, only N4 is fitted. GCM answers the identity query "how likely is this detection if it is landmark k", `do(κ_d = k)` (κ_d: detection d's identity; symbols in the Phase 3 plan §6.1). N1, N2 and N5 are deterministic mechanisms in the same graph, and N5 is where the MAP query of §3.1 is answered, by least squares under each association hypothesis. The loop is custom code; GCM never holds the whole flight.
 
 ---
 
@@ -79,21 +102,24 @@ DoWhy-GCM is built to fit mechanisms on a static graph and answer do/counterfact
 
 ```
 San Jose imagery ----+
-                      +--> Ground truth builder --> Mask2Former --+
-CSJ Streets + LIDAR --+       (panoptic labels,                   |
-                                street widths as buffer source)    v
-                                                            Per-slice scene graph
-                                                         (predict -> possible roads ->
-                                                          match -> posterior x_t)
-                                                                    |
-                                                                    v
-                                                            DoWhy-GCM (slice-local
-                                                             mechanisms, MAP query)
-                                                                    |
-                                                                    v
-                                                       Posterior x_t + integrity risk
-                                                         (feeds next slice's prior)
+                      +--> Ground truth builder --> Mask2Former --> Noise priors
+CSJ Streets ----------+       (panoptic labels,          |               |
+                                street widths)           |               |
+                                                         v               v
+3DEP elevation --> ellipsoidal ground --> Per-slice scene graph --> Slice SCM
+                                          (N1 predict ->            (N4 match ->
+Trajectory-window manifests ------------>  N2 possible roads,        N5 posterior)
+                                           N3 features)                  |
+                                              ^                          v
+                                              |            x_t, P_t, I_t, P_CA, PL_t
+                                              +---- filter loop --------+|
+                                                                         v
+                                                          Integrity risk (Phase 4)
 ```
+
+Simulation (`csnav.sim`) supplies what real imagery cannot: the true state and
+the true identity of each detection, which N4's fit needs. It stands beside this
+pipeline and is never part of the runtime path.
 
 Offline / precompute (runs once per trajectory set `T`, before flight):
 ```
@@ -106,16 +132,16 @@ These manifests are consumed both by the ground-truth builder (to scope which im
 
 ## 5. Phased plan
 
-**Phase 0 — Data plumbing (San Jose-specific)**
+**Phase 0 — Data plumbing (San Jose-specific)** *(done)*
 - Build the ArcGIS tile client for `DPW_ImageryCached2025` (WMTS or `/export`/`/tile` endpoints) with EPSG:3857→4326 reprojection
 - Pull CSJ `Streets` via FeatureServer export in EPSG:4326; pull LIDAR elevation product for the AOI
 - Stand up the local ENU tangent-plane utilities (WGS84 ↔ local metric conversion) used by every downstream geometry step
 
-**Phase 1 — Trajectory set + precomputed manifests**
+**Phase 1 — Trajectory set + precomputed manifests** *(done)*
 - Define `T`, `t_p`, `x_0`, and the RNP-style tube model
 - Implement the offline manifest builder: trajectory windows → tube envelope → CSJ Streets query → per-window landmark manifest
 
-**Phase 2 — Segmentation baseline**
+**Phase 2 — Segmentation baseline** *(done at native tile scale)*
 - Rasterize ground-truth panoptic labels using CSJ street geometry/widths over San Jose imagery tiles
 - Fine-tune Mask2Former; build the confusion matrix → exogenous noise priors
   (implemented as `csnav.segmentation` - see the Phase 2 segmentation
@@ -123,50 +149,85 @@ These manifests are consumed both by the ground-truth builder (to scope which im
   imagery vintages with **whole vintages held out** (2026 + 2016) and a spatial
   block split; priors are fitted on hold-out-vintage x spatial-test tiles.)
 
-**Phase 3 — Slice-local SCM**
-- Encode the per-slice DAG (§3.4) in DoWhy-GCM; fit mechanisms for Predict/Possible-roads/Match/Posterior
-- Implement the surrounding filter loop that chains slices via `x(t-1) → x(t)` evidence passing
+**Phase 3 — Slice-local SCM** *(in progress)*
+- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`)
+- *Next:* encode the per-slice DAG (§3.4) in DoWhy-GCM and fit N4's mechanisms
+- *Then:* N5 localization and integrity; the filter loop that chains slices via `x(t-1) → x(t)`
 
-**Phase 4 — Integrity metric + SLAM baseline comparison**
-- Derive integrity risk from posterior sharpness/anomaly score at each slice
+**Phase 4 — Integrity metric + SLAM baseline comparison** *(not started)*
+- Derive a continuous integrity risk from N5's association probability, protection level and residuals at each slice
 - Run the modified-SLAM baseline in parallel; compare Integrity Risk / Time-to-Alert / Availability
 
-**Phase 5 — Failure-mode injection**
+**Phase 5 — Failure-mode injection** *(not started)*
 - Inject synthetic noise/obfuscation into imagery per your original methodology; evaluate both approaches under degraded conditions
 
 ---
 
 ## 6. Repo/module structure (updated)
 
-The layout below is aspirational for everything past Phase 0; the
-`data/acquisition` role is implemented today as `src/csnav/data/arcgis/`
-(see "Implementation note" below for why).
+Everything is one installable package, `src/csnav/`, driven by thin `scripts/`
+entry points and `dvc.yaml` stages. Modules marked *planned* do not exist yet;
+their names and roles are fixed here so later steps fill in this structure
+rather than add to it.
 
 ```
-causal-semantic-nav/
+src/csnav/
 ├── data/
-│   ├── acquisition/          # San Jose tile client, CSJ Streets + LIDAR pull (all -> EPSG:4326)
-│   └── ground_truth/         # rasterization: street geometry (+ widths) -> panoptic label maps
+│   ├── arcgis/                # San Jose tile, streets and intersection clients (-> EPSG:4326)
+│   ├── imagery.py             # the one reader of imagery pixels
+│   ├── lidar.py               # 3DEP client; DemRaster reads the archived NAVD88 DEM
+│   ├── street_topology.py     # junctions, disc radius, legs; StreetRules (owner, see §7.0)
+│   └── ground_truth/          # street geometry + widths -> panoptic labels
 ├── geometry/
-│   └── local_frame.py        # WGS84 <-> local ENU conversions, used by every metric operation
-├── trajectory/
-│   ├── trajectory_set.py     # T, t_p, x_0, RNP tube model
-│   └── manifest_builder.py   # offline: trajectory windows -> precomputed landmark manifests
+│   ├── local_frame.py         # WGS84 <-> local ENU, used by every metric operation
+│   ├── shapes.py              # the same conversion for whole geometries
+│   ├── camera.py, fov.py      # camera model: pixel <-> ground, GSD, footprint
+│   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal heights
+│   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
+│   ├── polyline.py            # perpendicular foot, offset, normal, bearing of a centerline (ENU)
+│   ├── frame_change.py        # horizontal rotation between two ENU frames
+│   └── angles.py              # bearing arithmetic
+├── trajectory/                # T, t_p, x_0, tube, transitions, scenario config, offline manifests
 ├── segmentation/
-│   ├── train_mask2former.py
-│   ├── infer.py
-│   └── confusion_matrix.py
+│   ├── splits, dataset, model, train, evaluate, metrics, confusion_matrix, noise_priors
+│   ├── features.py            # N3 Stage A: panoptic mask -> FrameObservation (pixels)
+│   ├── windows.py             # held-out blocks stitched to camera scale, for calibration
+│   ├── reference.py           # true features from CSJ geometry: the yardstick
+│   ├── feature_errors.py      # Stage A on true and predicted masks, against the reference
+│   └── feature_calibration.py # width records and summary
+├── sim/                       # offline only: true tracks, camera frames, segmentation sources
 ├── scene_graph/
-│   └── slice_builder.py      # per-timestep: predict -> possible roads (manifest lookup) -> match
-├── causal_model/
-│   ├── slice_dag_spec.py     # static per-slice DAG structure
-│   ├── fit_gcm.py            # DoWhy-GCM mechanism fitting (slice-local)
-│   └── filter_loop.py        # chains slices: x(t-1) evidence in, x(t) MAP out, feeds x(t+1)
-├── baseline_slam/
-│   └── ...
-└── eval/
-    └── compare_metrics.py
+│   ├── predict.py             # N1
+│   ├── slice_pose.py          # x̂_t's camera geometry in the slice frame (anchored below x̂_t)
+│   ├── metric.py              # N3 Stage B: FrameObservation + x̂_t -> MetricObservation
+│   ├── expected.py            # candidate + x̂_t -> expected features
+│   └── slice_builder.py       # runs N1 -> N2 -> N3 for one slice
+├── causal_model/              # planned
+│   ├── slice_dag_spec.py      #   static per-slice DAG N1..N5
+│   ├── mechanisms.py          #   deterministic and fitted mechanisms
+│   ├── fit_gcm.py             #   N4: DoWhy-GCM fitting, identity likelihoods
+│   ├── association.py         #   N4: K-best association hypotheses
+│   ├── localization.py        #   N5: state, covariance, integrity
+│   └── filter_loop.py         #   chains slices
+├── viz/                       # folium maps, Plotly figures, reports
+├── baseline_slam/             # planned (Phase 4)
+└── eval/                      # planned (Phase 4)
 ```
+
+**Dependency rules.** New modules follow these; §7 shows the result.
+`tests/test_architecture.py` checks rules 1-3 on every import.
+
+1. Dependencies point one way: `geometry` <- `data` / `trajectory` <-
+   `segmentation` <- `scene_graph` <- `causal_model` <- `eval`. `viz` and
+   `scripts` sit on top, and nothing below imports them.
+2. `sim`, `segmentation.reference` and `segmentation.feature_errors` know the
+   truth. The runtime path (`scene_graph`, `causal_model`) never imports them.
+   `sim` may import the runtime path, so it sits above `causal_model`: simulated predictions come from the real
+   N1, not a copy of it.
+3. The runtime path reads roads only from a pinned `LandmarkManifest`, never
+   from `CSJStreetsClient` or a street file.
+4. Coordinate-frame conversions live in `geometry`. Pixel, ENU and WGS84
+   quantities have separate types or unit suffixes (`_px`, `_m`, `_enu`).
 
 **Implementation note (Phase 0):** the imagery and CSJ Streets clients are
 San Jose-specific ArcGIS Server clients that share one set of
@@ -267,8 +328,6 @@ reach across a window rather than from the cone angle alone. The margin
 defaults to zero, so the first proof of concept behaves as if the aircraft were
 level.
 
-`scene_graph/`, `causal_model/`, `baseline_slam/` and `eval/` remain
-unimplemented (Phase 3+); `segmentation/` is the Phase 2 note further below.
 See `docs/phase1_trajectory_manifests.md`.
 
 **Implementation note (Phase 2, ground truth only):** the rasterizer lands
@@ -350,14 +409,96 @@ Three decisions worth recording here, with the rationale in
   strata from a mosaic/resample-to-flight-GSD follow-up slot into the same
   schema.
 
+**Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
+built, with DVC stages `calibrate_features`, `simulate_flights`,
+`build_sim_manifests` and `visualize_slices` (V4 at step-5 scope), and
+`params.yaml`'s `causal_model:` block. Decisions that shape the rest:
+
+- **N3 is split at the predicted state.** Stage A (`segmentation/features.py`)
+  is a pure function of the mask, so it can be tested and calibrated on real
+  imagery with no aircraft state. Stage B (`scene_graph/metric.py`) applies
+  `x̂_t`. N5 reuses Stage A's pixels with its own candidate states.
+- **Each slice has its own ENU frame, anchored on the ground below `x̂_t`.**
+  N2, Stage B and the expected features all work in it (`SlicePose`), so the
+  camera geometry carries no tangent-plane tilt from a distant anchor and
+  matches the frame the simulator renders in. Results leave it in WGS84.
+- **Observed and expected road geometry share one definition.** Offset,
+  normal and bearing are taken at the foot of the perpendicular from
+  nadir(`x̂_t`) (`geometry/polyline.py`) for both the detection and the
+  manifest road, so N4 compares like with like.
+- **Step 5 has a review page.** V4 at step-5 scope (`viz/slice_view.py`,
+  DVC `visualize_slices`) shows each simulated slice's footprints, N2
+  candidates and N3 detections through x̂_t and through the truth, and scores
+  every detection after removing the exact effect of x̂_t's error.
+  `build_sim_manifests` pins the simulated scenario's manifests for it.
+- **N2 checks the tube radius instead of assuming it.** The footprint is
+  dilated by the radius the pinned manifest was built at, and the lookup
+  refuses a manifest whose radius differs from the one behind N1's prior.
+- **Stage A is scored against CSJ geometry, not against itself.** The same code
+  runs on the ground-truth mask (the extractor's own error) and the predicted
+  mask (plus segmentation error). On ground truth the median centerline offset
+  is 1.3 cm and every whole intersection's leg count is exact; on predictions
+  the offset is 54 cm and only 28 of 117 intersections are matched.
+  Segmentation, not extraction, limits N4's evidence today.
+- **Simulation reuses the runtime and Phase 2 code.** `sim/tracks.py` calls the
+  runtime N1, and `sim/frames.py` renders labels from
+  `GroundTruthBuilder.build_shapes_enu`, so fitting data cannot drift from what
+  the runtime does.
+
 ---
 
-## 7. Software architecture — UML class diagram
+## 7. Software architecture — UML class diagrams
 
-The class diagram below mirrors the repo/module structure in §6: acquisition and ground-truth
-classes on one side, trajectory/manifest classes feeding the scene graph, segmentation feeding
-both ground truth and the scene graph's matching step, and the causal model's `FilterLoop`
-orchestrating `SliceBuilder` and `GCMFitter` per slice before handing off to evaluation.
+The diagrams mirror §6. They are split by when the code runs: offline data, trajectories and
+segmentation (7.1), the offline work that calibrates and feeds Phase 3 (7.2), and the runtime slice
+with its evaluation (7.3). A class drawn in one diagram appears by name only in the others.
+
+- `<<planned>>`: not written yet. The members are the intended interface.
+- `<<module>>`: a module of functions, not a class. A module that owns a rule in §7.0 is drawn,
+  and every class applying that rule has an arrow to it labelled with the rule, so a second copy
+  shows up as a missing arrow.
+- Everything else exists as drawn. Only the main members are shown, and arguments may be shortened.
+
+### 7.0 Rule ownership
+
+A rule that two stages must apply the same way has one owner, and every other module imports it.
+A copy of a rule is how the manifest once counted legs differently from the labels: same streets,
+two implementations, different ``L_j``. Before writing a rule, find its owner here; a new rule
+gets a row.
+
+| Rule | Owner | Used by |
+|---|---|---|
+| WGS84 <-> local ENU, for points and whole geometries | `geometry/local_frame.py`, `geometry/shapes.py` | everything metric |
+| Camera pixel <-> ground, GSD, footprint | `geometry/camera.py`, `geometry/fov.py` | manifest, sim frames, N3 Stage B |
+| Raster pixel <-> ENU | `geometry/raster.py` | labels, calibration, review pages |
+| NAVD88 -> WGS84 ellipsoidal height | `geometry/vertical.py` | manifest AGL, sim tracks, V4 |
+| Compass bearing (0-360) and axial bearing (0-180) of an ENU direction | `geometry/polyline.py` `bearing_deg`, `axial_bearing_deg` | trajectory heading, reference, feature scoring, N3 Stage B |
+| Merging directions closer than a threshold | `geometry/angles.py` `merge_bearings` | Stage A legs, junction legs |
+| CSJ attributes: width in meters, name, master street id | `data/arcgis/streets.py` | labels, junctions |
+| What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference. The label builder holds the one remaining copy (below) |
+| The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
+| Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
+| Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
+| Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
+| N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
+| A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
+
+**Known copies, each pinned by a test.**
+
+- `data/ground_truth/rasterize.py` repeats the junction rules (run chaining, point clustering, disc
+  radius, defaults). It is a dependency of `build_ground_truth`, which re-rasterizes every tile
+  when it changes, and it cannot import `street_topology` without an import cycle through
+  `csnav.trajectory`. `tests/data/test_street_topology.py` checks the junctions and radii agree and
+  the defaults are equal; move the label builder onto `street_topology` the next time it changes.
+- `_segment_id`'s fallback (`seg-<index>`) is written in both the label builder and the manifest
+  builder. It only applies to a row without ``OBJECTID``, which CSJ does not serve.
+
+**Different on purpose.** A junction is cut by the frame when its fitted circle touches or passes
+the border at runtime (`scene_graph/metric.py`), but when its label disc leaves the window in
+calibration (`segmentation/reference.py`). The runtime only has the mask; calibration has the
+true disc.
+
+### 7.1 Data, trajectories and segmentation
 
 ```mermaid
 classDiagram
@@ -384,14 +525,49 @@ class LidarElevationClient {
   +read_window(bbox, width, height) ReprojectedTile
   +identify(lon, lat) float
 }
+class DemRaster {
+  +orthometric_height_m(lon, lat) float
+}
+class Navd88ToWgs84 {
+  +ellipsoidal_height(lon, lat, orthometric_m) float
+}
+class OrthometricGround {
+  +ellipsoidal_height_m(lon, lat) float
+}
 class GroundTruthBuilder {
   +rasterize(streets, tile, width, height, transform) PanopticLabel
+  +build_shapes_enu() List~LabelShape~
+}
+class street_topology {
+  <<module>>
+  +derive_junctions(lines_enu, segment_ids, attributes, rules, within) List~Junction~
+  +leg_bearings(runs, centre_enu, radius_m) Tuple
+  +chain_runs(lines, keys, snap) List
+}
+class StreetRules {
+  +float default_width_m
+  +float intersection_radius_m
+  +float intersection_snap_m
+  +from_params(ground_truth) StreetRules
+  +junction_radius_m(widths_m) float
+}
+class Junction {
+  +Tuple segment_ids
+  +float radius_m
+  +Tuple leg_bearings_deg
+  +int legs
 }
 class LocalFrame {
   +float origin_lat
   +float origin_lon
-  +to_enu(lat, lon) Point
-  +to_wgs84(x, y) LatLon
+  +to_enu(lat, lon, height) Point
+  +to_wgs84(x, y, up) LatLon
+}
+class Camera {
+  +pixel_to_ground(u, v, position_enu, attitude, ground_up) ENU
+  +ground_to_pixel(east, north, position_enu, attitude, ground_up) Pixels
+  +gsd_at(u, v, position_enu, attitude, ground_up) float
+  +footprint_enu() Polygon
 }
 class Waypoint {
   +float lat
@@ -403,103 +579,337 @@ class Trajectory {
   +str id
   +List waypoints
   +point_at(distance) Waypoint
+  +project(lat, lon) float
+  +speed_at(distance) float
 }
 class TrajectorySet {
   +List trajectories
   +Trajectory primary
   +Waypoint x0
+  +route_paths() List
+}
+class TransitionModel {
+  +family(source, target, rule) TransitionFamily
 }
 class TubeModel {
   +float radius
   +contains(state, trajectory) bool
 }
+class ConopsConfig {
+  +float tube_radius
+  +float vertical_containment
+  +Camera camera
+  +IntegrityConfig integrity
+  +tube_for(trajectory) TubeModel
+}
 class ManifestBuilder {
-  +build(trajectory, tube_model) LandmarkManifest
+  +build_window(trajectory, window, tube, camera) LandmarkManifest
+  +build_set(trajectory_set, conops) ManifestBundle
+}
+class ManifestBundle {
+  +by_window_id(window_id) LandmarkManifest
 }
 class LandmarkManifest {
   +str window_id
-  +List candidate_roads
-  +query(fov) List
+  +query(fov_footprint) List~ManifestLandmark~
+  +query_intersections(fov_footprint) List~ManifestIntersection~
 }
-class SplitManifest {
+class splits {
+  <<module>>
   +spatial_split_for_bounds(bounds, cfg) str
   +eval_strata(record) List
 }
+class train {
+  <<module>>
+  +train(model, train_records, val_records, vintages, cfg) Metrics
+}
 class Mask2FormerModel {
-  +train(labels)
-  +infer(image) PanopticResult
+  +loss(pixel_values, mask_labels, class_labels) Tensor
+  +infer(images) List~PanopticResult~
 }
 class PanopticResult {
+  +Array semantic
+  +Array instance
   +List instances
-  +Map confidence_map
+  +Array confidence_map
 }
 class ConfusionMatrix {
-  +from_validation(preds, truth)
-  +noise_prior(class_name) Distribution
+  +from_validation(tiles, stratum) ConfusionMatrix
+  +noise_prior(class_name) ClassNoisePrior
   +bootstrap(n) Intervals
 }
 class NoisePriors {
   +str scale_stratum
   +kernel(class_name, stratum) DetectionKernel
 }
+TrajectorySet "1" *-- "*" Trajectory
+Trajectory "1" *-- "*" Waypoint
+ManifestBundle "1" *-- "*" LandmarkManifest
+ArcGISFeatureLayerClient <|-- CSJStreetsClient
+ArcGISFeatureLayerClient <|-- CSJIntersectionsClient
+ArcGISCatalog ..> ArcGISTileClient : resolves service URL for
+ArcGISCatalog ..> CSJStreetsClient : resolves layer URL for
+LidarElevationClient ..> DemRaster : archived as
+OrthometricGround ..> DemRaster : reads
+OrthometricGround ..> Navd88ToWgs84 : converts with
+TransitionModel ..> TrajectorySet : generates families for
+ManifestBuilder ..> CSJStreetsClient : queries offline
+ManifestBuilder ..> ConopsConfig : tube radius, camera
+ManifestBuilder ..> TubeModel : uses
+ManifestBuilder ..> LocalFrame : uses
+ManifestBuilder ..> street_topology : junctions, legs (owner)
+street_topology ..> StreetRules : settings
+street_topology --> Junction : creates
+GroundTruthBuilder ..> StreetRules : same settings (copy, tested)
+ManifestBuilder --> ManifestBundle : creates
+Camera ..> LocalFrame : ENU positions
+GroundTruthBuilder ..> LocalFrame : uses
+train ..> GroundTruthBuilder : labels from
+train ..> splits : train/val/hold-out tiles
+train ..> Mask2FormerModel : fits
+Mask2FormerModel --> PanopticResult : produces
+ConfusionMatrix ..> PanopticResult : scored against labels
+ConfusionMatrix --> NoisePriors : posteriors + CIs
+```
+
+### 7.2 Phase 3 offline: feature calibration and simulation
+
+```mermaid
+classDiagram
+class features {
+  <<module>>
+  +extract_frame_features(semantic, instance, scores, config, jacobian) FrameObservation
+  +match_instances() Matches
+}
+class FrameObservation {
+  +List roads
+  +List intersections
+  +Array jacobian
+}
+class RoadObservation {
+  +Array polyline_px
+  +int poly_degree
+  +bool poor_fit
+  +float width_px_median
+  +float width_px_p75
+  +bool touches_border
+  +Tuple intersection_ids
+}
+class IntersectionObservation {
+  +Tuple centroid_px
+  +float radius_px
+  +int legs
+  +List leg_directions_px
+  +bool touches_border
+}
+class CalibrationWindow {
+  +str vintage
+  +Tuple block
+  +List tiles
+}
+class WindowGroundTruth {
+  +label(window, grid, level) PanopticLabel
+  +reference(window) WindowReference
+}
+class StitchedPrediction {
+  +add(transform, semantic, instance, scores)
+  +finish() Masks
+}
+class WindowReference {
+  +List roads
+  +List intersections
+  +List whole_intersections
+}
+class feature_errors {
+  <<module>>
+  +compare_to_reference(key, vintage, source, frame, reference, transform, matches) Errors
+}
+class FeatureErrorSummary {
+  +add(errors)
+  +to_dict() dict
+}
+class FeatureMapBuilder {
+  +add_window(meta, label, gt_frame, prediction, reference, errors) bool
+}
+class tracks {
+  <<module>>
+  +sample_track(trajectory, dt_s, wander, tube_radius_m, vertical_containment_m, seed) Iterator~SliceTruth~
+}
+class SliceTruth {
+  +Waypoint state
+  +Attitude attitude
+  +Prediction prediction
+}
+class TrackWriter {
+  +write_track(track, slices, ground) int
+}
+class frames {
+  <<module>>
+  +render_label_frame(builder, streets, view) CameraFrameLabel
+  +render_imagery_frame(mosaic, view) Image
+}
+class CameraFrameLabel {
+  +Array semantic
+  +Array instance
+  +List segments
+}
+class SegmentationSource {
+  <<interface>>
+  +segment(label, image) Segmentation
+}
+class OracleSource
+class NoisyOracleSource
+class Mask2FormerSource
+FrameObservation "1" *-- "*" RoadObservation
+FrameObservation "1" *-- "*" IntersectionObservation
+features --> FrameObservation : creates
+WindowGroundTruth ..> CalibrationWindow : labels
+WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
+WindowGroundTruth --> WindowReference : CSJ geometry
+WindowReference ..> street_topology : true legs (owner)
+StitchedPrediction ..> PanopticResult : joins tiles of
+features ..> WindowGroundTruth : true mask
+features ..> StitchedPrediction : predicted mask
+feature_errors ..> FrameObservation : scores
+feature_errors ..> WindowReference : against
+feature_errors --> FeatureErrorSummary : accumulates in
+FeatureMapBuilder ..> feature_errors : draws
+tracks --> SliceTruth : yields
+tracks ..> predict : runtime N1
+TrackWriter ..> SliceTruth : streams to Parquet
+TrackWriter ..> OrthometricGround : ground under each slice
+frames ..> SliceTruth : renders at true state
+frames ..> Camera : pixel grid
+frames ..> GroundTruthBuilder : ideal labels
+frames --> CameraFrameLabel : creates
+SegmentationSource <|.. OracleSource
+SegmentationSource <|.. NoisyOracleSource
+SegmentationSource <|.. Mask2FormerSource
+SegmentationSource ..> CameraFrameLabel : segments
+NoisyOracleSource ..> NoisePriors : detection noise
+Mask2FormerSource ..> Mask2FormerModel : runs
+```
+
+### 7.3 Runtime slice and evaluation
+
+`SliceBuilder` assembles the evidence (N1-N3) and stops there. Matching is N4, in `GCMFitter` and
+`Association`; the state estimate is N5, in `Localization`.
+
+`GCMFitter.fit` reads its training rows from the Parquet files the simulation stages write, so the
+causal model has no dependency on `csnav.sim`.
+
+```mermaid
+classDiagram
+class predict {
+  <<module>>
+  +predict(trajectory, previous_lat, previous_lon, dt_s, tube_radius_m, vertical_containment_m) Prediction
+}
+class Prediction {
+  +Waypoint waypoint
+  +float arc_length_m
+  +Array covariance_enu
+}
+class SlicePose {
+  +Prediction prediction
+  +Attitude attitude
+  +float ground_height_m
+  +LocalFrame frame
+  +project(points_px) Array
+  +footprint_enu() Polygon
+}
+class MetricObservation {
+  +SlicePose pose
+  +Tuple~MetricRoad~ roads
+  +Tuple~MetricIntersection~ intersections
+  +FrameObservation pixels
+}
+class ExpectedFeatures {
+  +for_candidate(landmark, pose) ExpectedRoad or ExpectedIntersection
+}
+class Candidates {
+  +Polygon dilated_footprint_enu
+  +Tuple~ExpectedRoad~ roads
+  +Tuple~ExpectedIntersection~ intersections
+}
 class SliceBuilder {
-  +predict(x_prev, trajectory) State
-  +lookup_roads(fov, manifest) List
-  +match(detections, roads) Likelihood
+  +predict(previous_lat, previous_lon, trajectory, dt_s) Prediction
+  +pose(prediction, attitude, trajectory) SlicePose
+  +manifest_for(bundle, prediction) LandmarkManifest
+  +lookup_candidates(pose, manifest) Candidates
+  +observe(panoptic, pose) MetricObservation
+  +build(prediction, attitude, manifest, panoptic) SliceEvidence
 }
 class SliceDAGSpec {
+  <<planned>>
   +to_networkx() DiGraph
 }
 class GCMFitter {
-  +fit(dag_spec, training_slices)
-  +map_query(evidence) State
+  <<planned>>
+  +fit(dag_spec, training_rows)
+  +identity_likelihoods(observation, candidates, prediction) Matrix
 }
-class FilterLoop {
-  +run(trajectory_set, lidar_client) List
+class Association {
+  <<planned>>
+  +k_best(likelihoods, topology) List~Hypothesis~
+}
+class Localization {
+  <<planned>>
+  +solve(hypotheses, observation, candidates, prediction) PosteriorState
 }
 class PosteriorState {
-  +State x_t
-  +float integrity_risk
-  +float timestamp
+  <<planned>>
+  +Waypoint x_t
+  +Array covariance_enu
+  +bool integrity_ok
+  +float p_correct_association
+  +float protection_level_m
+}
+class FilterLoop {
+  <<planned>>
+  +run(trajectory_set, manifests, images) Iterator~PosteriorState~
 }
 class SlamBaseline {
+  <<planned>>
   +run(imagery_sequence) List
 }
 class MetricsComparator {
+  <<planned>>
   +compare(scm_results, slam_results) Report
 }
-TrajectorySet "1" *-- "*" Trajectory
-Trajectory "1" *-- "*" Waypoint
-ArcGISFeatureLayerClient <|-- CSJStreetsClient
-ArcGISFeatureLayerClient <|-- CSJIntersectionsClient
-ManifestBuilder ..> CSJStreetsClient : uses
-ManifestBuilder ..> LocalFrame : uses
-ManifestBuilder ..> TubeModel : uses
-ManifestBuilder --> LandmarkManifest : creates
-GroundTruthBuilder ..> LocalFrame : uses
-ArcGISCatalog ..> ArcGISTileClient : resolves service URL for
-ArcGISCatalog ..> CSJStreetsClient : resolves layer URL for
-Mask2FormerModel ..> GroundTruthBuilder : trained on
-Mask2FormerModel ..> SplitManifest : train/val/hold-out tiles
-Mask2FormerModel --> PanopticResult : produces
-Mask2FormerModel --> ConfusionMatrix : produces
-ConfusionMatrix --> NoisePriors : posteriors + CIs
-SliceBuilder ..> LandmarkManifest : queries
-SliceBuilder ..> Mask2FormerModel : infers via
-SliceBuilder ..> LocalFrame : uses
-SliceBuilder ..> LidarElevationClient : AGL correction
+predict --> Prediction : creates
+predict ..> Trajectory : constant-velocity progress
+SliceBuilder ..> predict : N1
+SliceBuilder --> SlicePose : x̂_t geometry
+SliceBuilder ..> LandmarkManifest : N2, lookup only
+SliceBuilder --> Candidates : N2
+SliceBuilder ..> Mask2FormerModel : N3 input (its PanopticResult)
+SliceBuilder ..> features : N3 Stage A
+SliceBuilder --> MetricObservation : N3 Stage B
+SlicePose ..> Camera : pixel to ground
+MetricObservation ..> FrameObservation : converts and keeps
+MetricObservation ..> SlicePose : through x̂_t
+Candidates ..> ExpectedFeatures : per candidate
+ExpectedFeatures ..> LandmarkManifest : candidate geometry
+GCMFitter ..> SliceDAGSpec : fits mechanisms of
+GCMFitter ..> NoisePriors : detection priors
+GCMFitter ..> MetricObservation : scores
+GCMFitter ..> Candidates : against
+Association ..> GCMFitter : N4 likelihoods
+Localization ..> Association : hypotheses
+Localization ..> Camera : reprojects pixels
+Localization ..> ConopsConfig : alert limit, thresholds
+Localization --> PosteriorState : N5
+FilterLoop ..> ManifestBundle : window by arc length (SliceBuilder.manifest_for)
 FilterLoop ..> SliceBuilder : orchestrates
-FilterLoop ..> GCMFitter : MAP query per slice
-FilterLoop --> PosteriorState : produces sequence
-GCMFitter ..> SliceDAGSpec : fits mechanisms
-GCMFitter ..> NoisePriors : exogenous noise
+FilterLoop ..> Association : orchestrates
+FilterLoop ..> Localization : orchestrates
+FilterLoop --> PosteriorState : yields, feeds back
 MetricsComparator ..> FilterLoop : consumes
 MetricsComparator ..> SlamBaseline : consumes
 ```
 
-This block renders natively on GitHub/GitLab and in most Markdown viewers that support Mermaid.
-If viewing in a renderer without Mermaid support, paste the code block into the
-[Mermaid Live Editor](https://mermaid.live) to view it.
+These blocks render natively on GitHub/GitLab and in most Markdown viewers that support Mermaid.
+In a viewer without Mermaid support, paste one into the [Mermaid Live Editor](https://mermaid.live).
 
 ---
 
@@ -513,8 +923,13 @@ If viewing in a renderer without Mermaid support, paste the code block into the
 - **Predict x(t) mechanism:** deterministic, not fitted — initially a constant-velocity waypoint-fitting function along the active trajectory/transition path. Implement as a custom deterministic mechanism in DoWhy-GCM's framework rather than a statistically fit one; swapping in a more expressive kinematics model later only touches this one node.
 
 - **Segmentation hold-out protocol (Phase 2):** Mask2Former is trained across imagery vintages with whole vintages held out (2026 + 2016 by default) *and* a spatial block split shared by every vintage; the noise priors are fitted on hold-out-vintage x spatial-test tiles. See `docs/phase2_segmentation.md`.
+- **Elevation datum:** 3DEP's NAVD88 heights are converted to WGS84 ellipsoidal heights before use (`csnav.geometry.vertical`).
+- **Where the posterior is computed:** inside the slice SCM, at N5. GCM fits and queries N4 (landmark identity) only (§3.5).
 
 **Still worth tracking as the implementation proceeds:**
 - The tube radius itself is intentionally left unfixed — it will be explored as a function of concept of operations, altitude, and similar factors, rather than pinned to a single value now. The architecture should treat it as a **configurable input** to the manifest builder and containment check (a parameter passed in per trajectory/CONOPS, not a constant baked into the pipeline), so that sweeping different radii later — including a future sensitivity study on integrity risk vs. tube radius — doesn't require touching the manifest-building or DAG logic, only the parameter value supplied to it.
 - Whether the transition-corridor tube (between trajectories, or back to `x_0`) should share whatever radius is chosen for the primary trajectory or be treated as its own case once that logic is implemented.
 - The Phase 2 noise priors are measured at native imagery-tile scale (~6 cm/px) and against CSJ-derived proxy labels paired with *current* streets for every vintage. Before Phase 3 relies on them as final: add altitude/GSD strata (mosaic + resample to flight GSD), and resolve historic street snapshots for older vintages (or restrict training to recent ones) - see `docs/phase2_segmentation.md`'s "Risks and open items".
+- **The tile-scale priors do not carry over to camera-scale frames as they are.** On the stitched ~150 m calibration windows, 28 of 117 whole intersections were matched (24 %), against a per-tile detection rate of about 60 % on the hold-out vintages; 531 predicted road pieces matched nothing. The two sets cover different tiles and cut objects differently, so this is a warning, not a measurement of the gap. N4's detection priors need counts from camera-scale frames (Phase 3 plan §6.5, §7).
+- Intersections cut by the frame edge are left out of calibration using the CSJ reference, which the runtime does not have. N3/N4 need a rule based on what the frame itself shows, and N4's leg-count mechanism must be fitted under that same rule.
+- Three Phase 3 choices are still awaiting confirmation: coasting after an integrity failure, reporting the MAP hypothesis rather than the mixture, and the form of the integrity flag (Phase 3 plan §12).

@@ -50,6 +50,18 @@ ml = [
     # plots carry the durable per-epoch record alongside it.
     "tensorboard>=2.16",
 ]
+# Phase 3 (slice-local SCM): DoWhy-GCM for the slice DAG's fitted mechanisms,
+# scikit-image for skeletonizing segmentation masks into road features, scipy
+# for the noise densities / assignment / least squares, pyarrow for streaming
+# per-slice feature rows to Parquet shards. See
+# docs/phase3_feature_extraction_plan.md.
+causal = [
+    "dowhy>=0.14",
+    "scikit-image>=0.24",
+    "scipy>=1.13",
+    "pandas>=2.0",
+    "pyarrow>=16.0",
+]
 # Data/pipeline version control (see docs/ data-VCS comparison) for
 # dvc.yaml + params.yaml: acquisition pipeline reproducibility and, later,
 # tube-radius/manifest and segmentation-checkpoint tracking. No cloud

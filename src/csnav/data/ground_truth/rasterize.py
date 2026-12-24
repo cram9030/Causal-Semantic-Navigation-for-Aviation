@@ -53,17 +53,26 @@ floor for two narrow streets crossing, exactly as before.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 from rasterio.features import rasterize as rio_rasterize
 from rasterio.transform import Affine
-from shapely.geometry import LineString, MultiLineString, Point as ShapelyPoint, box
+from shapely.geometry import LineString, MultiLineString, Polygon, box
+from shapely.geometry import Point as ShapelyPoint
+from shapely.geometry.base import BaseGeometry
 from shapely.strtree import STRtree
 
 from csnav.data.arcgis.intersections import StreetIntersection, intersection_name
-from csnav.data.arcgis.streets import StreetSegment, segment_geometry, street_master_id, street_name, street_width_m
+from csnav.data.arcgis.streets import (
+    StreetSegment,
+    segment_geometry,
+    street_master_id,
+    street_name,
+    street_width_m,
+)
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel, SegmentInfo
 from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
@@ -325,6 +334,18 @@ def _nearest_intersection(
     return best
 
 
+@dataclass(frozen=True)
+class LabelShape:
+    """One label instance's footprint in a local ENU frame (meters), with its `SegmentInfo`.
+
+    Produced by `GroundTruthBuilder.build_shapes_enu`; ``geometry_enu`` is a
+    (Multi)Polygon already clipped to the caller's clip polygon.
+    """
+
+    geometry_enu: BaseGeometry
+    info: SegmentInfo
+
+
 @dataclass
 class GroundTruthBuilder:
     """Rasterizes CSJ street geometry into a `PanopticLabel`, one imagery tile at a time.
@@ -384,10 +405,62 @@ class GroundTruthBuilder:
             origin_lat=(bounds.ymin + bounds.ymax) / 2.0, origin_lon=(bounds.xmin + bounds.xmax) / 2.0
         )
         tile_box_enu = shapes.to_enu(tile_box, frame)
-        # A slightly larger box than the tile itself to clip each candidate's
-        # centerline to before buffering - see this module's docstring for
-        # why buffering happens against this padded box, not the tile box.
-        pad_box_enu = tile_box_enu.buffer(BUFFER_PAD_M, cap_style="square", join_style="mitre")
+        label_shapes = self.build_shapes_enu(streets, frame, tile_box_enu, street_intersections)
+
+        burn_semantic: list[tuple[Any, int]] = []
+        burn_instance: list[tuple[Any, int]] = []
+        for shape in label_shapes:
+            for polygon in shapes.polygon_parts(shapes.to_wgs84(shape.geometry_enu, frame)):
+                burn_semantic.append((polygon, shape.info.class_id))
+                burn_instance.append((polygon, shape.info.instance_id))
+        segments = [shape.info for shape in label_shapes]
+
+        out_shape = (height, width)
+        if burn_semantic:
+            semantic = rio_rasterize(
+                burn_semantic, out_shape=out_shape, transform=transform, fill=int(PanopticClass.BACKGROUND),
+                dtype=np.uint32,
+            )
+            instance = rio_rasterize(burn_instance, out_shape=out_shape, transform=transform, fill=0, dtype=np.uint32)
+        else:
+            semantic = np.full(out_shape, int(PanopticClass.BACKGROUND), dtype=np.uint32)
+            instance = np.zeros(out_shape, dtype=np.uint32)
+
+        return PanopticLabel(
+            tile=tile,
+            semantic=semantic,
+            instance=instance,
+            transform=transform,
+            crs="EPSG:4326",
+            segments=tuple(segments),
+            streets_source=streets_source,
+            imagery_source=imagery_source,
+        )
+
+    def build_shapes_enu(
+        self,
+        streets: Sequence[StreetSegment],
+        frame: LocalFrame,
+        clip_enu: Polygon,
+        street_intersections: Sequence[StreetIntersection] | None = None,
+    ) -> list[LabelShape]:
+        """Every label instance's footprint inside ``clip_enu``, in ``frame``'s local ENU (meters).
+
+        The geometry half of :meth:`rasterize`, shared with any other pixel
+        grid that wants exactly the same label shapes - the Phase 3 camera
+        frame renderer (`csnav.sim.frames`) clips to a camera's ground
+        footprint instead of a tile box. ``clip_enu`` is any polygon in
+        ``frame``'s ENU coordinates; roads are chained, buffered with flat
+        caps against a ``BUFFER_PAD_M`` margin around it and only then clipped
+        to it, and intersections are derived and sized, exactly as described
+        in this module's docstring. Instance ids are assigned in the same
+        order :meth:`rasterize` always used (roads by lowest segment id, then
+        intersections), starting at 1. Shapes that clip to nothing are dropped.
+        """
+        # A slightly larger box than the clip polygon itself to clip each
+        # candidate's centerline to before buffering - see this module's
+        # docstring for why buffering happens against this padded box.
+        pad_box_enu = clip_enu.buffer(BUFFER_PAD_M, cap_style="square", join_style="mitre")
 
         intersection_candidates_enu: list[tuple[float, float, StreetIntersection]] = []
         for street_intersection in street_intersections or ():
@@ -431,9 +504,7 @@ class GroundTruthBuilder:
                 )
             )
 
-        segments: list[SegmentInfo] = []
-        burn_semantic: list[tuple[Any, int]] = []
-        burn_instance: list[tuple[Any, int]] = []
+        label_shapes: list[LabelShape] = []
         next_id = 1
 
         # Group same-identity, same-width candidates so a CSJ split doesn't
@@ -457,18 +528,13 @@ class GroundTruthBuilder:
         for member_indices, merged_line in runs:
             member_indices = sorted(member_indices, key=lambda i: road_meta[i].segment_id)
             meta = road_meta[member_indices[0]]
-            buffered_enu = merged_line.buffer(meta.width_m / 2.0, cap_style="flat").intersection(tile_box_enu)
-            buffered_wgs84 = shapes.to_wgs84(buffered_enu, frame)
-            polygons = shapes.polygon_parts(buffered_wgs84)
-            if not polygons:
+            buffered_enu = merged_line.buffer(meta.width_m / 2.0, cap_style="flat").intersection(clip_enu)
+            if not shapes.polygon_parts(buffered_enu):
                 continue
             instance_id = next_id
             next_id += 1
-            for polygon in polygons:
-                burn_semantic.append((polygon, int(PanopticClass.ROAD)))
-                burn_instance.append((polygon, instance_id))
             member_ids = tuple(road_meta[i].segment_id for i in member_indices)
-            segments.append(
+            info = (
                 SegmentInfo(
                     instance_id=instance_id,
                     class_id=int(PanopticClass.ROAD),
@@ -480,6 +546,7 @@ class GroundTruthBuilder:
                     attributes=meta.attributes,
                 )
             )
+            label_shapes.append(LabelShape(geometry_enu=buffered_enu, info=info))
 
         width_by_id = {meta.segment_id: meta.width_m for meta in road_meta}
         # Which merged road run each original CSJ segment id ended up in -
@@ -501,18 +568,13 @@ class GroundTruthBuilder:
             if len({run_by_segment_id.get(segment_id) for segment_id in ids}) <= 1:
                 continue  # every road meeting here was merged into one instance - not a real junction
             radius = _intersection_radius(ids, width_by_id, self.intersection_radius_m)
-            buffered_enu = ShapelyPoint(east, north).buffer(radius).intersection(tile_box_enu)
-            buffered_wgs84 = shapes.to_wgs84(buffered_enu, frame)
-            polygons = shapes.polygon_parts(buffered_wgs84)
-            if not polygons:
+            buffered_enu = ShapelyPoint(east, north).buffer(radius).intersection(clip_enu)
+            if not shapes.polygon_parts(buffered_enu):
                 continue
             instance_id = next_id
             next_id += 1
-            for polygon in polygons:
-                burn_semantic.append((polygon, int(PanopticClass.INTERSECTION)))
-                burn_instance.append((polygon, instance_id))
             matched = _nearest_intersection(east, north, intersection_candidates_enu, self.intersection_snap_m)
-            segments.append(
+            info = (
                 SegmentInfo(
                     instance_id=instance_id,
                     class_id=int(PanopticClass.INTERSECTION),
@@ -522,25 +584,6 @@ class GroundTruthBuilder:
                     attributes=dict(matched.attributes) if matched is not None else {},
                 )
             )
+            label_shapes.append(LabelShape(geometry_enu=buffered_enu, info=info))
 
-        out_shape = (height, width)
-        if burn_semantic:
-            semantic = rio_rasterize(
-                burn_semantic, out_shape=out_shape, transform=transform, fill=int(PanopticClass.BACKGROUND),
-                dtype=np.uint32,
-            )
-            instance = rio_rasterize(burn_instance, out_shape=out_shape, transform=transform, fill=0, dtype=np.uint32)
-        else:
-            semantic = np.full(out_shape, int(PanopticClass.BACKGROUND), dtype=np.uint32)
-            instance = np.zeros(out_shape, dtype=np.uint32)
-
-        return PanopticLabel(
-            tile=tile,
-            semantic=semantic,
-            instance=instance,
-            transform=transform,
-            crs="EPSG:4326",
-            segments=tuple(segments),
-            streets_source=streets_source,
-            imagery_source=imagery_source,
-        )
+        return label_shapes

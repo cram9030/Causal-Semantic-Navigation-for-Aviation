@@ -7,23 +7,97 @@ stages:
     deps:
     - path: configs/scenarios/san_jose_downtown.yaml
       hash: md5
-      md5: 6b84878d2607477fe6b7962e38f6f698
-      size: 9001
+      md5: 56978f77e24d347a1414d3b147e6ed5e
+      size: 10310
     - path: scripts/visualize_trajectories.py
       hash: md5
       md5: bfc73be6b4f6ff4ae7b2820e8abb7798
       size: 6998
       isexec: true
-    - path: src/csnav/trajectory
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: 5765d98bef50c372c853ce0cb56333b7.dir
-      size: 248849
-      nfiles: 18
-    - path: src/csnav/viz
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
       hash: md5
-      md5: 5a4b6f5536d7f026ceb5b4ab2c4ddf91.dir
-      size: 262637
-      nfiles: 17
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    - path: src/csnav/viz/graph_view.py
+      hash: md5
+      md5: 95f8b49185872930f0121cbbfce2d59b
+      size: 18082
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     params:
       params.yaml:
         manifest.scenario: configs/scenarios/san_jose_downtown.yaml
@@ -32,8 +106,8 @@ stages:
     outs:
     - path: out/viz
       hash: md5
-      md5: 032199152a2e0bcbefcebe0c57bea2a5.dir
-      size: 10335758
+      md5: 2af3b2b6d09c796c6aa7cd865400f73f.dir
+      size: 10328990
       nfiles: 13
   fetch_imagery:
     cmd: python scripts/fetch_historic_imagery.py --bbox -121.895 37.335 
@@ -155,16 +229,24 @@ stages:
     deps:
     - path: scripts/fetch_lidar_elevation.py
       hash: md5
-      md5: 354cf25e74a5d61ee090673a44a4ab20
-      size: 3313
+      md5: d4d4a1a96f06a26a8258003692a4734b
+      size: 3520
     - path: src/csnav/data/arcgis/models.py
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
     - path: src/csnav/data/lidar.py
       hash: md5
-      md5: 4f26a6bdd0681aa9383787c1d2eb37b5
-      size: 7767
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
     params:
       params.yaml:
         aoi.max_lat: 37.342
@@ -178,8 +260,8 @@ stages:
     outs:
     - path: data/raw/lidar/aoi_dem.tif
       hash: md5
-      md5: cffba4aedf3716dd44df74575d9895c7
-      size: 1049710
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
   build_manifests:
     cmd: python scripts/build_manifests.py --scenario 
       configs/scenarios/san_jose_downtown.yaml --streets-geojson 
@@ -189,16 +271,16 @@ stages:
     deps:
     - path: configs/scenarios/san_jose_downtown.yaml
       hash: md5
-      md5: 6b84878d2607477fe6b7962e38f6f698
-      size: 9001
+      md5: 56978f77e24d347a1414d3b147e6ed5e
+      size: 10310
     - path: data/raw/csj_streets/aoi.geojson
       hash: md5
       md5: 5a9e5dc3f71190e05ac6aa372783844e
       size: 137000
     - path: scripts/build_manifests.py
       hash: md5
-      md5: fd1e3c13e1237d864bd416b69ad380b7
-      size: 8358
+      md5: 4d4c65a6111a96a1fa0031d0c7574484
+      size: 9338
       isexec: true
     - path: src/csnav/data/arcgis/catalog.py
       hash: md5
@@ -208,10 +290,18 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
       size: 7588
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
     - path: src/csnav/data/arcgis/streets.py
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
@@ -222,19 +312,93 @@ stages:
       size: 7097
     - path: src/csnav/data/lidar.py
       hash: md5
-      md5: 4f26a6bdd0681aa9383787c1d2eb37b5
-      size: 7767
-    - path: src/csnav/trajectory
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
+    - path: src/csnav/data/street_topology.py
       hash: md5
-      md5: 5765d98bef50c372c853ce0cb56333b7.dir
-      size: 248849
-      nfiles: 18
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/manifest_builder.py
+      hash: md5
+      md5: fa1ec7681cca19fab3a5fc7264677b1d
+      size: 22229
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/map_view.py
       hash: md5
-      md5: bcec0e74239a69773db578e0d87ab969
-      size: 35761
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     params:
       params.yaml:
+        ground_truth.default_width_m: 6.0
+        ground_truth.intersection_radius_m: 3.0
+        ground_truth.intersection_snap_m: 2.0
         manifest.map: data/manifests/san_jose_downtown_review.html
         manifest.output: data/manifests/san_jose_downtown.json
         manifest.scenario: configs/scenarios/san_jose_downtown.yaml
@@ -242,12 +406,12 @@ stages:
     outs:
     - path: data/manifests/san_jose_downtown.json
       hash: md5
-      md5: 9d85a44e22a18e97d4db4ec92871ce8a
-      size: 11602705
+      md5: 326ae5a2440b9e744ec575e59982990a
+      size: 11513641
     - path: data/manifests/san_jose_downtown_review.html
       hash: md5
-      md5: a8a360613040ba08edaa302824689e10
-      size: 857655
+      md5: 7c7c813443dbf38d8e52bf89600d96e3
+      size: 857081
   build_ground_truth@current:
     cmd: python scripts/build_ground_truth.py --imagery-dir 
       data/raw/dpw_imagery/DPW_ImageryCached2025 --streets-geojson 
@@ -277,6 +441,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -285,15 +453,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/current
       hash: md5
@@ -315,11 +530,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/current_ground_truth_check_report.json
       hash: md5
@@ -347,14 +617,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/current_gallery
       hash: md5
@@ -394,6 +752,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -402,15 +764,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2001
       hash: md5
@@ -446,6 +855,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -454,15 +867,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2006
       hash: md5
@@ -498,6 +958,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -506,15 +970,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2011
       hash: md5
@@ -550,6 +1061,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -558,15 +1073,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2016
       hash: md5
@@ -602,6 +1164,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -610,15 +1176,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2017
       hash: md5
@@ -654,6 +1267,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -662,15 +1279,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2018
       hash: md5
@@ -706,6 +1370,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -714,15 +1382,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2019
       hash: md5
@@ -758,6 +1473,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -766,15 +1485,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2020
       hash: md5
@@ -810,6 +1576,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -818,15 +1588,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2021
       hash: md5
@@ -862,6 +1679,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -870,15 +1691,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2022
       hash: md5
@@ -914,6 +1782,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -922,15 +1794,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2023
       hash: md5
@@ -966,6 +1885,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -974,15 +1897,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2024
       hash: md5
@@ -1018,6 +1988,10 @@ stages:
       hash: md5
       md5: 4fea26da14a22b113070754f37821a94
       size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
     - path: src/csnav/data/arcgis/query.py
       hash: md5
       md5: 1948503bd5639bbaa845114043bdba42
@@ -1026,15 +2000,62 @@ stages:
       hash: md5
       md5: 4f1ada838c8cd1606f490f0151367442
       size: 12423
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/tiles.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2026
       hash: md5
@@ -1056,11 +2077,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2001_ground_truth_check_report.json
       hash: md5
@@ -1081,11 +2157,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2006_ground_truth_check_report.json
       hash: md5
@@ -1106,11 +2237,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2011_ground_truth_check_report.json
       hash: md5
@@ -1131,11 +2317,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2016_ground_truth_check_report.json
       hash: md5
@@ -1156,11 +2397,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2017_ground_truth_check_report.json
       hash: md5
@@ -1181,11 +2477,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2018_ground_truth_check_report.json
       hash: md5
@@ -1206,11 +2557,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2019_ground_truth_check_report.json
       hash: md5
@@ -1231,11 +2637,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2020_ground_truth_check_report.json
       hash: md5
@@ -1256,11 +2717,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2021_ground_truth_check_report.json
       hash: md5
@@ -1281,11 +2797,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2022_ground_truth_check_report.json
       hash: md5
@@ -1306,11 +2877,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2023_ground_truth_check_report.json
       hash: md5
@@ -1331,11 +2957,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2024_ground_truth_check_report.json
       hash: md5
@@ -1356,11 +3037,66 @@ stages:
       md5: 3c19ec4557fff248c02e3d92e97c903a
       size: 4697
       isexec: true
-    - path: src/csnav/data/ground_truth
+    - path: src/csnav/data/arcgis/models.py
       hash: md5
-      md5: decd4bf4650b171cd35a0c69ac27bbf0.dir
-      size: 93706
-      nfiles: 8
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/checks.py
+      hash: md5
+      md5: 2f90edf4e34fea98948482a7bbad9668
+      size: 10353
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     outs:
     - path: data/ground_truth/v2026_ground_truth_check_report.json
       hash: md5
@@ -1514,14 +3250,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2001_gallery
       hash: md5
@@ -1554,14 +3378,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2006_gallery
       hash: md5
@@ -1594,14 +3506,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2011_gallery
       hash: md5
@@ -1634,14 +3634,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2016_gallery
       hash: md5
@@ -1674,14 +3762,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2017_gallery
       hash: md5
@@ -1714,14 +3890,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2018_gallery
       hash: md5
@@ -1754,14 +4018,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2019_gallery
       hash: md5
@@ -1794,14 +4146,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2020_gallery
       hash: md5
@@ -1834,14 +4274,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2021_gallery
       hash: md5
@@ -1874,14 +4402,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2022_gallery
       hash: md5
@@ -1914,14 +4530,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2023_gallery
       hash: md5
@@ -1954,14 +4658,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2024_gallery
       hash: md5
@@ -1994,14 +4786,102 @@ stages:
       md5: 56cf797f1dfe69e65897e06f190cc154
       size: 16068
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/ground_truth_gallery.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 2bc02ddce349dbc4a7e28c87012e6472
+      size: 20679
     - path: src/csnav/viz/ground_truth_view.py
       hash: md5
       md5: 27695ed41319f1296c713cd1b53a884f
       size: 10996
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/viz_ground_truth/v2026_gallery
       hash: md5
@@ -2034,13 +4914,53 @@ stages:
       size: 12278080
     - path: scripts/train_mask2former.py
       hash: md5
-      md5: 21a43b1c46b3819e854f56ff3288668a
-      size: 6414
+      md5: 056d849a6b4a9f9bf2894eaccedaa19d
+      size: 6474
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
       md5: 9b1df0c3982d286b22013fdb350bdfd5
       size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2051,8 +4971,8 @@ stages:
       size: 10643
     - path: src/csnav/segmentation/dataset.py
       hash: md5
-      md5: cfba16f2c71afe3f7a45525384b7f705
-      size: 8913
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
     - path: src/csnav/segmentation/evaluate.py
       hash: md5
       md5: 51514d2926d79ff360644339b3123686
@@ -2065,18 +4985,66 @@ stages:
       hash: md5
       md5: 37c044d6898cec87bd3cda5f4bbfe101
       size: 8823
+    - path: src/csnav/segmentation/noise_priors.py
+      hash: md5
+      md5: b144ad668b54e2eeb938dba8025c0747
+      size: 11464
     - path: src/csnav/segmentation/splits.py
       hash: md5
       md5: 694aa5869982372e80d4a0e0f459135e
       size: 20087
     - path: src/csnav/segmentation/train.py
       hash: md5
-      md5: a081165cdc61a4912140fd7cb199a202
-      size: 15573
-    - path: src/csnav/viz/ground_truth_gallery.py
+      md5: e85d42774b2d2dc089ef65135d34347e
+      size: 15794
+    - path: src/csnav/trajectory/config.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/segmentation_view.py
+      hash: md5
+      md5: 4ebc414de0cd3631f5a24c9a9b2630aa
+      size: 32522
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     params:
       params.yaml:
         segmentation.eval:
@@ -2157,18 +5125,50 @@ stages:
       md5: 1987ce9326bb21ebdee78d6862d58b12
       size: 4504
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
       md5: 9b1df0c3982d286b22013fdb350bdfd5
       size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
       md5: e6c55ce40120c22eefdd6e008a3a62a5
       size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
     - path: src/csnav/geometry/shapes.py
       hash: md5
       md5: 77b5f91e26111bb301079719807b0b01
       size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2179,8 +5179,8 @@ stages:
       size: 10643
     - path: src/csnav/segmentation/dataset.py
       hash: md5
-      md5: cfba16f2c71afe3f7a45525384b7f705
-      size: 8913
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
     - path: src/csnav/segmentation/evaluate.py
       hash: md5
       md5: 51514d2926d79ff360644339b3123686
@@ -2193,14 +5193,30 @@ stages:
       hash: md5
       md5: 37c044d6898cec87bd3cda5f4bbfe101
       size: 8823
+    - path: src/csnav/segmentation/noise_priors.py
+      hash: md5
+      md5: b144ad668b54e2eeb938dba8025c0747
+      size: 11464
     - path: src/csnav/segmentation/splits.py
       hash: md5
       md5: 694aa5869982372e80d4a0e0f459135e
       size: 20087
-    - path: src/csnav/viz/ground_truth_gallery.py
+    - path: src/csnav/trajectory/coverage.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     params:
       params.yaml:
         segmentation.eval:
@@ -2247,6 +5263,46 @@ stages:
       md5: f6fb300c9aad13bd5aea75e5ade89cc8
       size: 4785
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2263,6 +5319,22 @@ stages:
       hash: md5
       md5: b144ad668b54e2eeb938dba8025c0747
       size: 11464
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     params:
       params.yaml:
         segmentation.bootstrap:
@@ -2348,10 +5420,50 @@ stages:
       md5: fced984a777ee16c15594899e9b0645c
       size: 7817
       isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
     - path: src/csnav/data/ground_truth/labels.py
       hash: md5
       md5: 9b1df0c3982d286b22013fdb350bdfd5
       size: 12479
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
     - path: src/csnav/segmentation/config.py
       hash: md5
       md5: 9bbd6421e64d43f5fc034ed050b39b6d
@@ -2362,8 +5474,12 @@ stages:
       size: 10643
     - path: src/csnav/segmentation/dataset.py
       hash: md5
-      md5: cfba16f2c71afe3f7a45525384b7f705
-      size: 8913
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
+    - path: src/csnav/segmentation/metrics.py
+      hash: md5
+      md5: a917f3804a4832e0d454cfc65f09c8bf
+      size: 11419
     - path: src/csnav/segmentation/model.py
       hash: md5
       md5: 37c044d6898cec87bd3cda5f4bbfe101
@@ -2376,21 +5492,924 @@ stages:
       hash: md5
       md5: 694aa5869982372e80d4a0e0f459135e
       size: 20087
-    - path: src/csnav/viz/ground_truth_gallery.py
+    - path: src/csnav/trajectory/config.py
       hash: md5
-      md5: 552fa1f27a99265a1034939aa4ae8fdf
-      size: 21503
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
     - path: src/csnav/viz/map_view.py
       hash: md5
-      md5: bcec0e74239a69773db578e0d87ab969
-      size: 35761
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
     - path: src/csnav/viz/segmentation_view.py
       hash: md5
-      md5: 173defa012d82d4bd14de6fb4e90d30a
-      size: 32537
+      md5: 4ebc414de0cd3631f5a24c9a9b2630aa
+      size: 32522
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
     outs:
     - path: out/segmentation/viz
       hash: md5
-      md5: 24f12b6d288989aff7cc77872f8e8e5a.dir
-      size: 13576437
+      md5: 1f3fbcd6c01c76e00a805eecc1ba0476.dir
+      size: 13575309
       nfiles: 58
+  simulate_flights:
+    cmd: python scripts/simulate_flights.py --params params.yaml --output 
+      data/phase3/sim/tracks.parquet --summary 
+      data/phase3/sim/tracks_summary.json
+    deps:
+    - path: configs/scenarios/san_jose_dev_block.yaml
+      hash: md5
+      md5: b434cb9cfcfd42f980ecc5a25415f5fa
+      size: 3137
+    - path: data/raw/lidar/aoi_dem.tif
+      hash: md5
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
+    - path: scripts/simulate_flights.py
+      hash: md5
+      md5: abfd4fa5151e5ea784a71755cb884b87
+      size: 4811
+      isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: bb766cd55e8065cf49d6ffae3d0d5620
+      size: 4162
+    - path: src/csnav/sim/track_io.py
+      hash: md5
+      md5: 68a5937c5765e0ee4b19e1344b2288af
+      size: 7252
+    - path: src/csnav/sim/tracks.py
+      hash: md5
+      md5: d24b1ea867c562696133e0c688d8b23a
+      size: 7131
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    params:
+      params.yaml:
+        causal_model.sim:
+          scenario: configs/scenarios/san_jose_dev_block.yaml
+          seed: 0
+          n_tracks: 20
+          dt_s: 1.0
+          tube_radius_m:
+          wander:
+            cross_track_sigma_m: 10.0
+            vertical_sigma_m: 5.0
+            correlation_time_s: 20.0
+            speed_sigma_frac: 0.05
+            roll_sigma_deg: 2.0
+            pitch_sigma_deg: 2.0
+            yaw_sigma_deg: 2.0
+        lidar.output: data/raw/lidar/aoi_dem.tif
+        vertical_datum:
+          target_crs: EPSG:10605
+          epoch: 2026.0
+    outs:
+    - path: data/phase3/sim/tracks.parquet
+      hash: md5
+      md5: 62e7397ff261a504dcf9bcd6f7a72f18
+      size: 201595
+    - path: data/phase3/sim/tracks_summary.json
+      hash: md5
+      md5: 3d98057145bb0ec4cf66e5e175c5f76d
+      size: 206
+  calibrate_features:
+    cmd: python scripts/calibrate_features.py --params params.yaml --manifest 
+      data/segmentation/splits.jsonl --checkpoint models/mask2former/best.pt 
+      --out-dir out/phase3/features
+    deps:
+    - path: data/ground_truth
+      hash: md5
+      md5: 2b4c4018bc354e422e139434e7cfa0c9.dir
+      size: 257038577
+      nfiles: 80230
+    - path: data/raw/dpw_imagery
+      hash: md5
+      md5: 6180d5c860a670e1298c293b2181c96c.dir
+      size: 7683445114
+      nfiles: 40108
+    - path: data/segmentation/splits.jsonl
+      hash: md5
+      md5: 17fc0c8499645fad85fde04fd1803b73
+      size: 12278080
+    - path: models/mask2former/best.pt
+      hash: md5
+      md5: 5b010e0975fe35f931197b12e93048e7
+      size: 189931751
+    - path: scripts/calibrate_features.py
+      hash: md5
+      md5: 7a824432694257149857ab7481b9784d
+      size: 13577
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/data/street_topology.py
+      hash: md5
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/raster.py
+      hash: md5
+      md5: 10b20baaf94237b6946e86a0bfa39a0c
+      size: 2829
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/segmentation/config.py
+      hash: md5
+      md5: 9bbd6421e64d43f5fc034ed050b39b6d
+      size: 9424
+    - path: src/csnav/segmentation/confusion_matrix.py
+      hash: md5
+      md5: 597cebf67c068915d746de88cbb8149d
+      size: 10643
+    - path: src/csnav/segmentation/dataset.py
+      hash: md5
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
+    - path: src/csnav/segmentation/feature_calibration.py
+      hash: md5
+      md5: deb27314763dd494453bfbc350f41a80
+      size: 19242
+    - path: src/csnav/segmentation/feature_errors.py
+      hash: md5
+      md5: 851446d0d7f5a4e6f3079d5303d6c678
+      size: 11261
+    - path: src/csnav/segmentation/features.py
+      hash: md5
+      md5: afe1425ff91e26161c11e0d3d51898f7
+      size: 38409
+    - path: src/csnav/segmentation/metrics.py
+      hash: md5
+      md5: a917f3804a4832e0d454cfc65f09c8bf
+      size: 11419
+    - path: src/csnav/segmentation/model.py
+      hash: md5
+      md5: 37c044d6898cec87bd3cda5f4bbfe101
+      size: 8823
+    - path: src/csnav/segmentation/noise_priors.py
+      hash: md5
+      md5: b144ad668b54e2eeb938dba8025c0747
+      size: 11464
+    - path: src/csnav/segmentation/reference.py
+      hash: md5
+      md5: 9bf9d334f4074e31499d18ce801b5216
+      size: 11240
+    - path: src/csnav/segmentation/splits.py
+      hash: md5
+      md5: 694aa5869982372e80d4a0e0f459135e
+      size: 20087
+    - path: src/csnav/segmentation/windows.py
+      hash: md5
+      md5: 95861db5893755d455ee5c04ff913302
+      size: 27015
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    - path: src/csnav/viz/feature_map.py
+      hash: md5
+      md5: d655a70da6ed0859faaf2a49ccec5676
+      size: 39007
+    - path: src/csnav/viz/feature_view.py
+      hash: md5
+      md5: 7031ee73f60cb852915aadc75a365db1
+      size: 6353
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/segmentation_view.py
+      hash: md5
+      md5: 4ebc414de0cd3631f5a24c9a9b2630aa
+      size: 32522
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
+    params:
+      params.yaml:
+        causal_model.calibration:
+          roles:
+          - test
+          - holdout
+          max_windows_per_vintage: 20
+          window_margin_cells: 1
+          min_window_coverage: 0.98
+          map_windows_per_vintage: 10
+          map_imagery_px: 1024
+          gsd_edges_m:
+          - 0.05
+          - 0.1
+          - 0.2
+          - 0.4
+          min_width_samples: 5
+          reservoir_size: 5000
+          seed: 0
+        causal_model.features:
+          max_degree: 3
+          degree_rel_tol: 0.1
+          degree_abs_tol_m: 0.05
+          min_curve_aspect: 1.5
+          section_spacing_px: 4.0
+          cut_gap_px: 3.0
+          min_sections: 5
+          width_tol: 0.15
+          poor_fit_frac: 0.05
+          max_outside_frac: 0.2
+          min_road_area_px: 64
+          max_centerline_points: 40
+          leg_ring:
+          - 1.1
+          - 1.5
+          leg_merge_deg: 15.0
+        ground_truth:
+          vintages:
+            current:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2025
+            v2001:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2001
+            v2006:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2006
+            v2011:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2011
+            v2016:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2016
+            v2017:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2017
+            v2018:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2018
+            v2019:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2019
+            v2020:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2020
+            v2021:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2021
+            v2022:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2022
+            v2023:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2023
+            v2024:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2024
+            v2026:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2026
+          default_width_m: 6.0
+          intersection_radius_m: 3.0
+          intersection_snap_m: 2.0
+          output_dir: data/ground_truth
+          viz_output_dir: out/viz_ground_truth
+          viz_sample: 500
+          check_report: ground_truth_check_report.json
+        segmentation.eval:
+          score_thresh: 0.5
+          mask_thresh: 0.5
+          overlap_thresh: 0.8
+          iou_thresh: 0.5
+          edge_ignore_px: 3
+          batch_size: 8
+        segmentation.split:
+          block_tiles: 8
+          buffer_tiles: 1
+          fractions:
+          - 0.7
+          - 0.15
+          - 0.15
+          seed: 0
+          canonical_level: 21
+          min_intersections: 10
+    outs:
+    - path: out/phase3/features/feature_map.html
+      hash: md5
+      md5: 7b9f2256826073cf01df4775e4770455
+      size: 118925288
+    - path: out/phase3/features/intersection_errors.csv
+      hash: md5
+      md5: 032a6a5b8c7aa930ac59bd369480a9f2
+      size: 26942
+    - path: out/phase3/features/road_errors.csv
+      hash: md5
+      md5: a75b4d84b308b58a8436ed8090254276
+      size: 181338
+    - path: out/phase3/features/width_calibration.html
+      hash: md5
+      md5: b120d47da58f0d7e2d450787271883e1
+      size: 4496504
+    - path: out/phase3/features/width_records.csv
+      hash: md5
+      md5: 37d5c5cf7a1fe8ff042e11877c6da2b8
+      size: 245511
+    - path: out/phase3/features/width_summary.json
+      hash: md5
+      md5: 7e40931472c75da5e7ff4f4790f2104c
+      size: 66883
+  build_sim_manifests:
+    cmd: python scripts/build_sim_manifests.py --params params.yaml --output 
+      data/phase3/sim/manifests.json
+    deps:
+    - path: configs/scenarios/san_jose_dev_block.yaml
+      hash: md5
+      md5: b434cb9cfcfd42f980ecc5a25415f5fa
+      size: 3137
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/lidar/aoi_dem.tif
+      hash: md5
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
+    - path: scripts/build_sim_manifests.py
+      hash: md5
+      md5: f1e537b38c6493ae641ba82c2aa184e5
+      size: 4183
+      isexec: true
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
+    - path: src/csnav/data/street_topology.py
+      hash: md5
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/manifest_builder.py
+      hash: md5
+      md5: fa1ec7681cca19fab3a5fc7264677b1d
+      size: 22229
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    params:
+      params.yaml:
+        causal_model.sim.scenario: configs/scenarios/san_jose_dev_block.yaml
+        causal_model.sim.tube_radius_m:
+        ground_truth.default_width_m: 6.0
+        ground_truth.intersection_radius_m: 3.0
+        ground_truth.intersection_snap_m: 2.0
+        lidar.output: data/raw/lidar/aoi_dem.tif
+        streets.output: data/raw/csj_streets/aoi.geojson
+        vertical_datum:
+          target_crs: EPSG:10605
+          epoch: 2026.0
+    outs:
+    - path: data/phase3/sim/manifests.json
+      hash: md5
+      md5: a2a42e41ec3398d7cf3868c06dc39681
+      size: 1736998
+  visualize_slices:
+    cmd: python scripts/visualize_slices.py --params params.yaml --map 
+      out/phase3/features/slice_view.html --records 
+      out/phase3/features/slice_records.csv --summary 
+      out/phase3/features/slice_view_summary.json
+    deps:
+    - path: configs/scenarios/san_jose_dev_block.yaml
+      hash: md5
+      md5: b434cb9cfcfd42f980ecc5a25415f5fa
+      size: 3137
+    - path: data/phase3/sim/manifests.json
+      hash: md5
+      md5: a2a42e41ec3398d7cf3868c06dc39681
+      size: 1736998
+    - path: data/phase3/sim/tracks.parquet
+      hash: md5
+      md5: 62e7397ff261a504dcf9bcd6f7a72f18
+      size: 201595
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2025
+      hash: md5
+      md5: 3cd911e53a394bdf22b64fef3041f5ea.dir
+      size: 587684604
+      nfiles: 3068
+    - path: data/raw/lidar/aoi_dem.tif
+      hash: md5
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
+    - path: scripts/visualize_slices.py
+      hash: md5
+      md5: 375d71c11c3954c500ed84c4e78136e5
+      size: 7514
+      isexec: true
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: 118ea0b1c04a3b71eb4391436a0456ab
+      size: 28988
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
+    - path: src/csnav/data/street_topology.py
+      hash: md5
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/frame_change.py
+      hash: md5
+      md5: 71f4bcb34a893d169fae4d5c6232a35e
+      size: 1457
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: e6c55ce40120c22eefdd6e008a3a62a5
+      size: 2828
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/scene_graph/expected.py
+      hash: md5
+      md5: eb0c52f459e16a582e1aa3248fe729df
+      size: 6063
+    - path: src/csnav/scene_graph/metric.py
+      hash: md5
+      md5: 5b74eacd263fca80a8d7e0efe6bfa073
+      size: 11174
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: bb766cd55e8065cf49d6ffae3d0d5620
+      size: 4162
+    - path: src/csnav/scene_graph/slice_builder.py
+      hash: md5
+      md5: e631f00e4fde1c677c0ab43568953f01
+      size: 8125
+    - path: src/csnav/scene_graph/slice_pose.py
+      hash: md5
+      md5: 8a2df18e7dd2941d5f0f58afd5e97d9f
+      size: 7860
+    - path: src/csnav/segmentation/confusion_matrix.py
+      hash: md5
+      md5: 597cebf67c068915d746de88cbb8149d
+      size: 10643
+    - path: src/csnav/segmentation/features.py
+      hash: md5
+      md5: afe1425ff91e26161c11e0d3d51898f7
+      size: 38409
+    - path: src/csnav/segmentation/metrics.py
+      hash: md5
+      md5: a917f3804a4832e0d454cfc65f09c8bf
+      size: 11419
+    - path: src/csnav/segmentation/noise_priors.py
+      hash: md5
+      md5: b144ad668b54e2eeb938dba8025c0747
+      size: 11464
+    - path: src/csnav/sim/frames.py
+      hash: md5
+      md5: 6aeee6a41613af361b511943462eb696
+      size: 12760
+    - path: src/csnav/sim/segmenters.py
+      hash: md5
+      md5: 7bcb85879b153e13b12f1cb0f6966984
+      size: 9951
+    - path: src/csnav/sim/track_io.py
+      hash: md5
+      md5: 68a5937c5765e0ee4b19e1344b2288af
+      size: 7252
+    - path: src/csnav/sim/tracks.py
+      hash: md5
+      md5: d24b1ea867c562696133e0c688d8b23a
+      size: 7131
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/slice_view.py
+      hash: md5
+      md5: 73adbf1d11a9dc827c48d41b169679db
+      size: 34302
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
+    params:
+      params.yaml:
+        causal_model.calibration.min_width_samples: 5
+        causal_model.features:
+          max_degree: 3
+          degree_rel_tol: 0.1
+          degree_abs_tol_m: 0.05
+          min_curve_aspect: 1.5
+          section_spacing_px: 4.0
+          cut_gap_px: 3.0
+          min_sections: 5
+          width_tol: 0.15
+          poor_fit_frac: 0.05
+          max_outside_frac: 0.2
+          min_road_area_px: 64
+          max_centerline_points: 40
+          leg_ring:
+          - 1.1
+          - 1.5
+          leg_merge_deg: 15.0
+        causal_model.sim.scenario: configs/scenarios/san_jose_dev_block.yaml
+        causal_model.sim.tube_radius_m:
+        causal_model.slice_view:
+          tracks:
+          - 0
+          - 1
+          - 2
+          every_n_slices: 5
+          max_slices: 30
+          segmenter: oracle
+          seed: 0
+          imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+          image_px: 640
+          width_statistic: p75
+        ground_truth.default_width_m: 6.0
+        ground_truth.intersection_radius_m: 3.0
+        ground_truth.intersection_snap_m: 2.0
+        lidar.output: data/raw/lidar/aoi_dem.tif
+        streets.output: data/raw/csj_streets/aoi.geojson
+        vertical_datum:
+          target_crs: EPSG:10605
+          epoch: 2026.0
+    outs:
+    - path: out/phase3/features/slice_records.csv
+      hash: md5
+      md5: e8bb35c358e21dbf6ae639e8f4047e8f
+      size: 27245
+    - path: out/phase3/features/slice_view.html
+      hash: md5
+      md5: 5644fbbe5bb9d01c4017dd7c2cd696ae
+      size: 3274448
+    - path: out/phase3/features/slice_view_summary.json
+      hash: md5
+      md5: 93737eb148ec84fb07db86dc6e195855
+      size: 713
