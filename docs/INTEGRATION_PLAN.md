@@ -195,7 +195,7 @@ src/csnav/
 │   ├── reference.py           # true features from CSJ geometry: the yardstick
 │   ├── feature_errors.py      # Stage A on true and predicted masks, against the reference
 │   └── feature_calibration.py # width records and summary
-├── sim/                       # offline only: true tracks, camera frames, segmentation sources
+├── sim/                       # offline only: true tracks, camera frames, segmentation sources, scoring of solved slices
 ├── scene_graph/
 │   ├── predict.py             # N1
 │   ├── slice_pose.py          # x̂_t's camera geometry in the slice frame (anchored below x̂_t)
@@ -211,6 +211,7 @@ src/csnav/
 │   ├── fit_gcm.py             # planned: DoWhy-GCM fits of Mechanisms
 │   └── filter_loop.py         # planned: chains slices
 ├── viz/                       # folium maps, Plotly figures, reports
+│   └── slice_inspector.py     # error distributions and each slice's filled-in diagram (page in static/)
 ├── baseline_slam/             # planned (Phase 4)
 └── eval/                      # planned (Phase 4)
 ```
