@@ -4,8 +4,9 @@
 camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
 of the slice's evidence: N3 Stage B, the expected candidate features and the N2
 lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is the mathematical reference they are implemented against.
-Its open choices are marked **pending confirmation**; §12 lists them, including
-the definitions the notation pass of §6.1 had to supply.
+Its open choices are marked **pending confirmation**; §12 lists them. The
+definitions the notation pass of §6.1 had to supply were confirmed on
+2026-12-24 (§12, "Confirmed").
 
 | Node | Built | Missing |
 |---|---|---|
@@ -1342,8 +1343,8 @@ close.
 ## 12. Pending confirmation
 
 The proposed defaults below are written into §6 and marked there. None is built
-yet, so all of them can still change cheaply. Item 1 is needed by step 8, items 2
-and 3 by step 7, item 4 by steps 6 and 7.
+yet, so all three can still change cheaply. Item 1 is needed by step 8, items 2
+and 3 by step 7.
 
 1. **Coasting.** When $`I_{t-1} = 0`$, N1 starts from $`\hat{x}_{t-1}`$
    instead of $`x_{t-1}`$ (§6.2).
@@ -1351,29 +1352,31 @@ and 3 by step 7, item 4 by steps 6 and 7.
    $`\tilde{x}_{\theta^\star}`$, not the $`w_\theta`$-weighted mixture (§6.6).
 3. **Integrity flag.** $`I_t`$ is the product of three tests: association
    probability, protection level vs. alert limit, and residual χ² (§6.6).
-4. **Definitions the notation pass supplied** (2026-12-23). Writing down
-   every symbol of §6 found these gaps, now filled with the defaults below.
-   Items a-c are needed by step 6, d-e by step 7.
-   - a. **Gate.** "Gated" was never defined. $`G_{d,k}`$ is a
-     $`\gamma_G`$-standard-deviation test on the offset (roads) or position
-     (intersections) residual (§6.5); $`\gamma_G`$ is not in config yet.
-   - b. **False-positive factor.** The per-detection posterior used
-     $`\lambda_{\mathrm{FP}} A_t`$ and the joint association
-     $`\lambda_{\mathrm{FP}}`$ alone. With $`\lambda_{\mathrm{FP}}`$ per m²
-     (as the Phase 2 priors store it) and $`p(f_d \mid \varnothing)`$
-     including a uniform position density $`1/A_t`$, both now use
-     $`\lambda_{\mathrm{FP}} A_t\,p(f_d \mid \varnothing)`$, the Poisson
-     clutter intensity.
-   - c. **Class swaps.** The edge from the noise priors carries a class-swap
-     Dirichlet, but no equation used it. $`P_D(k)`$ is now the probability of
-     detection *with $`k`$'s own class*; a swapped detection is a miss of
-     $`k`$ and a false positive of the other class.
-   - d. **$`\sigma_\perp`$**, the per-point centerline noise in
-     $`J_\theta`$, had no source; it is set in step 7 from V6's centerline
-     residuals, allowing for correlation between neighbouring points.
-   - e. **Degrees of freedom** of the residual test: $`\nu_\theta`$ = number
-     of scalar measurement residuals (the prior's three residuals and the three
-     estimated state components cancel).
+
+**Confirmed (2026-12-24): definitions the notation pass supplied.** Writing
+down every symbol of §6 on 2026-12-23 found these gaps. The defaults below are
+accepted and §6 is written with them; a-c are implemented in step 6, d-e in
+step 7.
+- a. **Gate.** "Gated" was never defined. $`G_{d,k}`$ is a
+  $`\gamma_G`$-standard-deviation test on the offset (roads) or position
+  (intersections) residual (§6.5); $`\gamma_G`$ becomes a config value in step 6.
+- b. **False-positive factor.** The per-detection posterior used
+  $`\lambda_{\mathrm{FP}} A_t`$ and the joint association
+  $`\lambda_{\mathrm{FP}}`$ alone. With $`\lambda_{\mathrm{FP}}`$ per m²
+  (as the Phase 2 priors store it) and $`p(f_d \mid \varnothing)`$
+  including a uniform position density $`1/A_t`$, both now use
+  $`\lambda_{\mathrm{FP}} A_t\,p(f_d \mid \varnothing)`$, the Poisson
+  clutter intensity.
+- c. **Class swaps.** The edge from the noise priors carries a class-swap
+  Dirichlet, but no equation used it. $`P_D(k)`$ is now the probability of
+  detection *with $`k`$'s own class*; a swapped detection is a miss of
+  $`k`$ and a false positive of the other class.
+- d. **$`\sigma_\perp`$**, the per-point centerline noise in
+  $`J_\theta`$, had no source; it is set in step 7 from V6's centerline
+  residuals, allowing for correlation between neighbouring points.
+- e. **Degrees of freedom** of the residual test: $`\nu_\theta`$ = number
+  of scalar measurement residuals (the prior's three residuals and the three
+  estimated state components cancel).
 
 ---
 
