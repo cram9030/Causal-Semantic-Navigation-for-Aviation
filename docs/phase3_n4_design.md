@@ -12,7 +12,7 @@ block 101726_42311, current vintage; the test fixture `skewed_cross` is the same
 |---|---|---|
 | 1 | What is a landmark? | **One CSJ row (`OBJECTID`)**, so row lengths and `FOCWIDTH` changes can be used |
 | 2 | May a clean but incomplete stretch set position? | **Yes** |
-| 3 | One joint weight for each set of matches | Open: §4 |
+| 3 | Compute the CSJ IDs as the model's posterior in one inference, not r3's two formulas | Open: §4 |
 | 4 | Overlapping tiles, and correct labelling of pieces, before fitting | **Yes, as DVC settings.** Built (§5); the rerun is still to do |
 
 Also settled:
@@ -124,7 +124,17 @@ junction. Seeing where a width changes fixes the position *along* the road, whic
 centerline alone never does. Between two rows of equal width nothing is visible, so the
 split of W St John St adds bookkeeping but no evidence.
 
-## 4. The update: weighing sets of matches (decision 3)
+## 4. Solving the model for the CSJ IDs (decision 3)
+
+**The answer N4 gives is the causal model's own posterior**, P(Object Presence | everything
+measured in the slice). The most probable CSJ IDs are its maximum. "Weight" below is that
+probability for one complete set of IDs; it is not a second score added to the model. The
+probability of one CSJ row is the sum over the sets that contain it.
+
+The steps of §4.2 are how it is computed. The true position x_t is a hidden cause shared by
+every road estimate, so it has to be summed out for each set of IDs. For Gaussian position
+noise that sum has a closed form, and it is the Kalman update. DoWhy-GCM fits the mechanisms
+but has no query that returns the posterior of a hidden node, so this step is our code.
 
 ### 4.1 Is position really counted twice?
 
@@ -160,7 +170,7 @@ answer for Object Presence: which detection shows which row.
    gives the updated state, and its weight is P_CA.
 
 Each observed quantity appears in exactly one step, and a test enforces it: in the linear
-case the weight must equal the exact answer. In code, steps 1 and 6 are
+case the weight must equal the brute-force solution of the model. In code, steps 1 and 6 are
 `causal_model/association.py`, steps 2 and 3 are `localization.py`, step 4 is
 `mechanisms.py`, and step 5 is a new function in `association.py`.
 
@@ -180,6 +190,8 @@ relative to clutter. Step 4 is the same for all three and left out.
 | Wrong, 30 m one side | 30 m | -9.31 | -3.22 | -12.53 | < 0.001 | 0.19 |
 | Wrong, 30 m other side | 30 m | -8.83 | -3.22 | -12.04 | < 0.001 | 0.30 |
 
+- Solving the same model by brute force, summing over a grid of true positions with no Kalman
+  step, gives 0.9987 with the pieces and 0.507 without.
 - The clean roads alone cannot decide. The occluded road does: only the right hypothesis
   puts a road under its pieces.
 - The state of each hypothesis is the same with and without the pieces.
