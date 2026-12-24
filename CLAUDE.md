@@ -95,7 +95,9 @@ src/csnav/
   eval/                 (planned) Integrity Risk / Time-to-Alert / Availability comparison
 configs/scenarios/      versioned trajectory sets and CONOPS (tube radius, camera, integrity limits)
 docs/                   integration plan, Phase 3 plan, one design note per phase
-tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose windows
+tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose windows. tests/integration runs
+                        the pipeline on real imagery; tests/live queries the servers (on request only)
+.github/                CI on every push, manual checks; what runs when is in README's "Tests" section
 ```
 
 **Dependency rules** (checked on every import by `tests/test_architecture.py`):

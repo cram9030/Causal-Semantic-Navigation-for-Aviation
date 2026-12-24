@@ -9,7 +9,7 @@ import pytest
 import rasterio
 
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
-from csnav.viz.ground_truth_gallery import build_gallery, render_tile_images, write_gallery
+from csnav.viz.ground_truth_gallery import GalleryTile, build_gallery, render_tile_images, write_gallery
 
 from tests.data.ground_truth.conftest import TILE_HEIGHT_PX, TILE_WIDTH_PX
 
@@ -131,7 +131,6 @@ def test_build_gallery_accepts_a_true_one_shot_generator(tmp_path, label, imager
 
 
 def test_write_gallery_embeds_json_escaped_against_script_injection(tmp_path):
-    from csnav.viz.ground_truth_gallery import GalleryTile
 
     malicious = GalleryTile(
         stem="</script><script>alert(1)</script>",
@@ -144,9 +143,7 @@ def test_write_gallery_embeds_json_escaped_against_script_injection(tmp_path):
     assert "\\u003c/script\\u003e" in html
 
 
-def _tile(stem: str) -> "GalleryTile":
-    from csnav.viz.ground_truth_gallery import GalleryTile
-
+def _tile(stem: str) -> GalleryTile:
     return GalleryTile(
         stem=stem, road_count=1, intersection_count=0, default_width_count=0, total_segments=1,
         thumb=f"thumbs/{stem}.png", imagery=f"images/{stem}_imagery.png", label_png=f"images/{stem}_label.png",
@@ -173,7 +170,6 @@ def test_write_gallery_a_fresh_render_overrides_the_same_stems_data(tmp_path):
     """A tile re-rendered on a later call (e.g. --overwrite after a data fix) should win over
     its own earlier, stale entry - merging must not just keep whichever came first.
     """
-    from csnav.viz.ground_truth_gallery import GalleryTile
 
     output_dir = tmp_path / "gallery"
     write_gallery([_tile("a")], output_dir)

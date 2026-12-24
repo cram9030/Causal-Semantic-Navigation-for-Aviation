@@ -117,8 +117,8 @@ stages:
     deps:
     - path: scripts/fetch_historic_imagery.py
       hash: md5
-      md5: b5efc1ed9299bb59871aeb9db7862bf0
-      size: 14184
+      md5: 7f7b434be0e7d143b2e14b9ecf3fa2f7
+      size: 14174
     - path: src/csnav/data/arcgis/catalog.py
       hash: md5
       md5: 38b270a43d7300cd374364b539541ec7

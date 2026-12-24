@@ -7,35 +7,21 @@ Tests that need the GEOID18 grid skip when it is not installed
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 import pytest
 import rasterio
-from pyproj import datadir
 
 from csnav.geometry import vertical
 from csnav.geometry.vertical import (
-    GEOID18_GRID,
     Navd88ToWgs84,
     OrthometricGround,
     VerticalDatumConfig,
     VerticalDatumError,
 )
+from tests.geoid import grid_path, needs_grid
 
 # AOI centre and its 3DEP (NAVD88) value, as read from the live service.
 LON, LAT, H_NAVD88 = -121.89, 37.3385, 24.7839
-
-
-def _grid_path() -> Path | None:
-    for d in [datadir.get_user_data_dir(), *datadir.get_data_dir().split(":")]:
-        p = Path(d) / GEOID18_GRID
-        if p.exists():
-            return p
-    return None
-
-
-needs_grid = pytest.mark.skipif(_grid_path() is None, reason=f"{GEOID18_GRID} not installed (pyproj sync)")
 
 
 @needs_grid
@@ -43,7 +29,7 @@ def test_geoid_step_matches_the_ngs_grid_value():
     """h_NAD83 = H + N, with N read straight from the GEOID18 grid file (nearest node)."""
     conv = Navd88ToWgs84()
     _, _, h_nad83 = conv._geoid.transform(LON, LAT, H_NAVD88)
-    with rasterio.open(_grid_path()) as grid:  # longitudes stored 0..360
+    with rasterio.open(grid_path()) as grid:  # longitudes stored 0..360
         n = float(next(grid.sample([(LON + 360.0, LAT)]))[0])
     assert n == pytest.approx(-32.6, abs=0.1)
     assert h_nad83 == pytest.approx(H_NAVD88 + n, abs=0.05)

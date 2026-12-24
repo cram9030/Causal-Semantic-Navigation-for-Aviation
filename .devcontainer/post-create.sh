@@ -62,6 +62,9 @@ git config --global core.editor "code --wait"
 # bounds on every rebuild.
 uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
 
+# Git hooks: checks on commit, a quick test subset on push (.pre-commit-config.yaml).
+uv run --no-sync pre-commit install || echo "git hooks not installed - run 'uv run pre-commit install'"
+
 # GEOID18 grid (~16 MB) for csnav.geometry.vertical: converts USGS 3DEP's
 # NAVD88 elevations to heights above the WGS84 ellipsoid. PROJ finds it by
 # name in its user data directory. Without it, PROJ would silently return
