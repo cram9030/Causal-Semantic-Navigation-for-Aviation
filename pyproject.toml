@@ -27,6 +27,8 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "responses>=0.25",
+    "pytest-xdist>=3.6",
+    "pytest-cov>=6.0",
 ]
 # Phase 1 (viz/) visualization: interactive Plotly figures of the transition
 # graph and route profiles, and interactive Leaflet maps of tubes, transition
@@ -71,6 +73,17 @@ dvc = [
     "dvc>=3.55,<4",
 ]
 
+# Lint and git hooks (.pre-commit-config.yaml). A group, not an extra, so CI's
+# lint job can install it alone (`uv sync --only-group lint`), without the project.
+[dependency-groups]
+lint = [
+    "pre-commit>=4.0",
+    "ruff>=0.17",
+]
+
+[tool.uv]
+default-groups = ["lint"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
@@ -81,3 +94,22 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `live` and `slow` tests run nightly (.github/workflows/nightly.yml); run them
+# by hand with `-m live` / `-m slow`, which replaces the filter below.
+addopts = '-m "not live and not slow"'
+markers = [
+    "live: queries the San Jose and USGS servers",
+    "slow: thousands of tiles",
+]
+
+# Real errors only (syntax, undefined names, unused imports); no style rules yet.
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# An unused import, left in place: any edit to this file marks the fetch_imagery
+# DVC stage stale. Remove it (and this line) with the next real change there.
+"scripts/fetch_historic_imagery.py" = ["F401"]

@@ -282,7 +282,7 @@ def test_bundle_map_gives_transitions_their_own_group_too(trajectory_set, bundle
 
     manifests = bundle.for_transition("due_east", "parallel_north")
     assert manifests
-    assert f'{{id: "due_east__parallel_north", label: "due_east to parallel_north"' in html
+    assert '{id: "due_east__parallel_north", label: "due_east to parallel_north"' in html
     for manifest in manifests:
         assert f'id: "{manifest.window_id}"' in html
 

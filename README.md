@@ -67,8 +67,27 @@ default is too small for PyTorch DataLoader workers and crashes training with
 ### Tests
 
 ```bash
-uv run pytest
+uv run pytest -n 4 --dist loadgroup   # the whole suite, in parallel
+uv run pytest -m live                 # queries the San José and USGS servers
+uv run pytest -m slow                 # thousands of tiles
+uv run pre-commit install             # git hooks, once per clone (the dev container does it)
 ```
+
+`tests/integration/` runs the pipeline on real imagery: a 200-tile, 3 MB window
+of downtown San José from 2025 and 2026, in `tests/fixtures/san_jose_imagery/`.
+Its segmentation model is tiny and random, so those tests cover the plumbing and
+the geometry, not segmentation accuracy.
+
+| When | What runs |
+|---|---|
+| `git commit` | ruff on the changed files; YAML/JSON/TOML syntax; new files over 1 MB; private keys and AWS credentials |
+| `git push` | architecture, DVC dependency, geometry and trajectory tests; refuses a push to `main` |
+| Every push and pull request (`ci.yml`) | the commit checks on all files, `uv lock --check`, `dvc.yaml` parsing, the whole suite. A skipped test fails the run |
+| Pull requests only | coverage summary; review pages as an artifact; reminders about a stale `dvc.lock` or a module missing from the integration plan |
+| Nightly (`nightly.yml`, or started by hand) | the `live` and `slow` tests, and the suite on Python 3.13 |
+
+CI installs the versions in `uv.lock` with the CPU build of torch
+(`.github/actions/setup`). It has no access to the DVC remote or the trained checkpoint.
 
 ## Running the pipeline
 
