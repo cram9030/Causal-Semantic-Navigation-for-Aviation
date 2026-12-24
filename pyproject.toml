@@ -108,8 +108,3 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E9", "F"]
-
-[tool.ruff.lint.per-file-ignores]
-# An unused import, left in place: any edit to this file marks the fetch_imagery
-# DVC stage stale. Remove it (and this line) with the next real change there.
-"scripts/fetch_historic_imagery.py" = ["F401"]

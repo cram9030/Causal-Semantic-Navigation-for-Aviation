@@ -51,7 +51,7 @@ from csnav.data.arcgis.client import (  # noqa: E402
     detect_finest_covered_level,
     has_any_coverage,
 )
-from csnav.data.arcgis.models import Extent, TileInfo  # noqa: E402
+from csnav.data.arcgis.models import Extent  # noqa: E402
 from csnav.data.arcgis.projections import extent_4326_to_3857  # noqa: E402
 from csnav.data.arcgis.reproject import reproject_tile_to_4326  # noqa: E402
 from csnav.data.arcgis.tiles import (  # noqa: E402
