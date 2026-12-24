@@ -12,3 +12,5 @@ out/
 .DS_Store
 .stfolder/data/segmentation/
 models/
+# Real imagery committed for the tests
+!tests/fixtures/san_jose_imagery/**/*.tif

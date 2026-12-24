@@ -1,0 +1,44 @@
+# Git hooks. Install once per clone: `uv run pre-commit install` (the dev container does it).
+# CI runs the commit-stage hooks on every file, so both apply the same rules.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+        exclude: ^\.(devcontainer|vscode)/  # JSON with comments
+      - id: check-merge-conflict
+      - id: check-added-large-files  # new files only; also stops notebooks with embedded outputs
+        args: [--maxkb=1000]
+      - id: detect-private-key
+      - id: detect-aws-credentials
+        args: [--allow-missing-credentials]
+
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff
+        language: system  # the version pinned in uv.lock
+        entry: uv run --no-sync ruff check --force-exclude
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: no-push-to-main
+        name: no direct push to main
+        language: system
+        entry: bash -c 'if [ "$PRE_COMMIT_REMOTE_BRANCH" = refs/heads/main ]; then echo "Push a branch and open a pull request instead."; exit 1; fi'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: quick-tests
+        name: architecture, DVC deps, geometry and trajectory tests
+        language: system
+        entry: uv run --no-sync pytest -q -n 4 -W ignore tests/test_architecture.py tests/test_dvc_deps.py tests/geometry tests/trajectory
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

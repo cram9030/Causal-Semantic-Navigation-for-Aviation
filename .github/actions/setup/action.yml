@@ -1,0 +1,39 @@
+name: Set up csnav
+description: Python, the locked dependencies with CPU-only torch, and the GEOID18 grid
+inputs:
+  python-version:
+    description: Python version
+    default: "3.10"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.13.15"
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+        cache-suffix: cpu-${{ inputs.python-version }}
+
+    # uv.lock pins PyPI's CUDA build of torch. Install the locked versions, but
+    # take torch from the CPU index and leave out the ~4 GB of CUDA libraries.
+    - name: Install locked dependencies (CPU torch)
+      shell: bash
+      env:
+        PYTHON_VERSION: ${{ inputs.python-version }}
+      run: |
+        set -euo pipefail
+        echo "UV_PYTHON=$PYTHON_VERSION" >> "$GITHUB_ENV" # over .python-version, for later `uv run`s
+        uv venv --python "$PYTHON_VERSION"
+        uv export --quiet --frozen --no-hashes --no-emit-project --all-extras --python "$PYTHON_VERSION" \
+          | grep -vE '^(nvidia-|cuda-|triton)' > "$RUNNER_TEMP/requirements.txt"
+        uv pip install --no-deps --torch-backend cpu -r "$RUNNER_TEMP/requirements.txt"
+        uv pip install --no-deps -e .
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/share/proj
+        key: proj-us_noaa_g2018u0
+
+    - name: Install the GEOID18 grid
+      shell: bash
+      run: uv run --no-sync pyproj sync --file us_noaa_g2018u0

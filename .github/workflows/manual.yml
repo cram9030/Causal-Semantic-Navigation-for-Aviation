@@ -1,0 +1,31 @@
+name: Manual checks
+
+# Started by hand: Actions tab > Manual checks > Run workflow. GitHub shows the
+# button once this file is on the default branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manual:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: live services, python: "3.10", args: "-m live" }
+          - { name: thousands of tiles, python: "3.10", args: "-m slow" }
+          - { name: Python 3.13, python: "3.13", args: "-n 4 --dist loadgroup" }
+    env:
+      CSNAV_NO_SKIPS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv run --no-sync pytest --durations=10 ${{ matrix.args }}
