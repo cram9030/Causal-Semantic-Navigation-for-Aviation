@@ -1,9 +1,11 @@
 # Phase 3 plan: road-feature extraction and the slice-local SCM
 
-**Status (2026-12-19): revision 3, partly built.** Steps 1-5 of §11 are done:
+**Status (2026-12-24): revision 3, partly built.** Steps 1-5 of §11 are done:
 camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
 of the slice's evidence: N3 Stage B, the expected candidate features and the N2
-lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is the mathematical reference they are implemented against.
+lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is
+the mathematical reference they are implemented against; every symbol in it is
+defined in §6.1.
 Its open choices are marked **pending confirmation**; §12 lists them. The
 definitions the notation pass of §6.1 had to supply were confirmed on
 2026-12-24 (§12, "Confirmed").
@@ -364,13 +366,15 @@ changes how calibration reads the Phase 2 data, not Stage A itself.
 §6.4. The output is a `MetricObservation` for N4. The pixel observations u_d
 are kept unchanged for N5, which reprojects them through candidate states.
 
-Not built yet. What it has to settle:
+Built in step 5 (`scene_graph/metric.py`; details in §6.4 "As built"). The two
+questions it had to settle:
 - **Cut intersections.** Calibration drops them with the CSJ reference, which
-  the runtime does not have. Stage A already reports `touches_border` and a
-  fitted circle, so a circle reaching past the frame is the natural test. The
-  N4 leg-count mechanism must be fitted under the same rule.
+  the runtime does not have. Stage B marks a junction `cut` when its mask
+  touches the border or its fitted circle reaches past it. The N4 leg-count
+  mechanism must be fitted under the same rule.
 - **Roads without a centerline** (`poly_degree` 0) give N5 no points and N4 no
-  width or bearing, and must be passed on as such, not filled in.
+  width or bearing. Stage B passes them on with nan width, bearing and offset,
+  not filled in.
 
 ---
 
@@ -1073,7 +1077,8 @@ intended behavior.
 
 ## 7. Where the fitting data comes from
 
-Items 1-3 below are built (see "As built"). Item 4 needs Stage B and is not.
+Items 1-3 below are built (see "As built"). Item 4, the fitting rows, is the
+`extract_slice_features` DVC stage of step 6; Stage B, which it runs, is built.
 
 Fitting N4 needs the true identity of each detection and the true state,
 which only simulation provides. The `csnav.sim` package:
