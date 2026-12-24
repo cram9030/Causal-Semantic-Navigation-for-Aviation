@@ -137,6 +137,33 @@ def test_prediction_pass_joins_instances_cut_by_tile_seams(tmp_path, monkeypatch
     assert "prediction Stage A (2 roads, 0 FP, 0 missed)" in page
 
 
+class _ForgetfulModel(_FakeModel):
+    """Misses everything in one fixed crop out of every 7."""
+
+    def infer(self, images, *thresholds):
+        start, out = _FakeModel.tiles_seen, super().infer(images, *thresholds)
+        return [_FakePanoptic(p.semantic * 0, p.instance * 0, {}) if (start + i) % 7 == 3 else p for i, p in enumerate(out)]
+
+
+@pytest.mark.parametrize("overlap", [0.0, 0.5])
+def test_tile_overlap_setting_removes_breaks_at_tile_seams(tmp_path, monkeypatch, overlap):
+    vintages = {"v2026": "holdout"}
+    manifest, _, _ = make_grid_dataset(tmp_path, vintages=vintages)
+    fake = types.ModuleType("csnav.segmentation.model")
+    fake.Mask2FormerModel = type("Mask2FormerModel", (), {"load": staticmethod(lambda path: (_ForgetfulModel(), {}))})
+    monkeypatch.setitem(sys.modules, "csnav.segmentation.model", fake)
+    _FakeModel.tiles_seen = 0
+    summary = _run(tmp_path, _params(tmp_path, vintages, tile_overlap=overlap), manifest, "--checkpoint", "fake.pt")
+    assert _FakeModel.tiles_seen == (100 if overlap == 0 else 19 * 19)
+    seams, roads = summary["tile_seams"], summary["features"]["pred"]["all"]["roads"]["status"]
+    assert seams["tile_overlap"] == overlap and seams["seam_crossings"] > 0
+    assert seams["inside_break_rate"] < 0.02
+    if overlap == 0:
+        assert seams["seam_break_rate"] > 0.1 and roads.get("piece", 0) >= 1 and "false_positive" not in roads
+    else:
+        assert seams["seam_break_rate"] < 0.02 and roads == {"scored": 2}
+
+
 def test_incomplete_windows_are_skipped_and_an_empty_run_fails(tmp_path):
     vintages = {"v2026": "holdout"}
     manifest, _, _ = make_grid_dataset(tmp_path, vintages=vintages, drop=10)  # 10 % of the window missing

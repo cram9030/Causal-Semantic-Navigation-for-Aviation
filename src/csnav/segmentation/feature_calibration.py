@@ -81,6 +81,15 @@ class CalibrationConfig:
     blocks in every vintage where they have imagery), each with its imagery
     embedded at ``map_imagery_px`` on its longest side (0 = none).
     ``gsd_edges_m`` are the V6 GSD band edges (m/px).
+
+    ``tile_overlap`` is the share of a tile neighbouring inference crops have
+    in common: 0 runs the model once per native tile, 0.5 on half-tile steps
+    (about four times the inference). ``min_vote`` is the share of the crops
+    covering a pixel that must agree on its class
+    (`csnav.segmentation.windows.OverlapPrediction`; unused at 0).
+    ``piece_min_inside``: a predicted road that matches no true road but has
+    at least this share of its own pixels inside one is a ``piece`` of it, not
+    a false positive. ``None`` turns that off.
     """
 
     roles: tuple[str, ...] = ("test", "holdout")
@@ -93,6 +102,9 @@ class CalibrationConfig:
     min_width_samples: int = 5
     reservoir_size: int = 5000
     seed: int = 0
+    tile_overlap: float = 0.0
+    min_vote: float = 0.5
+    piece_min_inside: float | None = 0.5
 
     def __post_init__(self) -> None:
         if "train" in self.roles:
@@ -109,6 +121,12 @@ class CalibrationConfig:
             raise ValueError("map_imagery_px must be >= 0")
         if list(self.gsd_edges_m) != sorted(self.gsd_edges_m):
             raise ValueError("gsd_edges_m must be ascending")
+        if not 0.0 <= self.tile_overlap <= 0.75:
+            raise ValueError("tile_overlap must be in [0, 0.75]")
+        if not 0.0 < self.min_vote <= 1.0:
+            raise ValueError("min_vote must be in (0, 1]")
+        if self.piece_min_inside is not None and not 0.5 <= self.piece_min_inside <= 1.0:
+            raise ValueError("piece_min_inside must be null or in [0.5, 1]")
 
     @classmethod
     def from_dict(cls, raw: dict | None) -> "CalibrationConfig":

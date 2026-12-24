@@ -818,3 +818,31 @@ def match_instances(
         if iou > iou_thresh:
             out[int(pid)] = (int(gid), float(iou))
     return out
+
+
+def containing_instances(
+    gt_instance: np.ndarray, pred_instance: np.ndarray, min_inside: float = 0.5
+) -> dict[int, tuple[int, float]]:
+    """``{pred_id: (gt_id, share)}`` for predictions with at least ``min_inside`` of their own pixels in one instance.
+
+    Class-agnostic, image frame. `match_instances` asks whether a prediction
+    *is* the whole object, so a correct piece of an occluded road fails it.
+    This asks whether the prediction lies *on* the object, however little of
+    it is seen; several predictions may lie on one. ``min_inside`` >= 0.5
+    (at exactly 0.5, a tie goes to the lower id).
+    """
+    if min_inside < 0.5:
+        raise ValueError("min_inside must be >= 0.5 so the containing instance is unique")
+    g, p = gt_instance.astype(np.int64).ravel(), pred_instance.astype(np.int64).ravel()
+    g, p = g[p > 0], p[p > 0]
+    if p.size == 0:
+        return {}
+    area = np.bincount(p)
+    stride = int(p.max()) + 1
+    out: dict[int, tuple[int, float]] = {}
+    for key, count in zip(*(a.tolist() for a in np.unique(g * stride + p, return_counts=True))):
+        gid, pid = divmod(key, stride)
+        share = count / area[pid]
+        if gid and share >= min_inside and pid not in out:
+            out[pid] = (gid, float(share))
+    return out

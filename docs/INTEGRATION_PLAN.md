@@ -478,6 +478,7 @@ gets a row.
 | What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference. The label builder holds the one remaining copy (below) |
 | The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
+| Which true object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5; sim sources use only the first so far |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
@@ -680,6 +681,7 @@ class features {
   <<module>>
   +extract_frame_features(semantic, instance, scores, config, jacobian) FrameObservation
   +match_instances() Matches
+  +containing_instances() Pieces
 }
 class FrameObservation {
   +List roads
@@ -715,6 +717,11 @@ class StitchedPrediction {
   +add(transform, semantic, instance, scores)
   +finish() Masks
 }
+class OverlapPrediction {
+  +float min_vote
+  +add(row, col, semantic, instance, scores)
+  +finish() Masks
+}
 class WindowReference {
   +List roads
   +List intersections
@@ -722,7 +729,7 @@ class WindowReference {
 }
 class feature_errors {
   <<module>>
-  +compare_to_reference(key, vintage, source, frame, reference, transform, matches) Errors
+  +compare_to_reference(key, vintage, source, frame, reference, transform, matches, pieces) Errors
 }
 class FeatureErrorSummary {
   +add(errors)
@@ -768,6 +775,8 @@ WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry
 WindowReference ..> street_topology : true legs (owner)
 StitchedPrediction ..> PanopticResult : joins tiles of
+OverlapPrediction ..> PanopticResult : votes over crops of
+features ..> OverlapPrediction : predicted mask
 features ..> WindowGroundTruth : true mask
 features ..> StitchedPrediction : predicted mask
 feature_errors ..> FrameObservation : scores

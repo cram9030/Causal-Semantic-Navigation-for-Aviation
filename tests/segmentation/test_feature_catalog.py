@@ -19,7 +19,13 @@ from shapely.geometry import LineString
 from csnav.geometry.raster import pixel_jacobian_enu
 from csnav.segmentation.feature_calibration import drop_cut_intersections
 from csnav.segmentation.feature_errors import MIN_EDGE_IN_VIEW_M, compare_to_reference
-from csnav.segmentation.features import INTERSECTION, ROAD, extract_frame_features, match_instances
+from csnav.segmentation.features import (
+    INTERSECTION,
+    ROAD,
+    containing_instances,
+    extract_frame_features,
+    match_instances,
+)
 from tests.segmentation.san_jose import NAMES, pixels_to_enu, real_window
 
 every_window = pytest.mark.parametrize("name", NAMES)
@@ -265,3 +271,31 @@ def test_features_survive_damaged_masks(name, damage):
 def test_f5_mask_disc_is_an_intersection_class_instance():
     """Guards the fixture itself: class ids used by the damage helpers are the label's."""
     assert set(np.unique(real_window("skewed_cross").label.semantic)) == {0, ROAD, INTERSECTION}
+
+
+def test_pieces_of_an_occluded_road_are_not_false_positives():
+    """N San Pedro St (CSJ 30207) seen only as two short pieces, plus one blob on no road."""
+    w = real_window("skewed_cross")
+    road = next(r for r in w.reference.roads if r.info.segment_id == "30207")
+    semantic, instance = np.zeros_like(w.label.semantic), np.zeros_like(w.label.instance)
+    rows, _ = np.nonzero(w.label.instance == road.instance_id)
+    rr = np.indices(semantic.shape)[0]
+    for pid, (lo, hi) in {1: (0.2, 0.35), 2: (0.6, 0.75)}.items():
+        band = (rr >= np.quantile(rows, lo)) & (rr < np.quantile(rows, hi)) & (w.label.instance == road.instance_id)
+        semantic[band], instance[band] = ROAD, pid
+    free = np.argwhere(ndimage.minimum_filter(w.label.instance == 0, 81, mode="constant", cval=0))[0]
+    blob = (slice(free[0] - 20, free[0] + 20), slice(free[1] - 40, free[1] + 40))
+    semantic[blob], instance[blob] = ROAD, 3
+
+    assert match_instances(w.label.instance, instance) == {}  # IoU sees nothing of the road
+    inside = containing_instances(w.label.instance, instance)
+    assert inside == {1: (road.instance_id, 1.0), 2: (road.instance_id, 1.0)}
+
+    frame = extract_frame_features(semantic, instance, jacobian=_jacobian(w))
+    args = ("w", "v", "pred", frame, w.reference, w.grid.transform, {})
+    old, _ = compare_to_reference(*args)
+    new, _ = compare_to_reference(*args, {p: g for p, (g, _) in inside.items()})
+    assert [e.status for e in old].count("false_positive") == 3
+    status = {e.instance_id: (e.status, e.gt_instance_id) for e in new if e.instance_id}
+    assert status == {1: ("piece", road.instance_id), 2: ("piece", road.instance_id), 3: ("false_positive", 0)}
+    assert next(e.status for e in new if e.gt_instance_id == road.instance_id and not e.instance_id) == "in_pieces"

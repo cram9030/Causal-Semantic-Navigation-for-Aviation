@@ -328,3 +328,68 @@ def test_stitched_per_tile_masks_rebuild_the_real_label(name):
     matches = match_instances(w.label.instance, instance)
     big = {i for i, n in zip(*np.unique(w.label.instance, return_counts=True)) if i and n > 5000}
     assert big <= {gt for gt, iou in matches.values() if iou > 0.95}
+
+
+# ----------------------------------------------------------------------------- overlapping crops
+
+
+def _predict_crops(truth_sem, truth_ins, size, overlap, dropped=()):
+    """Run a perfect per-crop segmenter over ``truth``, except that crops in ``dropped`` return background."""
+    out = win.OverlapPrediction(truth_sem.shape)
+    origins = [(r, c) for r in win.crop_origins(truth_sem.shape[0], size, overlap)
+               for c in win.crop_origins(truth_sem.shape[1], size, overlap)]  # fmt: skip
+    for r, c in origins:
+        sem, raw = truth_sem[r : r + size, c : c + size], truth_ins[r : r + size, c : c + size]
+        if (r, c) in dropped:
+            sem, raw = np.zeros_like(sem), np.zeros_like(raw)
+        ids = np.unique(raw[raw > 0])
+        local = np.searchsorted(ids, raw) + 1  # every crop numbers its own instances from 1
+        out.add(r, c, sem, np.where(raw > 0, local, 0), {k + 1: 0.8 for k in range(len(ids))})
+    return out.finish()
+
+
+def _two_roads(n=80):
+    sem, ins = np.zeros((n, n), np.uint8), np.zeros((n, n), np.int32)
+    sem[34:46], ins[34:46] = ROAD, 1
+    sem[60:68], ins[60:68] = ROAD, 2
+    return sem, ins
+
+
+@pytest.mark.parametrize(("n", "size", "overlap"), [(80, 20, 0.5), (83, 20, 0.5), (80, 20, 0.0), (15, 20, 0.5), (90, 20, 0.75)])
+def test_crop_origins_cover_every_pixel(n, size, overlap):
+    covered = np.zeros(n, dtype=int)
+    for o in win.crop_origins(n, size, overlap):
+        assert o >= 0 and (o + size <= n or n < size)
+        covered[o : o + size] += 1
+    assert covered.min() >= 1
+
+
+def test_overlap_rebuilds_whole_roads_and_keeps_two_roads_apart():
+    sem, ins = _two_roads()
+    got_sem, got_ins, scores = _predict_crops(sem, ins, 20, 0.5)
+    np.testing.assert_array_equal(got_sem, sem)
+    assert len(np.unique(got_ins[34:46])) == len(np.unique(got_ins[60:68])) == 1
+    assert got_ins[40, 0] != got_ins[64, 0] and (got_ins[sem == 0] == 0).all()
+    assert scores == {1: pytest.approx(0.8), 2: pytest.approx(0.8)}
+
+
+def test_one_missed_crop_cuts_a_road_per_tile_but_not_with_overlap():
+    sem, ins = _two_roads()
+    cut, _, _ = _predict_crops(sem, ins, 20, 0.0, dropped={(20, 40), (40, 40)})
+    assert not cut[34:46, 40:60].any() and cut[34:46, 39].all() and cut[34:46, 60].all()  # straight cuts on the tile grid
+    whole, joined, _ = _predict_crops(sem, ins, 20, 0.5, dropped={(30, 40)})
+    np.testing.assert_array_equal(whole, sem)
+    assert len(np.unique(joined[34:46])) == 1
+
+
+def test_seam_breaks_tell_tiling_from_occlusion():
+    road = np.zeros((80, 80), dtype=bool)
+    road[34:46] = True
+    tiling, tree = road.copy(), road.copy()
+    tiling[:, 40:60] = False  # a whole 20 px tile missing
+    tree[:, 43:57] = False  # an equally real gap that ignores the tile grid
+    a, b = (win.count_seam_breaks(road, m, (20, 20)) for m in (tiling, tree))
+    assert a["seam_breaks"] == 24 and a["inside_breaks"] == 0
+    assert b["seam_breaks"] == 0
+    assert a["seam_crossings"] > 0 and a["inside_crossings"] > 0
+    assert win.count_seam_breaks(road, road, (20, 20))["seam_breaks"] == 0

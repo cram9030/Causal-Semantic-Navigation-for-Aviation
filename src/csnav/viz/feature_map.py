@@ -92,6 +92,7 @@ WIDTH_ERROR_BANDS: tuple[tuple[float, str, str], ...] = (
 )
 NOT_COMPARABLE_COLOR = "#9e9e9e"  # no recorded width, CSJ default fallback, or too few width samples
 FALSE_POSITIVE_COLOR = "#e040fb"
+PIECE_COLOR = "#7c4dff"
 MISSED_COLOR = "#d73027"
 TICK_COLOR = "#ffffff"
 LEG_COLOR = "#00e5ff"
@@ -216,6 +217,8 @@ class PredictionInput:
     frame: FrameObservation
     records: list[WidthRecord]
     scores: dict[int, float] = field(default_factory=dict)
+    #: Unmatched road predictions lying on a true road: predicted id -> true road's instance id.
+    pieces: dict[int, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -385,7 +388,8 @@ class FeatureMapBuilder:
             matched_gt.add(gt_id)
             layers.pred_features.extend(
                 self._road(meta, "prediction", road, geo, segments.get(gt_id), rec_by_id.get(road.instance_id),
-                           match=(gt_id, iou), score=pred.scores.get(road.instance_id, road.score))
+                           match=(gt_id, iou), score=pred.scores.get(road.instance_id, road.score),
+                           piece_of=pred.pieces.get(road.instance_id, 0))
             )  # fmt: skip
         for junction in pred.frame.intersections:
             gt_id, iou = matches.get(junction.instance_id, (0, 0.0))
@@ -407,14 +411,17 @@ class FeatureMapBuilder:
             for geometry in parts:
                 layers.pred_features.append(_feature(geometry, info, color=MISSED_COLOR, weight=6, dash="2 6",
                                                      fill_opacity=0.0))  # fmt: skip
-        n_fp = sum(1 for r in pred.frame.roads if r.instance_id not in matches)
+        n_pieces = sum(1 for r in pred.frame.roads if r.instance_id not in matches and r.instance_id in pred.pieces)
+        n_fp = sum(1 for r in pred.frame.roads if r.instance_id not in matches) - n_pieces
         layers.counts["pred_roads"] += len(pred.frame.roads)
         layers.counts["pred_intersections"] += len(pred.frame.intersections)
         layers.counts["false_positive_roads"] += n_fp
         layers.counts["missed_roads"] += len(missed)
+        layers.counts["road_pieces"] += n_pieces
         window_rows += [
             ("predicted roads / intersections", f"{len(pred.frame.roads)} / {len(pred.frame.intersections)}"),
             ("false-positive / missed roads", f"{n_fp} / {len(missed)}"),
+            ("pieces of true roads", n_pieces),
             ("prediction mean |width error|", self._mean_abs_error(pred.records)),
         ]
 
@@ -465,13 +472,15 @@ class FeatureMapBuilder:
         return f"{np.mean(errs):.1%} over {len(errs)} roads" if errs else "-"
 
     def _road(self, meta, source, road: RoadObservation, geo: _FrameGeometry, info: SegmentInfo | None,
-              record: WidthRecord | None, match: tuple[int, float] | None = None, score: float | None = None):  # fmt: skip
+              record: WidthRecord | None, match: tuple[int, float] | None = None, score: float | None = None,
+              piece_of: int = 0):  # fmt: skip
         gsd = geo.gsd_m
         is_fp = match is not None and not match[0]
         reason = None if is_fp else self._not_comparable(info, record, road)
         rel = record.relative_error(self.statistic) if (record is not None and reason is None) else None
-        color = FALSE_POSITIVE_COLOR if is_fp else error_color(rel)
-        title = f"{source} road {road.instance_id}" + (" - FALSE POSITIVE (no GT match)" if is_fp else "")
+        color = (PIECE_COLOR if piece_of else FALSE_POSITIVE_COLOR) if is_fp else error_color(rel)
+        what = f" - PIECE of GT road {piece_of}" if piece_of else " - FALSE POSITIVE (no GT match)"
+        title = f"{source} road {road.instance_id}" + (what if is_fp else "")
         rows: list[tuple[str, Any]] = [("window", meta.key), ("vintage", meta.vintage)]
         if match is not None:
             rows += [("score", f"{score:.2f}" if score is not None else ""),
@@ -641,7 +650,8 @@ class FeatureMapBuilder:
                 spec += [
                     (layers.pred_mask, f"{vintage} predicted mask", False, "v5masks"),
                     (layers.pred_features, f"{vintage} prediction Stage A ({c['pred_roads']} roads, "
-                                           f"{c['false_positive_roads']} FP, {c['missed_roads']} missed)", False, None),
+                                           f"{c['false_positive_roads']} FP, {c['missed_roads']} missed"
+                                           + (f", {c['road_pieces']} pieces)" if c['road_pieces'] else ")"), False, None),
                 ]  # fmt: skip
             for features, name, visible, pane in spec:
                 fg = folium.FeatureGroup(name=name, show=visible)
@@ -681,6 +691,7 @@ class FeatureMapBuilder:
             ("Stage A width ticks (measured at a sample)", TICK_COLOR, "tick"),
             ("Stage A intersection ring + extracted legs", LEG_COLOR, "line"),
             ("false positive (prediction, no GT match)", FALSE_POSITIVE_COLOR, "dash"),
+            ("piece of a GT road (prediction)", PIECE_COLOR, "dash"),
             ("missed GT road (no prediction match)", MISSED_COLOR, "dot"),
             ("GT label: road / intersection", LANDMARK_COLOR, "box"),
             ("predicted mask: road", PRED_ROAD_FILL, "box"),

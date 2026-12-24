@@ -55,6 +55,8 @@ NAN = float("nan")
 class RoadError:
     """One road against its reference. ``status`` is ``scored``, ``missed`` (no matching instance),
     ``unfitted`` (instance found, no centerline), ``not_measurable`` or ``false_positive``.
+    When pieces are told apart, a road seen only in pieces is ``in_pieces`` instead of ``missed``, and each
+    predicted piece is a ``piece`` instead of a ``false_positive``, with the road it lies on as ``gt_instance_id``.
 
     ``offset_*_m`` are distances from the extracted centerline to the true
     one; ``heading_error_deg`` the median angle between them; ``coverage`` the
@@ -151,12 +153,15 @@ def compare_to_reference(
     reference: WindowReference,
     transform: Affine,
     matches: Mapping[int, int] | None = None,
+    pieces: Mapping[int, int] | None = None,
 ) -> tuple[list[RoadError], list[IntersectionError]]:
     """Score one extraction of one window against its reference.
 
     ``frame`` must already be without cut intersections. ``matches`` maps an
     instance id in ``frame`` to its ground-truth instance id; omit it for the
-    ground-truth mask, whose ids are the reference's own. ``transform`` maps
+    ground-truth mask, whose ids are the reference's own. ``pieces`` maps an
+    unmatched road prediction to the true road it lies on
+    (`csnav.segmentation.features.containing_instances`). ``transform`` maps
     image pixels to WGS84 degrees.
     """
     gsd_m = equal_area_scale_m(frame.jacobian)
@@ -168,6 +173,8 @@ def compare_to_reference(
     road_of = {to_gt(o.instance_id): o for o in frame.roads if to_gt(o.instance_id) in true_roads}
     junction_of = {to_gt(o.instance_id): o for o in frame.intersections if to_gt(o.instance_id) in true_junctions}
 
+    pieces = {i: g for i, g in (pieces or {}).items() if g in true_roads and to_gt(i) not in true_roads}
+    broken = {pieces[o.instance_id] for o in frame.roads if o.instance_id in pieces}
     roads = []
     for gt_id, true in true_roads.items():
         obs = road_of.get(gt_id)
@@ -175,14 +182,19 @@ def compare_to_reference(
         if min(true.edges_in_view_m) < MIN_EDGE_IN_VIEW_M:
             roads.append(RoadError(**where, **ids, status="not_measurable"))
         elif obs is None:
-            roads.append(RoadError(**where, **ids, status="missed"))
+            roads.append(RoadError(**where, **ids, status="in_pieces" if gt_id in broken else "missed"))
         elif not obs.poly_degree:
             roads.append(RoadError(**where, **ids, status="unfitted"))
         else:
             measures = _road_measures(obs, true, transform, reference.frame, gsd_m)
             roads.append(RoadError(**where, **ids, status="scored", **measures))
-    roads += [RoadError(**where, instance_id=o.instance_id, gt_instance_id=0, name="", status="false_positive")
-              for o in frame.roads if to_gt(o.instance_id) not in true_roads]  # fmt: skip
+    for o in frame.roads:
+        if to_gt(o.instance_id) in true_roads:
+            continue
+        on = pieces.get(o.instance_id, 0)
+        roads.append(RoadError(**where, instance_id=o.instance_id, gt_instance_id=on,
+                               name=(true_roads[on].info.name or "") if on else "",
+                               status="piece" if on else "false_positive"))  # fmt: skip
 
     junctions = []
     for gt_id, true in true_junctions.items():

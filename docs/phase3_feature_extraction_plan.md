@@ -357,6 +357,13 @@ intersection ring per tile piece with legs missing. The first V5 run on real dat
   that touch across a tile seam are joined (transitively; score =
   area-weighted mean). Without the join a road would arrive as ~10 tile
   fragments, none matching its GT instance.
+- **Overlap and pieces** (since the results above). With
+  `causal_model.calibration.tile_overlap` > 0 the model runs on overlapping
+  tile-sized crops that vote (`OverlapPrediction`), so one crop that misses a road
+  no longer cuts it. A prediction lying on a true road without matching it whole is
+  a `piece`, not a false positive. `width_summary.json` `tile_seams` compares
+  breaks at tile seams with breaks inside tiles. The results table predates this.
+  Reasons and settings: `phase3_n4_design.md` §5.
 
 The flight frames of step 4 are already camera-scale mosaics, so this only
 changes how calibration reads the Phase 2 data, not Stage A itself.
@@ -1373,11 +1380,10 @@ and 3 by step 7.
 3. **Integrity flag.** $`I_t`$ is the product of three tests: association
    probability, protection level vs. alert limit, and residual χ² (§6.6).
 
-**Proposed for N4 (2026-12-24), needed by step 6.** A review before building N4
-found faults in §6.5-§6.6 as written: position evidence is counted twice, a
-broken-up road cannot be represented, and a candidate is a CSJ row while a
-detection is a run. `phase3_n4_design.md` has the evidence, the proposed causal
-diagram and four decisions. §6 is unchanged until they are made.
+**N4 (2026-12-24), step 6.** `phase3_n4_design.md` holds the causal diagram,
+the occlusion model and the decisions taken. A landmark stays one CSJ row. Still
+open there: how the update weighs its evidence, because §6.5 and §6.6 as written
+count position twice. §6 is unchanged until that is confirmed.
 
 **Confirmed (2026-12-24): definitions the notation pass supplied.** Writing
 down every symbol of §6 on 2026-12-23 found these gaps. The defaults below are

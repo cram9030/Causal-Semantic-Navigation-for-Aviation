@@ -381,6 +381,14 @@ causal_model:
     max_windows_per_vintage: 20
     window_margin_cells: 1
     min_window_coverage: 0.98   # skip windows with missing imagery tiles
+    # Inference crops are native-tile sized (what the model was trained on).
+    # 0 = one per tile; 0.5 = half-tile steps, ~4x the inference, each pixel
+    # decided by the vote of the crops covering it. docs/phase3_n4_design.md §5.
+    tile_overlap: 0.5
+    min_vote: 0.5               # share of the covering crops that must agree on a pixel's class
+    # A predicted road with this share of its own pixels inside one true road is
+    # a piece of it, not a false positive; null = call it a false positive.
+    piece_min_inside: 0.5
     # V5 review map (out/phase3/features/feature_map.html): the first windows
     # of each vintage (same blocks in every vintage); imagery per window.
     map_windows_per_vintage: 10

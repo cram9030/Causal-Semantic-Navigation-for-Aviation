@@ -26,6 +26,11 @@ that cover it:
   and the lowest ``max_per_vintage`` per vintage are taken, so runs are
   reproducible and the vintages show the same ground where they all have
   imagery.
+* **Overlap.** With ``causal_model.calibration.tile_overlap`` > 0 the model
+  runs on overlapping crops of the stitched image, each the size of a native
+  tile, and `OverlapPrediction` puts them to a vote, so one crop that misses
+  a road no longer blanks it. `count_seam_breaks` measures how often a road
+  is broken at the native tile seams compared with inside tiles.
 * **Pixels.** A north-up WGS84 grid over the window's exact canonical-cell
   bounds at the finest member tile's resolution. Imagery and per-tile model
   output are pasted onto it by nearest-neighbour sampling of pixel centres
@@ -475,6 +480,151 @@ class StitchedPrediction:
         fill_seam_gaps(self.owner >= 0, self.semantic, self.instance, self.owner)
         instance, scores = merge_seam_instances(self.semantic, self.instance, self.owner, self._scores)
         return self.semantic, instance, scores
+
+
+def crop_origins(n: int, size: int, overlap: float) -> list[int]:
+    """First pixel of each crop of ``size`` px along an axis of ``n`` px, neighbours sharing ``overlap`` of it.
+
+    The last crop is moved back to end exactly at ``n``, so every pixel is covered.
+    """
+    if not 0.0 <= overlap < 1.0:
+        raise ValueError(f"overlap must be in [0, 1), got {overlap}")
+    if size >= n:
+        return [0]
+    step = max(1, round(size * (1.0 - overlap)))
+    return [*range(0, n - size, step), n - size]
+
+
+@dataclass
+class OverlapPrediction:
+    """Merges predictions of overlapping crops of one window (image frame, pixels).
+
+    **Class.** Every crop covering a pixel has one vote; a pixel takes the
+    class (road or intersection) with the most votes if at least ``min_vote``
+    of the crops covering it chose it, else background. At 50 % overlap an
+    interior pixel has four votes, so one crop that misses a road cannot cut it.
+
+    **Instance.** Instances of the same class from two crops are one object
+    when they agree on the ground both crops see (IoU at least ``min_iou``
+    there); joins are transitive. A pixel takes the instance of the crop whose
+    centre is nearest. A merged score is the pixel-area-weighted mean.
+    """
+
+    shape: tuple[int, int]
+    min_vote: float = 0.5
+    min_iou: float = 0.5
+    _crops: list[tuple[int, int, np.ndarray, np.ndarray]] = field(init=False, default_factory=list)
+    _scores: dict[int, float] = field(init=False, default_factory=dict)
+    _next_id: int = field(init=False, default=1)
+
+    def add(self, row: int, col: int, semantic: np.ndarray, instance: np.ndarray, scores: dict[int, float]) -> None:
+        """One crop's prediction, its top-left pixel at ``(row, col)`` of the window."""
+        inst = instance.astype(np.int32)
+        offset = self._next_id - 1
+        self._crops.append((row, col, semantic.astype(np.uint8), np.where(inst > 0, inst + offset, 0)))
+        self._scores.update({int(i) + offset: float(s) for i, s in scores.items()})
+        self._next_id += int(inst.max()) if inst.size else 0
+
+    def _joined(self) -> np.ndarray:
+        """Root id of every crop instance after joining those that agree where their crops overlap."""
+        parent = np.arange(self._next_id)
+
+        def find(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for n, (ra, ca, sem_a, ins_a) in enumerate(self._crops):
+            for rb, cb, sem_b, ins_b in self._crops[n + 1 :]:
+                r0, r1 = max(ra, rb), min(ra + ins_a.shape[0], rb + ins_b.shape[0])
+                c0, c1 = max(ca, cb), min(ca + ins_a.shape[1], cb + ins_b.shape[1])
+                if r0 >= r1 or c0 >= c1:
+                    continue
+                in_a = (slice(r0 - ra, r1 - ra), slice(c0 - ca, c1 - ca))
+                in_b = (slice(r0 - rb, r1 - rb), slice(c0 - cb, c1 - cb))
+                a, b = ins_a[in_a], ins_b[in_b]
+                both = (a > 0) & (b > 0) & (sem_a[in_a] == sem_b[in_b])
+                if not both.any():
+                    continue
+                pairs, inter = np.unique(np.stack([a[both], b[both]]), axis=1, return_counts=True)
+                area_a, area_b = np.bincount(a.ravel()), np.bincount(b.ravel())
+                for (i, j), count in zip(pairs.T.tolist(), inter.tolist()):
+                    if count >= self.min_iou * (area_a[i] + area_b[j] - count):
+                        ri, rj = find(i), find(j)
+                        parent[max(ri, rj)] = min(ri, rj)
+        return np.array([find(i) for i in range(self._next_id)])
+
+    def finish(self) -> tuple[np.ndarray, np.ndarray, dict[int, float]]:
+        """``(semantic, instance, scores)`` of the window; instance ids run from 1."""
+        things = (int(PanopticClass.ROAD), int(PanopticClass.INTERSECTION))
+        covering = np.zeros(self.shape, dtype=np.float32)
+        votes = np.zeros((len(things), *self.shape), dtype=np.float32)
+        nearest = np.zeros_like(votes)
+        owner = np.zeros(votes.shape, dtype=np.int32)
+        for row, col, sem, ins in self._crops:
+            h, w = ins.shape
+            at = (slice(row, row + h), slice(col, col + w))
+            y, x = (np.minimum(np.arange(k) + 1, k - np.arange(k)) / k for k in (h, w))
+            central = np.minimum(y[:, None], x[None, :]).astype(np.float32)
+            covering[at] += 1
+            for k, cls in enumerate(things):
+                mine = (sem == cls) & (ins > 0)
+                votes[k][at] += mine
+                closer = mine & (central > nearest[k][at])
+                nearest[k][at][closer] = central[closer]
+                owner[k][at][closer] = ins[closer]
+        winner = votes.argmax(axis=0)
+        top = np.take_along_axis(votes, winner[None], axis=0)[0]
+        keep = (top > 0) & (top >= self.min_vote * covering)
+        semantic = np.where(keep, np.asarray(things, dtype=np.uint8)[winner], 0).astype(np.uint8)
+        raw = np.where(keep, np.take_along_axis(owner, winner[None], axis=0)[0], 0)
+
+        roots = self._joined()
+        present, merged = np.unique(roots[raw], return_inverse=True)
+        merged = merged.reshape(self.shape).astype(np.int32) + (0 if present.size and present[0] == 0 else 1)
+        area = np.bincount(raw.ravel(), minlength=self._next_id)
+        new_of = {int(root): k for k, root in enumerate(present[present > 0], start=1)}
+        total: dict[int, list[float]] = {}
+        for old in np.flatnonzero(area[1:]) + 1:
+            acc = total.setdefault(new_of[int(roots[old])], [0.0, 0.0])
+            acc[0] += self._scores.get(int(old), 1.0) * area[old]
+            acc[1] += area[old]
+        return semantic, merged, {k: s / a for k, (s, a) in total.items()}
+
+
+def count_seam_breaks(
+    true_road: np.ndarray, predicted_road: np.ndarray, tile_shape: tuple[float, float], reach_px: int = 2
+) -> dict[str, int]:
+    """How often a predicted road starts or stops at a native tile seam, and, as a control, inside tiles.
+
+    ``true_road`` and ``predicted_road`` are boolean ``(rows, cols)`` masks on
+    the window grid, ``tile_shape`` a native tile's ``(rows, cols)`` there
+    (fractional: a whole number of tiles spans the window, not of pixels).
+    Along each line, every pixel where true road carries on across it (road at
+    ``reach_px`` on both sides) is a chance to break; it is broken when the
+    prediction has road on one side only. The control lines lie at a quarter
+    and three quarters of a tile, which no 50 % crop edge falls on either.
+    Occlusion does not know where the tiles are, so it breaks roads equally
+    often on both; an excess at the seams comes from cutting the image up.
+    Returns pixel counts ``seam_crossings``, ``seam_breaks``,
+    ``inside_crossings``, ``inside_breaks``.
+    """
+    out = dict.fromkeys(("seam_crossings", "seam_breaks", "inside_crossings", "inside_breaks"), 0)
+    for axis, size in enumerate(tile_shape):
+        true, pred = np.moveaxis(true_road, axis, 0), np.moveaxis(predicted_road, axis, 0)
+        n = true.shape[0]
+        for kind, phases in (("seam", (0.0,)), ("inside", (0.25, 0.75))):
+            for start in phases:
+                for k in range(round(n / size) + 1):
+                    line = round((k + start) * size)
+                    before, after = line - reach_px, line + reach_px - 1
+                    if before < 0 or after >= n:
+                        continue
+                    crossing = true[before] & true[after]
+                    out[f"{kind}_crossings"] += int(crossing.sum())
+                    out[f"{kind}_breaks"] += int((crossing & (pred[before] != pred[after])).sum())
+    return out
 
 
 def read_tile(path: str | Path) -> tuple[np.ndarray, Affine]:
