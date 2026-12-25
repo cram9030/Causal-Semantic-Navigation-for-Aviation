@@ -5690,8 +5690,8 @@ stages:
       size: 189931751
     - path: scripts/calibrate_features.py
       hash: md5
-      md5: 7a824432694257149857ab7481b9784d
-      size: 13577
+      md5: 4264d8ac74c97a91d8a1be60ec1f81c6
+      size: 15869
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -5779,16 +5779,16 @@ stages:
       size: 8901
     - path: src/csnav/segmentation/feature_calibration.py
       hash: md5
-      md5: deb27314763dd494453bfbc350f41a80
-      size: 19242
+      md5: d72e96310b95b7f4d16230525bed9c96
+      size: 20276
     - path: src/csnav/segmentation/feature_errors.py
       hash: md5
-      md5: 851446d0d7f5a4e6f3079d5303d6c678
-      size: 11261
+      md5: 6a6e0179179fdaf4c4df6cf4f1fa6fe8
+      size: 12083
     - path: src/csnav/segmentation/features.py
       hash: md5
-      md5: afe1425ff91e26161c11e0d3d51898f7
-      size: 38409
+      md5: 03e5250621d455e29498715a68c7a73b
+      size: 39692
     - path: src/csnav/segmentation/metrics.py
       hash: md5
       md5: a917f3804a4832e0d454cfc65f09c8bf
@@ -5811,8 +5811,8 @@ stages:
       size: 20087
     - path: src/csnav/segmentation/windows.py
       hash: md5
-      md5: 95861db5893755d455ee5c04ff913302
-      size: 27015
+      md5: 453b8867c3da6acb31822a5462f56aed
+      size: 35088
     - path: src/csnav/trajectory/config.py
       hash: md5
       md5: 04a124b2755a0ce8b185b636e3c33775
@@ -5843,8 +5843,8 @@ stages:
       size: 2326
     - path: src/csnav/viz/feature_map.py
       hash: md5
-      md5: d655a70da6ed0859faaf2a49ccec5676
-      size: 39007
+      md5: 1032852529e314cd7afb773875da1e83
+      size: 39796
     - path: src/csnav/viz/feature_view.py
       hash: md5
       md5: 7031ee73f60cb852915aadc75a365db1
@@ -5878,6 +5878,9 @@ stages:
           max_windows_per_vintage: 20
           window_margin_cells: 1
           min_window_coverage: 0.98
+          tile_overlap: 0.5
+          min_vote: 0.5
+          piece_min_inside: 0.5
           map_windows_per_vintage: 10
           map_imagery_px: 1024
           gsd_edges_m:
@@ -5990,28 +5993,28 @@ stages:
     outs:
     - path: out/phase3/features/feature_map.html
       hash: md5
-      md5: 7b9f2256826073cf01df4775e4770455
-      size: 118925288
+      md5: e3ca21e3a3e843b0b84e3aa8e4131137
+      size: 122522005
     - path: out/phase3/features/intersection_errors.csv
       hash: md5
-      md5: 032a6a5b8c7aa930ac59bd369480a9f2
-      size: 26942
+      md5: d687c4622656902e8d50089bf9839941
+      size: 27117
     - path: out/phase3/features/road_errors.csv
       hash: md5
-      md5: a75b4d84b308b58a8436ed8090254276
-      size: 181338
+      md5: b63d1a3534c3c2f73470b7846c13587a
+      size: 171704
     - path: out/phase3/features/width_calibration.html
       hash: md5
-      md5: b120d47da58f0d7e2d450787271883e1
-      size: 4496504
+      md5: 985f5ebd6ba615a59ef040a99247b2c0
+      size: 4484661
     - path: out/phase3/features/width_records.csv
       hash: md5
-      md5: 37d5c5cf7a1fe8ff042e11877c6da2b8
-      size: 245511
+      md5: d83da4d703c34087c0af3d8c7623584b
+      size: 234731
     - path: out/phase3/features/width_summary.json
       hash: md5
-      md5: 7e40931472c75da5e7ff4f4790f2104c
-      size: 66883
+      md5: 712a24ab8678953b61108f03aae045a7
+      size: 67891
   build_sim_manifests:
     cmd: python scripts/build_sim_manifests.py --params params.yaml --output 
       data/phase3/sim/manifests.json
