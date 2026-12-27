@@ -8,11 +8,11 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "csnav"
 
 #: A package may import its own level and below. ``sim`` may use the runtime path, ``viz`` anything.
-LEVEL = {"geometry": 0, "data": 1, "trajectory": 1, "segmentation": 2, "scene_graph": 3, "causal_model": 4,
+LEVEL = {"geometry": 0, "data": 1, "trajectory": 1, "segmentation": 2, "occlusion_labels": 3, "scene_graph": 3, "causal_model": 4,
          "sim": 5, "baseline_slam": 5, "eval": 5, "viz": 6}  # fmt: skip
 RUNTIME = {"scene_graph", "causal_model"}
 #: Modules that know the truth, or query streets live: never on the runtime path.
-OFFLINE_ONLY = ("csnav.sim", "csnav.segmentation.reference", "csnav.segmentation.feature_errors",
+OFFLINE_ONLY = ("csnav.sim", "csnav.occlusion_labels", "csnav.segmentation.reference", "csnav.segmentation.feature_errors",
                 "csnav.data.arcgis.streets", "csnav.data.ground_truth.rasterize")  # fmt: skip
 
 

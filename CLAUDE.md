@@ -87,6 +87,8 @@ src/csnav/
   trajectory/           trajectories, tube model, generated transitions, scenario config, offline manifests
   segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
                         (N3 Stage A) and its scoring against CSJ geometry
+  occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
+                        data (docs/occlusion_labeling.md; the labeling tool is planned)
   sim/                  offline only: simulated tracks, camera frames, segmentation sources
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         (planned) N4 match with DoWhy-GCM, N5 localization and integrity, filter loop
@@ -104,7 +106,8 @@ tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose w
 - Imports point one way: `geometry` <- `data`/`trajectory` <- `segmentation` <- `scene_graph` <-
   `causal_model`. `viz` sits on top: nothing below imports it. If lower code needs a picture, the
   calling script passes the drawing function in, as `train(render_canary=...)` does.
-- `scene_graph` and `causal_model` never import `sim`, `segmentation.reference`,
+- `segmentation` never imports `occlusion_labels`: hand labels must not reach training.
+- `scene_graph` and `causal_model` never import `sim`, `occlusion_labels`, `segmentation.reference`,
   `segmentation.feature_errors`, the label rasterizer or the streets client. Those know the truth
   or bypass the pinned manifest.
 - Put a new pixel, ENU or WGS84 conversion in `geometry/`, not beside its first caller.

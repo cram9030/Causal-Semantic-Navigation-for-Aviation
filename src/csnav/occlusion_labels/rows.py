@@ -1,0 +1,110 @@
+"""The CSJ rows a window shows: the unit occlusion is counted in.
+
+A row is one record of CSJ Streets (one ``OBJECTID``). The panoptic ground
+truth chains touching rows of one street into one road instance; here they stay
+apart, because the causal model keeps an occlusion state per row. Junction
+circles come from `csnav.data.street_topology`, the same rule the manifest and
+the labels use, and belong to the junction, not to the rows that meet in it.
+
+Frame: geometry is in the window's local ENU (meters), anchored at its centre.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from shapely.geometry import Point, Polygon, box
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
+from shapely.strtree import STRtree
+
+from csnav.data.arcgis.streets import StreetSegment, segment_geometry, street_name, street_width_m
+from csnav.data.street_topology import Junction, StreetRules, derive_junctions
+from csnav.geometry import shapes
+from csnav.geometry.local_frame import LocalFrame
+from csnav.segmentation.windows import Bounds, query_pad_degrees
+
+#: Junction centres are looked for this far (meters) outside the window: more than any disc's radius
+#: (half the widest road, under 40 m), so a disc that reaches in from outside is not missed.
+JUNCTION_REACH_M = 25.0
+
+
+@dataclass(frozen=True)
+class WindowRow:
+    """One CSJ row in one window (ENU meters).
+
+    ``recorded_width_m`` is ``FOCWIDTH`` in meters, ``None`` when CSJ has none;
+    ``width_m`` the width it is drawn at (the default then). ``visible`` is its
+    centerline inside the window and outside every junction circle.
+    """
+
+    object_id: str
+    name: str | None
+    recorded_width_m: float | None
+    width_m: float
+    visible: BaseGeometry
+
+    @property
+    def visible_m(self) -> float:
+        """Length of ``visible`` in meters."""
+        return float(self.visible.length)
+
+
+@dataclass(frozen=True)
+class WindowRows:
+    """A window's rows (sorted by ``object_id``) and the junctions whose circle reaches into it (ENU meters)."""
+
+    frame: LocalFrame
+    window: Polygon
+    rows: tuple[WindowRow, ...]
+    junctions: tuple[Junction, ...]
+
+    @property
+    def whole_junctions(self) -> tuple[Junction, ...]:
+        """The junctions whose circle lies wholly inside the window: the ones to label."""
+        return tuple(j for j in self.junctions if self.window.contains(junction_circle(j)))
+
+
+def junction_circle(junction: Junction) -> Polygon:
+    """A junction's disc (ENU meters)."""
+    return Point(junction.east, junction.north).buffer(junction.radius_m, quad_segs=32)
+
+
+class StreetIndex:
+    """Street rows with a spatial index in WGS84 degrees, queried one window at a time."""
+
+    def __init__(self, segments: Sequence[StreetSegment]) -> None:
+        self._segments = list(segments)
+        self._tree = STRtree([segment_geometry(s) for s in self._segments])
+
+    def near(self, bounds: Bounds) -> list[StreetSegment]:
+        """Rows within the label builder's query margin of WGS84 ``bounds``."""
+        pad = query_pad_degrees(bounds)
+        xmin, ymin, xmax, ymax = bounds
+        hits = self._tree.query(box(xmin - pad, ymin - pad, xmax + pad, ymax + pad))
+        return [self._segments[i] for i in sorted(hits)]
+
+
+def window_rows(streets: Sequence[StreetSegment], bounds: Bounds, rules: StreetRules) -> WindowRows:
+    """The CSJ rows and junctions in WGS84 ``bounds``, from the candidate ``streets`` (`StreetIndex.near`)."""
+    xmin, ymin, xmax, ymax = bounds
+    frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
+    window = shapes.to_enu(box(*bounds), frame)
+    lines = [shapes.to_enu(segment_geometry(s), frame) for s in streets]
+    ids = [str(s.object_id) for s in streets]
+    reach = window.buffer(JUNCTION_REACH_M)
+    found = derive_junctions(lines, ids, [s.attributes for s in streets], rules, within=reach)
+    junctions = tuple(j for j in found if junction_circle(j).intersects(window))
+    circles = unary_union([junction_circle(j) for j in junctions])
+
+    rows = []
+    for segment, object_id, line in zip(streets, ids, lines, strict=True):
+        visible = line.intersection(window).difference(circles)
+        if visible.length <= 0.0:
+            continue
+        width = street_width_m(segment.attributes)
+        rows.append(WindowRow(object_id, street_name(segment.attributes),
+                              None if width is None or width <= 0.0 else float(width),
+                              rules.road_width_m(segment.attributes), visible))  # fmt: skip
+    return WindowRows(frame, window, tuple(sorted(rows, key=lambda r: r.object_id)), junctions)

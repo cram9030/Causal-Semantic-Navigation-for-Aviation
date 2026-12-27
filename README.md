@@ -335,3 +335,8 @@ Open `out/segmentation/viz/report.html` for the one-page run summary and
 `out/segmentation/viz/gallery/index.html` for flaggable prediction spot
 checks. See [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) -
 including its "Status" section for the run order on a GPU machine.
+
+### Phase 3: hand-labeled road occlusion (in design)
+
+`scripts/count_occlusion_groups.py --fetch-streets` reports how many held-out windows and street rows
+are available to label, per road width class. See [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md).

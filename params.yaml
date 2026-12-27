@@ -430,3 +430,25 @@ causal_model:
   output:
     features_dir: out/phase3/features
     sim_dir: data/phase3/sim
+
+# Hand-labeled road occlusion (docs/occlusion_labeling.md): how often a CSJ row
+# is clear, partly covered or hidden, for the slice SCM's occlusion prior.
+# Evaluation data only: it never reaches the ground truth, the split manifest
+# or segmentation training. Vintages come from segmentation.holdout_vintages,
+# the split from segmentation.split and the street rules from ground_truth, so
+# none of those is repeated here.
+occlusion_labels:
+  # Its own AOI: the pilot area. The 1 km dev `aoi:` holds only 6 test windows.
+  aoi:
+    min_lon: -121.95
+    min_lat: 37.30
+    max_lon: -121.85
+    max_lat: 37.36
+  # Pinned street snapshot for that AOI, never refreshed in place.
+  streets: data/occlusion_labels/streets.geojson
+  window_margin_cells: 1        # ring around the test block, <= segmentation.split.buffer_tiles
+  seed: 0                       # order of the windows; the same hash as the calibration windows
+  min_visible_m: 10.0           # centerline in the window, outside junction circles, for a row to count
+  # Narrow | medium | wide boundaries on the recorded curb-to-curb width (meters).
+  # null until chosen from scripts/count_occlusion_groups.py's output.
+  width_class_edges_m: null

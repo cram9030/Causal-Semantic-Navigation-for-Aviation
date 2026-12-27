@@ -195,6 +195,9 @@ src/csnav/
 │   ├── reference.py           # true features from CSJ geometry: the yardstick
 │   ├── feature_errors.py      # Stage A on true and predicted masks, against the reference
 │   └── feature_calibration.py # width records and summary
+├── occlusion_labels/          # hand-labeled road occlusion: evaluation data only (docs/occlusion_labeling.md)
+│   ├── config.py              # settings, width classes
+│   └── rows.py                # the CSJ rows and junctions a window shows
 ├── sim/                       # offline only: true tracks, camera frames, segmentation sources
 ├── scene_graph/
 │   ├── predict.py             # N1
@@ -220,7 +223,8 @@ src/csnav/
 1. Dependencies point one way: `geometry` <- `data` / `trajectory` <-
    `segmentation` <- `scene_graph` <- `causal_model` <- `eval`. `viz` and
    `scripts` sit on top, and nothing below imports them.
-2. `sim`, `segmentation.reference` and `segmentation.feature_errors` know the
+2. `occlusion_labels` sits above `segmentation`, which therefore cannot import it: hand labels never
+   reach training. It, `sim`, `segmentation.reference` and `segmentation.feature_errors` know the
    truth. The runtime path (`scene_graph`, `causal_model`) never imports them.
    `sim` may import the runtime path, so it sits above `causal_model`: simulated predictions come from the real
    N1, not a copy of it.
@@ -478,6 +482,8 @@ gets a row.
 | What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference. The label builder holds the one remaining copy (below) |
 | The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
+| Which blocks carry a held-out window, their order and ring | `segmentation/windows.py` (`is_window_block`, `window_rank`, `check_margin`) | calibration windows (`select_windows`), occlusion labeling (`windows_in_aoi`) |
+| Which CSJ rows and junctions a window shows; width class | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
@@ -707,6 +713,20 @@ class CalibrationWindow {
   +Tuple block
   +List tiles
 }
+class WindowSite {
+  +Tuple block
+  +Tuple bounds
+  +float rank
+}
+class occlusion_rows {
+  <<module>>
+  +window_rows(streets, bounds, rules) WindowRows
+}
+class WindowRows {
+  +List rows
+  +List junctions
+  +List whole_junctions
+}
 class WindowGroundTruth {
   +label(window, grid, level) PanopticLabel
   +reference(window) WindowReference
@@ -763,6 +783,9 @@ class Mask2FormerSource
 FrameObservation "1" *-- "*" RoadObservation
 FrameObservation "1" *-- "*" IntersectionObservation
 features --> FrameObservation : creates
+occlusion_rows ..> WindowSite : over the bounds of
+occlusion_rows ..> street_topology : junction circles (owner)
+occlusion_rows --> WindowRows : creates
 WindowGroundTruth ..> CalibrationWindow : labels
 WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry

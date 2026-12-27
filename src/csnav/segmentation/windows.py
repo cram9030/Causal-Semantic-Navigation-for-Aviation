@@ -70,6 +70,7 @@ from csnav.segmentation.reference import WindowReference, build_reference
 from csnav.segmentation.splits import (
     TileRecord,
     block_split,
+    canonical_cell,
     cell_bounds,
     covered_cells,
     read_split_manifest,
@@ -146,6 +147,63 @@ def _overlaps(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> boo
     return a[0] <= b[1] and b[0] <= a[1] and a[2] <= b[3] and b[2] <= a[3]
 
 
+def check_margin(margin_cells: int, cfg: SplitConfig) -> None:
+    """Raise unless a window ring of ``margin_cells`` canonical cells stays clear of trained-on tiles.
+
+    Only the ``cfg.buffer_tiles`` cells around a test block are never trained on.
+    """
+    if not 0 <= margin_cells <= cfg.buffer_tiles:
+        raise ValueError(
+            f"margin_cells ({margin_cells}) must be in [0, segmentation.split.buffer_tiles={cfg.buffer_tiles}]: "
+            "a wider ring could include tiles the segmenter trained on"
+        )
+
+
+def is_window_block(block: tuple[int, int], cfg: SplitConfig) -> bool:
+    """Whether a split block may carry a window: spatial ``test`` blocks only."""
+    return block_split(block, cfg) == "test"
+
+
+def window_rank(block: tuple[int, int], seed: int) -> float:
+    """A window's place in the selection order: a stable hash in [0, 1), the same in every vintage."""
+    return stable_fraction(f"window:{block[0]}:{block[1]}", seed)
+
+
+@dataclass(frozen=True)
+class WindowSite:
+    """Where a window lies, before any vintage or tile is involved. Fields as in `CalibrationWindow`."""
+
+    block: tuple[int, int]
+    cells: tuple[int, int, int, int]
+    bounds: Bounds
+    rank: float
+
+
+def windows_in_aoi(aoi: Bounds, cfg: SplitConfig, margin_cells: int, seed: int) -> list[WindowSite]:
+    """Every window that lies wholly inside ``aoi`` (WGS84 degrees), in selection order.
+
+    The same blocks, ranking and margin rule as `select_windows`, but computed
+    from location alone, so it needs no labels, imagery or split manifest.
+    Growing the AOI adds windows without reordering the ones already there.
+    Holds one small record per test block (hundreds at the pilot AOI), no tiles.
+    """
+    check_margin(margin_cells, cfg)
+    xmin, ymin, xmax, ymax = aoi
+    level = cfg.canonical_level
+    r0, c0 = canonical_cell(xmin, ymax, level)
+    r1, c1 = canonical_cell(xmax, ymin, level)
+    b = cfg.block_tiles
+    sites = []
+    for block in ((br, bc) for br in range(r0 // b, r1 // b + 1) for bc in range(c0 // b, c1 // b + 1)):
+        if not is_window_block(block, cfg):
+            continue
+        cells = window_cells(block, cfg, margin_cells)
+        w = cells_bounds(cells, level)
+        if w[0] >= xmin and w[1] >= ymin and w[2] <= xmax and w[3] <= ymax:
+            sites.append(WindowSite(block, cells, w, window_rank(block, seed)))
+    return sorted(sites, key=lambda site: (site.rank, site.block))
+
+
 def select_windows(
     manifest: str | Path,
     cfg: SplitConfig,
@@ -170,23 +228,19 @@ def select_windows(
         raise ValueError("calibration windows must not be built from training tiles")
     if max_per_vintage < 1:
         raise ValueError("max_per_vintage must be >= 1")
-    if not 0 <= margin_cells <= cfg.buffer_tiles:
-        raise ValueError(
-            f"margin_cells ({margin_cells}) must be in [0, segmentation.split.buffer_tiles={cfg.buffer_tiles}]: "
-            "a wider ring could include tiles the segmenter trained on"
-        )
+    check_margin(margin_cells, cfg)
     role_set = set(roles)
 
     # Pass 1: bounded max-heap (negated rank) of the best blocks per vintage.
     heaps: dict[str, list[tuple[float, tuple[int, int]]]] = {}
     members: dict[str, set[tuple[int, int]]] = {}
     for rec in read_split_manifest(manifest):
-        if rec.role not in role_set or rec.note or block_split(rec.block, cfg) != "test":
+        if rec.role not in role_set or rec.note or not is_window_block(rec.block, cfg):
             continue
         chosen = members.setdefault(rec.vintage, set())
         if rec.block in chosen:
             continue
-        rank = stable_fraction(f"window:{rec.block[0]}:{rec.block[1]}", seed)
+        rank = window_rank(rec.block, seed)
         heap = heaps.setdefault(rec.vintage, [])
         if len(heap) < max_per_vintage:
             heapq.heappush(heap, (-rank, rec.block))
