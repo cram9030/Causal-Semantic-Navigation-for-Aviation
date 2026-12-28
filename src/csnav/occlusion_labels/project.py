@@ -1,0 +1,124 @@
+"""Everything the labeling tools share, loaded once from ``params.yaml``: settings, windows, imagery and labels."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+import yaml
+
+from csnav.data.arcgis.catalog import ArcGISCatalog
+from csnav.data.arcgis.client import ArcGISTileClient
+from csnav.data.arcgis.models import ServiceRef
+from csnav.data.arcgis.streets import StreetSegment, segments_from_geojson
+from csnav.data.street_topology import StreetRules
+from csnav.occlusion_labels.config import OcclusionLabelConfig
+from csnav.occlusion_labels.rows import StreetIndex, WindowRows, window_rows
+from csnav.occlusion_labels.sampler import PlannedWindow, Sampler, plan_windows
+from csnav.occlusion_labels.storage import LabelStore, WindowLabel, new_label, streets_fingerprint
+from csnav.occlusion_labels.tiles import LabelImagery
+from csnav.segmentation.config import SplitConfig, load_params
+
+Block = tuple[int, int]
+
+
+class NotReadyError(ValueError):
+    """Something has to be fetched or decided before labeling can start; the message says what."""
+
+
+@dataclass
+class LabelingProject:
+    """One project's labeling setup. ``imagery`` is keyed by hold-out vintage; ``base_url`` the ArcGIS services root."""
+
+    config: OcclusionLabelConfig
+    split: SplitConfig
+    rules: StreetRules
+    segments: list[StreetSegment]
+    imagery: dict[str, LabelImagery]
+    store: LabelStore
+    base_url: str
+
+    @classmethod
+    def load(cls, params_path: str | Path) -> LabelingProject:
+        """From ``params.yaml``; paths in it are relative to its directory. Raises `NotReadyError`."""
+        params_path = Path(params_path)
+        raw = yaml.safe_load(params_path.read_text(encoding="utf-8"))
+        root = params_path.resolve().parent
+        seg = load_params(params_path)
+        config = OcclusionLabelConfig.from_params(raw["occlusion_labels"])
+        streets = root / config.streets
+        if not streets.exists():
+            raise NotReadyError(f"{streets} not found: run scripts/count_occlusion_groups.py --fetch-streets first")
+        if config.width_class_edges_m is None:
+            raise NotReadyError("set occlusion_labels.width_class_edges_m in params.yaml first: the width classes "
+                                "are fixed before labeling, from scripts/count_occlusion_groups.py's output")  # fmt: skip
+        imagery = {}
+        for vintage in seg.plan.holdout:
+            existing = root / seg.vintages[vintage].imagery_dir
+            imagery[vintage] = LabelImagery(existing, root / config.imagery_dir / existing.name, seg.split.canonical_level)
+        return cls(config, seg.split, StreetRules.from_params(raw["ground_truth"]),
+                   segments_from_geojson(json.loads(streets.read_text(encoding="utf-8"))), imagery,
+                   LabelStore(root / config.labels_dir), raw["imagery"]["base_url"])  # fmt: skip
+
+    @property
+    def vintages(self) -> tuple[str, ...]:
+        """The hold-out vintages, in labeling order."""
+        return tuple(self.imagery)
+
+    @cached_property
+    def index(self) -> StreetIndex:
+        """The street rows, spatially indexed."""
+        return StreetIndex(self.segments)
+
+    @cached_property
+    def windows(self) -> dict[Block, PlannedWindow]:
+        """Every window of the labeling AOI by block, in sampling order."""
+        return {w.site.block: w for w in plan_windows(self.config, self.split, self.index, self.rules)}
+
+    def sampler(self) -> Sampler:
+        """A sampler over the labels on disk."""
+        return Sampler(self.config, list(self.windows.values()), self.vintages,
+                       lambda v, b: self.store.labeled(v, b, self.config.state_cutoffs))  # fmt: skip
+
+    def unavailable(self) -> dict[str, set[Block]]:
+        """Per vintage, the blocks known to lack usable imagery."""
+        sites = [w.site for w in self.windows.values()]
+        return {v: i.unavailable(sites, self.config.min_window_coverage) for v, i in self.imagery.items()}
+
+    def client(self, vintage: str) -> ArcGISTileClient:
+        """The tile service of a vintage (named like its imagery directory)."""
+        ref = ServiceRef("Imagery", self.imagery[vintage].existing_dir.name, "MapServer")
+        return ArcGISTileClient(ArcGISCatalog(self.base_url).service_rest_url(ref))
+
+    def rows(self, block: Block) -> WindowRows:
+        """A window's rows and junctions from the pinned street snapshot (ENU meters)."""
+        bounds = self.windows[block].site.bounds
+        return window_rows(self.index.near(bounds), bounds, self.rules)
+
+    def fresh_label(self, vintage: str, block: Block) -> WindowLabel:
+        """An untouched label for a window whose imagery is on disk; nothing is written."""
+        window = self.windows[block]
+        return new_label(vintage, window.site, self.rows(block), window.repeated,
+                         self.imagery[vintage].fingerprint(window.site))  # fmt: skip
+
+    def changes(self, label: WindowLabel) -> list[str]:
+        """What has changed under a saved label since it was drawn, in words; empty when nothing has.
+
+        Imagery is compared only when the whole window is on disk.
+        """
+        out = []
+        window = self.windows.get(label.block)
+        if window is None:
+            return ["this window is no longer part of the labeling area"]
+        if self.fresh_streets_fingerprint(label.block) != label.streets_fingerprint:
+            out.append("the street rows here have changed since this window was labeled")
+        tiles = self.imagery[label.vintage].window(window.site)
+        if tiles.paths and not tiles.unfetched and self.imagery[label.vintage].fingerprint(window.site) != label.imagery_fingerprint:
+            out.append("the imagery here has changed since this window was labeled")
+        return out
+
+    def fresh_streets_fingerprint(self, block: Block) -> str:
+        """The fingerprint a label made now would get for its street rows."""
+        return streets_fingerprint(self.rows(block))

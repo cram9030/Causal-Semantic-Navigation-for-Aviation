@@ -459,6 +459,9 @@ occlusion_labels:
   imagery_dir: data/occlusion_labels/imagery  # tiles fetched for labeling only; never fetch_imagery's output
   min_window_coverage: 0.98     # a window with less imagery is skipped, visibly
   tile_estimate_kb: 90          # size on disk of one tile, for the estimate shown before a fetch
+  fetch_batch_windows: 10       # windows the page offers to download at a time
+  repeat_share: 0.05            # finished windows shown again, first answer hidden, to check consistency
+  repeat_after_windows: 10      # ... once this many others have been finished in between
   # When a group (vintage x width class) has enough rows (csnav.occlusion_labels.statistics).
   precision:
     target_half_width: 0.10     # widest interval of the three states, +-

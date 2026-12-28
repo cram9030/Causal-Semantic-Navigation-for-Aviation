@@ -76,6 +76,9 @@ class OcclusionLabelConfig:
     imagery_dir: Path
     min_window_coverage: float
     tile_estimate_kb: float
+    fetch_batch_windows: int
+    repeat_share: float
+    repeat_after_windows: int
     precision: PrecisionConfig
 
     def __post_init__(self) -> None:
@@ -106,5 +109,8 @@ class OcclusionLabelConfig:
             imagery_dir=Path(block["imagery_dir"]),
             min_window_coverage=float(block["min_window_coverage"]),
             tile_estimate_kb=float(block["tile_estimate_kb"]),
+            fetch_batch_windows=int(block["fetch_batch_windows"]),
+            repeat_share=float(block["repeat_share"]),
+            repeat_after_windows=int(block["repeat_after_windows"]),
             precision=PrecisionConfig.from_dict(block["precision"]),
         )

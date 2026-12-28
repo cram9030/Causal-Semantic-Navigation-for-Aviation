@@ -9,6 +9,7 @@ as one flat color, leaves an empty ``.missing`` marker so it is asked for once.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,6 +64,19 @@ class LabelImagery:
                 else:
                     unfetched.append((row, col))
         return WindowTiles(tuple(paths), tuple(unfetched), absent)
+
+    def unavailable(self, sites: Iterable[WindowSite], min_coverage: float) -> set[tuple[int, int]]:
+        """Blocks already known to have too little imagery, from the ``.missing`` markers alone."""
+        if not self.own_dir.is_dir():
+            return set()
+        gone = {tuple(int(v) for v in p.name.split(".")[0].split("_")[1:]) for p in self.own_dir.glob("*.missing")}
+        out = set()
+        for site in sites:
+            r0, r1, c0, c1 = site.cells
+            absent = sum(r0 <= row <= r1 and c0 <= col <= c1 for row, col in gone)
+            if absent > (1.0 - min_coverage) * (r1 - r0 + 1) * (c1 - c0 + 1) + 1e-9:
+                out.add(site.block)
+        return out
 
     def fetch(self, client: ArcGISTileClient, site: WindowSite) -> int:
         """Download a window's unfetched tiles; returns the bytes written. Interrupted runs resume."""

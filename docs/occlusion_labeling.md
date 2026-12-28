@@ -1,8 +1,9 @@
 # Labeling road occlusion by hand
 
 **Status (2026-12-28).** Built and tested: the sampler, row geometry, covered shares, storage, statistics
-and batched imagery fetching (steps 1-2). Not built: the labeling page (step 3, waits for §9), then the
-feature-map layer and the DVC summary stage (step 4).
+batched imagery fetching (steps 1-2) and the labeling page (step 3, §10). Not built: the feature-map
+layer and the DVC summary stage (step 4). Tested on the committed 2026 window; never yet run against the
+city's server.
 
 | Module (`src/csnav/occlusion_labels/`) | Holds |
 |---|---|
@@ -12,6 +13,8 @@ feature-map layer and the DVC summary stage (step 4).
 | `storage.py` | label files |
 | `sampler.py` | group samples, next window |
 | `tiles.py` | finding and fetching a window's imagery |
+| `project.py` | all of these set up from `params.yaml`; what changed under a saved label |
+| `server.py` | the page's local JSON API; the page itself is `viz/occlusion_labeler.py` |
 
 **Purpose.** The slice causal model gives every CSJ row in view (one record of CSJ Streets, keyed by
 `OBJECTID`) a hidden occlusion state: `clear`, `partial` or `hidden`. Its prior is set by hand today.
@@ -198,11 +201,12 @@ or email addresses are stored.
 
 ## 8. Repeats
 
-Of finished windows, 5 % are offered again later without the first answer. The summary reports the share
+Of finished windows, 5 % (`repeat_share`) are offered again without the first answer, each once at least
+10 others (`repeat_after_windows`) have been finished since. Second answers are stored under `repeats/`. The summary reports the share
 of rows given the same state, the same corrected for chance (Cohen's kappa), and the typical difference
 in covered share. Repeats never count as samples.
 
-## 9. To confirm before the tool is built
+## 9. To confirm before labeling starts
 
 Decided 2026-12-28: every vehicle counts as covering (§6, rule 4).
 
@@ -211,3 +215,43 @@ Decided 2026-12-28: every vehicle counts as covering (§6, rule 4).
 3. **State cut-offs:** 15 % and 75 % (§4). Can still change later.
 4. **Bare crowns and shadow:** the half-hidden test and the "can you follow the curb" test (§6, rules 2-3).
 5. **Shared strips:** count a row once, in the earlier window (§1).
+
+Only 1 and 2 are needed: the page does not start until `width_class_edges_m` is set. 3 can change at any
+time without relabeling, and 4 is guidance for the person drawing; no code depends on it.
+
+## 10. The labeling page
+
+```
+uv run python scripts/label_occlusion.py --params params.yaml     # --port, default 8765
+```
+
+It prints an address on `127.0.0.1`; in the dev container, forward the port. It has no accounts, so it
+listens on this machine only. Ctrl+C stops it.
+
+**Map view.** Every window of the labeling area by status, the next one marked, filters by vintage, status
+and road width, the CSJ centerlines and junction circles, and the progress of every group. Imagery is
+downloaded only when a button is pressed, `fetch_batch_windows` at a time, with the estimated size on it.
+
+**Labeling view.** The window's own imagery over the 2025 basemap, the CSJ outlines, the polygons, and a list
+of roads and intersections with their covered share. Opening a window writes nothing; every change after
+that is saved at once. Only "Window done" makes a window count, and a finished one is locked until it is
+reopened. No segmenter output is shown anywhere.
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| D | draw | R | hide or show the CSJ roads |
+| Enter, double click | close the polygon | I | this vintage's imagery or the 2025 basemap |
+| Backspace, Delete | last point, or selected polygon | U | selected road unsure |
+| Esc | drop the draft, stop drawing | W | window done |
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo | N, M | next window, back to the map |
+
+Click a polygon to select it, then drag it, its corners, or the small dots between them (a new corner);
+Shift+click removes a corner. For a `shifted` road, drag the round handle or type the distance: positive
+is to the left of the direction CSJ digitized the row in.
+
+**When streets or imagery change.** A label keeps the rows it was drawn against. At start, every saved label
+is compared with what is on disk, and those that differ are flagged; they still count. "Update and check
+again" takes over today's rows, keeps the polygons and reopens the window.
+
+**Browser test.** `tests/viz/test_occlusion_labeler.py` needs Playwright for node and skips without it.
+`CSNAV_LEAFLET_DIR` points it at a local copy of Leaflet, `CSNAV_REVIEW_DIR` keeps its screenshots.

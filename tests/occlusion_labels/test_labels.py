@@ -24,7 +24,7 @@ from csnav.geometry.local_frame import LocalFrame
 from csnav.occlusion_labels.config import OcclusionLabelConfig
 from csnav.occlusion_labels.rows import StreetIndex, window_rows
 from csnav.occlusion_labels.sampler import PlannedWindow, Sampler, plan_windows
-from csnav.occlusion_labels.storage import LabelStore, WindowLabel, new_label
+from csnav.occlusion_labels.storage import LabeledWindow, LabelStore, WindowLabel, new_label
 from csnav.occlusion_labels.tiles import LabelImagery
 from csnav.segmentation.config import SplitConfig
 from csnav.segmentation.windows import windows_in_aoi
@@ -168,7 +168,11 @@ class Fake:
         self.labels[vintage, site.block] = label
 
     def sampler(self, **changes):
-        return Sampler(config(**changes), self.windows, ["v2026", "v2016"], lambda v, b: self.labels.get((v, b)))
+        return Sampler(config(**changes), self.windows, ["v2026", "v2016"], self._load)
+
+    def _load(self, vintage, block):
+        label = self.labels.get((vintage, block))
+        return label and LabeledWindow(label.status, None, *map(tuple, label.states(CUTOFFS)))
 
 
 def test_a_sample_is_an_unbroken_run_and_unfinished_windows_are_not_clear():

@@ -111,6 +111,44 @@ def lies_in_earlier_window(row: WindowRow, frame: LocalFrame, earlier: Sequence[
     return fresh.length < 0.5 * row.visible_m
 
 
+def junction_ids(found: WindowRows) -> list[str]:
+    """A name for each of ``found.junctions``: the rows meeting there, numbered where two streets meet twice."""
+    out: list[str] = []
+    for junction in found.junctions:
+        name = "+".join(junction.segment_ids)
+        times = sum(i == name or i.startswith(f"{name}#") for i in out)
+        out.append(name if not times else f"{name}#{times + 1}")
+    return out
+
+
+def repeated_items(found: WindowRows, earlier: Sequence[Bounds]) -> tuple[str, ...]:
+    """Ids of the rows and junctions that count in one of the ``earlier`` windows (WGS84 bounds) instead of this one.
+
+    Rows by `lies_in_earlier_window`; a junction when its whole circle is inside the earlier window.
+    """
+    rows = [r.object_id for r in found.rows if lies_in_earlier_window(r, found.frame, earlier)]
+    windows = [shapes.to_enu(box(*b), found.frame) for b in earlier]
+    junctions = [i for i, j in zip(junction_ids(found), found.junctions, strict=True)
+                 if any(w.contains(junction_circle(j)) for w in windows)]  # fmt: skip
+    return (*rows, *junctions)
+
+
+def shift_handle(row: WindowRow, shift_m: float = 0.0) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Where to grab a row to shift it: a point halfway along its visible line, and the unit vector to its left.
+
+    ENU meters ``(east, north)``. "Left" is that of the direction CSJ digitized
+    the row in, as for `row_outline`'s ``shift_m``, which has been applied to the point.
+    """
+    longest = max((LineString(p) for p in shapes.line_parts(row.visible)), key=lambda part: part.length)
+    at = longest.interpolate(0.5, normalized=True)
+    whole = min((LineString(p) for p in shapes.line_parts(row.centerline)), key=lambda part: part.distance(at))
+    s = whole.project(at)
+    a, b = whole.interpolate(max(s - 0.5, 0.0)), whole.interpolate(min(s + 0.5, whole.length))
+    length = a.distance(b)
+    left = (-(b.y - a.y) / length, (b.x - a.x) / length)
+    return (at.x + shift_m * left[0], at.y + shift_m * left[1]), left
+
+
 class StreetIndex:
     """Street rows with a spatial index in WGS84 degrees, queried one window at a time."""
 

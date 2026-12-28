@@ -8,36 +8,47 @@ image or a model output: only the hash order and the widths CSJ records.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from statistics import median
 
 from csnav.data.street_topology import StreetRules
 from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, OcclusionLabelConfig, width_class
-from csnav.occlusion_labels.rows import StreetIndex, lies_in_earlier_window, window_rows
-from csnav.occlusion_labels.statistics import Forecast, RateModel, RatePosterior, forecast, stopping_point
-from csnav.occlusion_labels.storage import RowState, WindowLabel
+from csnav.occlusion_labels.rows import StreetIndex, junction_circle, junction_ids, repeated_items, window_rows
+from csnav.occlusion_labels.statistics import Agreement, Forecast, RateModel, RatePosterior, agreement, forecast, stopping_point
+from csnav.occlusion_labels.storage import LabeledWindow, RowState
 from csnav.segmentation.config import SplitConfig
+from csnav.segmentation.splits import stable_fraction
 from csnav.segmentation.windows import WindowSite, earlier_neighbours, windows_in_aoi
 
 Block = tuple[int, int]
 
+#: The group name of a vintage's junctions, which have no width class and hold nothing up.
+INTERSECTIONS = "intersections"
+
 
 @dataclass(frozen=True)
 class PlannedWindow:
-    """A window in sampling order: its site, counted rows per width class, and rows counted in an earlier window."""
+    """A window in sampling order.
+
+    Its site, its counted rows per width class, its counted junctions, and the
+    ids of the rows and junctions that count in an earlier window instead.
+    """
 
     site: WindowSite
     rows_per_class: Counter
     repeated: tuple[str, ...]
+    junctions: int = 0
 
 
 @dataclass(frozen=True)
 class GroupProgress:
     """One group's standing. ``counts`` is one ``(clear, partial, hidden)`` triple per window of its sample.
 
-    ``unsure`` and ``not_there`` rows are left out of ``counts``. ``forecast``
-    is ``None`` for a finished group.
+    ``width_class`` is `INTERSECTIONS` for a vintage's junctions. ``unsure`` and ``not_there`` rows are left out of ``counts``. ``forecast``
+    is ``None`` for a finished group and for junctions.
     """
 
     vintage: str
@@ -67,11 +78,13 @@ def plan_windows(config: OcclusionLabelConfig, split: SplitConfig, index: Street
     planned = []
     for site in sites:
         found = window_rows(index.near(site.bounds), site.bounds, rules)
-        repeated = tuple(r.object_id for r in found.rows if lies_in_earlier_window(r, found.frame, earlier[site.block]))
+        repeated = repeated_items(found, earlier[site.block])
         classes = Counter(width_class(r.recorded_width_m, config.width_class_edges_m) for r in found.rows
                           if r.visible_m >= config.min_visible_m and r.object_id not in repeated)  # fmt: skip
         classes.pop(None, None)
-        planned.append(PlannedWindow(site, classes, repeated))
+        junctions = sum(found.window.contains(junction_circle(j)) and i not in repeated
+                        for i, j in zip(junction_ids(found), found.junctions, strict=True))  # fmt: skip
+        planned.append(PlannedWindow(site, classes, repeated, junctions))
     return planned
 
 
@@ -84,35 +97,49 @@ def countable(rows: Sequence[RowState], config: OcclusionLabelConfig, name: str)
 class Sampler:
     """Progress of every group and the windows still needed, from the labels on disk.
 
-    ``load(vintage, block)`` returns a label or ``None``;
+    ``load(vintage, block)`` returns a label's states or ``None``;
     ``unavailable[vintage]`` are the blocks without usable imagery, which are
     passed over. Vintages are worked through one after the other, so the
     same place is not seen in both years back to back.
     """
 
     def __init__(self, config: OcclusionLabelConfig, windows: Sequence[PlannedWindow], vintages: Sequence[str],
-                 load: Callable[[str, Block], WindowLabel | None]) -> None:  # fmt: skip
+                 load: Callable[[str, Block], LabeledWindow | None]) -> None:  # fmt: skip
         self.config, self.windows, self.vintages = config, list(windows), tuple(vintages)
         self.model = RateModel(config.precision)
         self._load = load
+        self._stops: dict[tuple, int | None] = {}
+        self._forecasts: dict[tuple, Forecast] = {}
+
+    def _done(self, vintage: str, block: Block) -> LabeledWindow | None:
+        label = self._load(vintage, block)
+        return label if label is not None and label.done else None
 
     def group(self, vintage: str, name: str, unavailable: Collection[Block] = ()) -> GroupProgress:
         """Replay one group's queue up to its first unfinished window or its stopping point."""
-        queue = [w for w in self.windows if w.rows_per_class[name] and w.site.block not in unavailable]
+        junctions = name == INTERSECTIONS
+        queue = [w for w in self.windows if (w.junctions if junctions else w.rows_per_class[name])
+                 and w.site.block not in unavailable]  # fmt: skip
         counts, unsure, missing = [], [], []
         for window in queue:
-            label = self._load(vintage, window.site.block)
-            if label is None or label.status != "done":
+            label = self._done(vintage, window.site.block)
+            if label is None:
                 break
-            rows = countable(label.states(self.config.state_cutoffs)[0], self.config, name)
+            rows = ([j for j in label.junctions if not j.in_earlier_window] if junctions
+                    else countable(label.rows, self.config, name))  # fmt: skip
             tally = Counter(r.state for r in rows if not r.unsure and not r.not_there)
             counts.append(tuple(tally[s] for s in STATES))
             unsure.append(sum(r.unsure and not r.not_there for r in rows))
             missing.append(sum(r.not_there for r in rows))
-        stop = stopping_point(self.model, counts)
-        ahead = None
-        if stop is None:
-            ahead = forecast(self.model, counts, [w.rows_per_class[name] for w in queue[len(counts):]])
+        key = tuple(counts)
+        if key not in self._stops:
+            self._stops[key] = stopping_point(self.model, counts)
+        stop, ahead = self._stops[key], None
+        if stop is None and not junctions:
+            upcoming = tuple(w.rows_per_class[name] for w in queue[len(counts):])
+            if (key, upcoming) not in self._forecasts:
+                self._forecasts[key, upcoming] = forecast(self.model, counts, upcoming)
+            ahead = self._forecasts[key, upcoming]
         used = counts[:stop]
         return GroupProgress(vintage, name, tuple(used), self.model.posterior(used), stop is not None,
                              sum(unsure[:stop]), sum(missing[:stop]), ahead)  # fmt: skip
@@ -134,7 +161,47 @@ class Sampler:
                     return out
                 if window.site.block in blocked or not any(window.rows_per_class[c] for c in open_classes):
                     continue
-                label = self._load(vintage, window.site.block)
-                if label is None or label.status != "done":
+                if self._done(vintage, window.site.block) is None:
                     out.append((vintage, window))
         return out
+
+
+@dataclass(frozen=True)
+class RepeatReport:
+    """How well second labelings match the first: row states, and the median difference in covered share (0-1)."""
+
+    windows: int
+    states: Agreement
+    median_share_difference: float | None
+
+
+def repeats_due(done: Mapping[tuple[str, Block], str], repeated: Collection[tuple[str, Block]],
+                config: OcclusionLabelConfig) -> list[tuple[str, Block]]:  # fmt: skip
+    """Finished windows to label a second time now, by a stable hash.
+
+    ``done`` maps each finished window to its finishing time (ISO UTC);
+    ``repeated`` are those already labeled twice. A window comes back only
+    after ``repeat_after_windows`` others were finished, so it is not remembered.
+    """
+    target = round(config.repeat_share * len(done))
+    times = sorted(done.values())
+    ripe = [k for k, t in done.items() if k not in repeated
+            and len(times) - bisect_right(times, t) >= config.repeat_after_windows]  # fmt: skip
+    ripe.sort(key=lambda k: stable_fraction(f"repeat:{k[0]}:{k[1][0]}:{k[1][1]}", config.seed))
+    return ripe[: max(0, target - len(repeated))]
+
+
+def repeat_report(pairs: Iterable[tuple[LabeledWindow, LabeledWindow]], min_visible_m: float) -> RepeatReport:
+    """Compare finished first and second labelings, over the rows sure and present in both."""
+    windows, first, second, difference = 0, [], [], []
+    for one, two in pairs:
+        windows += 1
+        other = {r.key: r for r in two.rows}
+        for row in one.rows:
+            again = other.get(row.key)
+            if again is None or row.visible_m < min_visible_m or any(r.unsure or r.not_there for r in (row, again)):
+                continue
+            first.append(row.state)
+            second.append(again.state)
+            difference.append(abs(row.share - again.share))
+    return RepeatReport(windows, agreement(first, second), median(difference) if difference else None)

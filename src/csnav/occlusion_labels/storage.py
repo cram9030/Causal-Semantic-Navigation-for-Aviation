@@ -26,7 +26,14 @@ from csnav.data.street_topology import Junction
 from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
 from csnav.occlusion_labels.config import state_of
-from csnav.occlusion_labels.rows import WindowRow, WindowRows, covered_share, junction_circle, row_outline
+from csnav.occlusion_labels.rows import (
+    WindowRow,
+    WindowRows,
+    covered_share,
+    junction_circle,
+    junction_ids,
+    row_outline,
+)
 from csnav.segmentation.windows import Bounds, WindowSite
 
 SCHEMA_VERSION = 1
@@ -65,13 +72,17 @@ class JunctionLabel:
     center: list[float]
     radius_m: float
     segment_ids: list[str]
+    in_earlier_window: bool = False
     unsure: bool = False
     note: str = ""
 
 
 @dataclass(frozen=True)
 class RowState:
-    """A row or junction with its covered share (0-1) and state; ``visible_m`` is ``nan`` for a junction."""
+    """A row or junction with its covered share (0-1) and state.
+
+    ``visible_m`` is ``nan`` for a junction; ``outline`` is what the share was measured on, ENU meters.
+    """
 
     key: str
     share: float
@@ -81,11 +92,29 @@ class RowState:
     in_earlier_window: bool
     recorded_width_m: float | None
     visible_m: float
+    outline: BaseGeometry = field(repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class LabeledWindow:
+    """What the statistics need from one label: whether it is finished, when, and its states."""
+
+    status: str
+    finished_utc: str | None
+    rows: tuple[RowState, ...]
+    junctions: tuple[RowState, ...]
+
+    @property
+    def done(self) -> bool:
+        return self.status == "done"
 
 
 @dataclass
 class WindowLabel:
-    """Everything drawn and recorded for one window in one vintage. ``polygons`` are WGS84 rings."""
+    """Everything drawn and recorded for one window in one vintage.
+
+    ``polygons`` are WGS84 rings; ``finished_utc`` the ISO time it was marked done.
+    """
 
     vintage: str
     block: tuple[int, int]
@@ -96,6 +125,7 @@ class WindowLabel:
     streets_fingerprint: str
     polygons: list[Coords] = field(default_factory=list)
     status: str = "started"
+    finished_utc: str | None = None
 
     def __post_init__(self) -> None:
         self.validate()
@@ -160,14 +190,14 @@ class WindowLabel:
             share = covered_share(outline, covering)
             rows.append(RowState(label.object_id, share, state_of(share, cutoffs), label.unsure,
                                  label.mismatch == "not there", label.in_earlier_window, label.recorded_width_m,
-                                 row.visible_m))  # fmt: skip
+                                 row.visible_m, outline))  # fmt: skip
         junctions = []
         for label, junction in zip(self.junctions, found.junctions, strict=True):
             circle = junction_circle(junction)
             if found.window.contains(circle):
                 share = covered_share(circle, covering)
                 junctions.append(RowState(label.junction_id, share, state_of(share, cutoffs), label.unsure, False,
-                                          False, None, float("nan")))  # fmt: skip
+                                          label.in_earlier_window, None, float("nan"), circle))  # fmt: skip
         return rows, junctions
 
 
@@ -188,18 +218,16 @@ def new_label(vintage: str, site: WindowSite, found: WindowRows, repeated: Seque
               imagery_fingerprint: str) -> WindowLabel:  # fmt: skip
     """An untouched label for a window: every field at its default, status ``started``.
 
-    ``repeated`` are the row ids counted in an earlier window.
+    ``repeated`` are the row and junction ids counted in an earlier window (`rows.repeated_items`).
     """
     rows = [RowLabel(r.object_id, r.name, r.recorded_width_m, r.width_m,
                      _parts(shapes.to_wgs84(r.centerline, found.frame)), r.object_id in repeated)
             for r in found.rows]  # fmt: skip
-    junctions, seen = [], {}
-    for j in found.junctions:
+    junctions = []
+    for name, j in zip(junction_ids(found), found.junctions, strict=True):
         at = found.frame.to_wgs84(j.east, j.north)
-        key = "+".join(j.segment_ids)
-        seen[key] = seen.get(key, 0) + 1  # two streets can meet twice
-        name = key if seen[key] == 1 else f"{key}#{seen[key]}"
-        junctions.append(JunctionLabel(name, [round(at.lon, 8), round(at.lat, 8)], j.radius_m, list(j.segment_ids)))
+        junctions.append(JunctionLabel(name, [round(at.lon, 8), round(at.lat, 8)], j.radius_m, list(j.segment_ids),
+                                       name in repeated))  # fmt: skip
     return WindowLabel(vintage, site.block, site.bounds, rows, junctions, imagery_fingerprint, streets_fingerprint(found))
 
 
@@ -212,6 +240,7 @@ class LabelStore:
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
+        self._measured: dict[tuple, tuple[tuple[int, int], LabeledWindow]] = {}
 
     def path(self, vintage: str, block: tuple[int, int], repeat: bool = False) -> Path:
         base = self.root / "repeats" if repeat else self.root
@@ -220,6 +249,31 @@ class LabelStore:
     def load(self, vintage: str, block: tuple[int, int], repeat: bool = False) -> WindowLabel | None:
         path = self.path(vintage, block, repeat)
         return WindowLabel.from_dict(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
+
+    def version(self, vintage: str, block: tuple[int, int], repeat: bool = False) -> str:
+        """Hash of the saved file, ``""`` when there is none: tells whether someone else has saved since."""
+        path = self.path(vintage, block, repeat)
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+
+    def labeled(self, vintage: str, block: tuple[int, int], cutoffs: tuple[float, float],
+                repeat: bool = False) -> LabeledWindow | None:  # fmt: skip
+        """A label's states, measured once per saved version of its file; ``None`` when there is no label."""
+        path, key = self.path(vintage, block, repeat), (vintage, block, cutoffs, repeat)
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            return None
+        stamp = (stat.st_mtime_ns, stat.st_ino)
+        if key not in self._measured or self._measured[key][0] != stamp:
+            label = self.load(vintage, block, repeat)
+            rows, junctions = label.states(cutoffs)
+            self._measured[key] = (stamp, LabeledWindow(label.status, label.finished_utc, tuple(rows), tuple(junctions)))
+        return self._measured[key][1]
+
+    def blocks(self, vintage: str, repeat: bool = False) -> list[tuple[int, int]]:
+        """The blocks with a label in a vintage, by file name."""
+        directory = self.path(vintage, (0, 0), repeat).parent
+        return [tuple(int(v) for v in p.stem.split("_")[1:]) for p in sorted(directory.glob("block_*.json"))]  # type: ignore[misc]
 
     def save(self, label: WindowLabel, repeat: bool = False) -> Path:
         """Write a new file beside the old one, flush it to disk, then rename it into place."""
@@ -237,6 +291,5 @@ class LabelStore:
 
     def iter(self, vintage: str, repeat: bool = False) -> Iterator[WindowLabel]:
         """A vintage's labels, one at a time, by file name."""
-        directory = self.path(vintage, (0, 0), repeat).parent
-        for path in sorted(directory.glob("block_*.json")):
-            yield WindowLabel.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        for block in self.blocks(vintage, repeat):
+            yield self.load(vintage, block, repeat)

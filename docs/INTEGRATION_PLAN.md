@@ -201,7 +201,9 @@ src/csnav/
 │   ├── statistics.py          # rates per group, stopping rule, forecast (numbers only)
 │   ├── storage.py             # one JSON file per window and vintage, replaced atomically
 │   ├── sampler.py             # which windows count, which comes next
-│   └── tiles.py               # a window's imagery: reused, or fetched into the tool's own directory
+│   ├── tiles.py               # a window's imagery: reused, or fetched into the tool's own directory
+│   ├── project.py             # the above, set up from params.yaml; what changed under a label
+│   └── server.py              # the labeling page's local JSON API (page: viz/occlusion_labeler.py)
 ├── sim/                       # offline only: true tracks, camera frames, segmentation sources
 ├── scene_graph/
 │   ├── predict.py             # N1
@@ -488,6 +490,8 @@ gets a row.
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
 | Which blocks carry a held-out window, their order and ring | `segmentation/windows.py` (`is_window_block`, `window_rank`, `check_margin`) | calibration windows (`select_windows`), occlusion labeling (`windows_in_aoi`) |
 | Which CSJ rows and junctions a window shows, their outline and covered share; width class; state cut-offs | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
+| Stitching a window's tiles into one image | `segmentation/windows.py` `stitch_tiles` | calibration, labeling page |
+| Window imagery as JPEG; a basemap that zooms to it | `viz/window_imagery.py` | feature map, labeling page |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
@@ -749,6 +753,18 @@ class Sampler {
   +progress(unavailable) List~GroupProgress~
   +needed(progress, unavailable) List
 }
+class LabelingProject {
+  +load(params_path) LabelingProject
+  +sampler() Sampler
+  +fresh_label(vintage, block) WindowLabel
+  +changes(label) List
+}
+class LabelingApp {
+  +overview() dict
+  +window(vintage, block, repeat) dict
+  +save(body) dict
+  +download(windows) dict
+}
 class LabelImagery {
   +window(site) WindowTiles
   +fetch(client, site) int
@@ -823,6 +839,10 @@ Sampler ..> WindowSite : in hash order
 Sampler ..> WindowLabel : counts states of
 Sampler ..> RateModel : stopping rule, forecast
 LabelImagery ..> WindowSite : tiles of
+LabelingProject *-- LabelStore
+LabelingProject *-- LabelImagery : one per vintage
+LabelingProject --> Sampler : creates
+LabelingApp --> LabelingProject : serves to the page
 WindowGroundTruth ..> CalibrationWindow : labels
 WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry

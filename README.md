@@ -336,8 +336,15 @@ Open `out/segmentation/viz/report.html` for the one-page run summary and
 checks. See [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) -
 including its "Status" section for the run order on a GPU machine.
 
-### Phase 3: hand-labeled road occlusion (page not built yet)
+### Phase 3: hand-labeled road occlusion
 
 `scripts/count_occlusion_groups.py --fetch-streets` reports how many held-out windows and street rows
 are available to label, per road width class; `scripts/fetch_occlusion_imagery.py` then downloads their
-imagery in batches. See [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md).
+imagery in batches (the page can do that too). Set `occlusion_labels.width_class_edges_m` in
+`params.yaml`, then start the labeling page and open the address it prints:
+
+```
+uv run python scripts/label_occlusion.py --params params.yaml
+```
+
+See [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md).

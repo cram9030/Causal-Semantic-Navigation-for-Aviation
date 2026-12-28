@@ -561,6 +561,21 @@ def iter_window_tiles(window: CalibrationWindow, imagery_dir: Path) -> Iterator[
             yield rec, rgb, transform
 
 
+def stitch_tiles(bounds: Bounds, tiles: Sequence[tuple[np.ndarray, Affine]]) -> tuple[WindowGrid, np.ndarray, np.ndarray]:
+    """``(rgb, transform)`` tiles pasted onto one window: its grid, ``(H, W, 3)`` RGB and coverage mask.
+
+    ``bounds`` WGS84 degrees. Hairline gaps between tiles are closed; missing tiles stay black and uncovered.
+    """
+    grid = window_grid(bounds, [(t.a, t.e) for _, t in tiles])
+    image = np.zeros((grid.height, grid.width, 3), dtype=np.uint8)
+    covered = np.zeros(grid.shape, dtype=bool)
+    for rgb, transform in tiles:
+        written = paste_nearest(image, grid.transform, rgb, transform)
+        if written is not None:
+            covered[written] = True
+    return grid, image, fill_seam_gaps(covered, image)
+
+
 # ----------------------------------------------------------------------------- ground truth
 
 

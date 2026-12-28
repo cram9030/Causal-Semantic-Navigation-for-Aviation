@@ -88,7 +88,7 @@ src/csnav/
   segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
                         (N3 Stage A) and its scoring against CSJ geometry
   occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
-                        data (docs/occlusion_labeling.md; the labeling page is planned)
+                        data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
   sim/                  offline only: simulated tracks, camera frames, segmentation sources
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         (planned) N4 match with DoWhy-GCM, N5 localization and integrity, filter loop

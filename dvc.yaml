@@ -665,6 +665,7 @@ stages:
       - src/csnav/viz/segmentation_view.py
       - src/csnav/viz/static/window_selector.js
       - src/csnav/viz/style.py
+      - src/csnav/viz/window_imagery.py
       - src/csnav/viz/window_selector.py
       - ${segmentation.output.models_dir}/best.pt
       - ${segmentation.output.manifest}
