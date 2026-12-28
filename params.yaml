@@ -452,3 +452,19 @@ occlusion_labels:
   # Narrow | medium | wide boundaries on the recorded curb-to-curb width (meters).
   # null until chosen from scripts/count_occlusion_groups.py's output.
   width_class_edges_m: null
+  # Covered share of the outline: below the first = clear, from the second = hidden, between = partial.
+  # Polygons are stored, so changing these needs no relabeling.
+  state_cutoffs: [0.15, 0.75]
+  labels_dir: annotations/occlusion           # tracked by git: hand-made, cannot be regenerated
+  imagery_dir: data/occlusion_labels/imagery  # tiles fetched for labeling only; never fetch_imagery's output
+  min_window_coverage: 0.98     # a window with less imagery is skipped, visibly
+  tile_estimate_kb: 90          # size on disk of one tile, for the estimate shown before a fetch
+  # When a group (vintage x width class) has enough rows (csnav.occlusion_labels.statistics).
+  precision:
+    target_half_width: 0.10     # widest interval of the three states, +-
+    ci: 0.9
+    min_windows: 8
+    min_rows_per_state: null    # e.g. 15 to also require that many clear, partial and hidden rows
+    prior_alpha: 1.0            # Dirichlet prior on the rates
+    rho_prior: [1.0, 3.0]       # Beta prior on how alike rows in one window are
+    unsure_warn_share: 0.10

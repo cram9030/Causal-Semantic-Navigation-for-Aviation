@@ -1,0 +1,140 @@
+"""Which window to label next, and which labeled windows count toward each group.
+
+A group is a hold-out vintage and a width class. Its sample is the unbroken run,
+in the hash order of `csnav.segmentation.windows`, of windows that contain it,
+cut at the first point where the stopping rule holds. Nothing here looks at an
+image or a model output: only the hash order and the widths CSJ records.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
+
+from csnav.data.street_topology import StreetRules
+from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, OcclusionLabelConfig, width_class
+from csnav.occlusion_labels.rows import StreetIndex, lies_in_earlier_window, window_rows
+from csnav.occlusion_labels.statistics import Forecast, RateModel, RatePosterior, forecast, stopping_point
+from csnav.occlusion_labels.storage import RowState, WindowLabel
+from csnav.segmentation.config import SplitConfig
+from csnav.segmentation.windows import WindowSite, earlier_neighbours, windows_in_aoi
+
+Block = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class PlannedWindow:
+    """A window in sampling order: its site, counted rows per width class, and rows counted in an earlier window."""
+
+    site: WindowSite
+    rows_per_class: Counter
+    repeated: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GroupProgress:
+    """One group's standing. ``counts`` is one ``(clear, partial, hidden)`` triple per window of its sample.
+
+    ``unsure`` and ``not_there`` rows are left out of ``counts``. ``forecast``
+    is ``None`` for a finished group.
+    """
+
+    vintage: str
+    width_class: str
+    counts: tuple[tuple[int, int, int], ...]
+    posterior: RatePosterior
+    done: bool
+    unsure: int
+    not_there: int
+    forecast: Forecast | None
+
+    @property
+    def unsure_share(self) -> float:
+        """Unsure rows over all rows that exist (0-1)."""
+        total = sum(self.posterior.rows) + self.unsure
+        return self.unsure / total if total else 0.0
+
+
+def plan_windows(config: OcclusionLabelConfig, split: SplitConfig, index: StreetIndex,
+                 rules: StreetRules) -> list[PlannedWindow]:  # fmt: skip
+    """Every window of the labeling AOI in sampling order, with the groups it can serve."""
+    if config.width_class_edges_m is None:
+        raise ValueError("occlusion_labels.width_class_edges_m is not set: choose the cut-offs from "
+                         "scripts/count_occlusion_groups.py's output before labeling")  # fmt: skip
+    sites = windows_in_aoi(config.aoi, split, config.window_margin_cells, config.seed)
+    earlier = earlier_neighbours(sites)
+    planned = []
+    for site in sites:
+        found = window_rows(index.near(site.bounds), site.bounds, rules)
+        repeated = tuple(r.object_id for r in found.rows if lies_in_earlier_window(r, found.frame, earlier[site.block]))
+        classes = Counter(width_class(r.recorded_width_m, config.width_class_edges_m) for r in found.rows
+                          if r.visible_m >= config.min_visible_m and r.object_id not in repeated)  # fmt: skip
+        classes.pop(None, None)
+        planned.append(PlannedWindow(site, classes, repeated))
+    return planned
+
+
+def countable(rows: Sequence[RowState], config: OcclusionLabelConfig, name: str) -> list[RowState]:
+    """The rows of width class ``name`` that belong to the sample, unsure and ``not there`` ones included."""
+    return [r for r in rows if r.visible_m >= config.min_visible_m and not r.in_earlier_window
+            and width_class(r.recorded_width_m, config.width_class_edges_m) == name]  # fmt: skip
+
+
+class Sampler:
+    """Progress of every group and the windows still needed, from the labels on disk.
+
+    ``load(vintage, block)`` returns a label or ``None``;
+    ``unavailable[vintage]`` are the blocks without usable imagery, which are
+    passed over. Vintages are worked through one after the other, so the
+    same place is not seen in both years back to back.
+    """
+
+    def __init__(self, config: OcclusionLabelConfig, windows: Sequence[PlannedWindow], vintages: Sequence[str],
+                 load: Callable[[str, Block], WindowLabel | None]) -> None:  # fmt: skip
+        self.config, self.windows, self.vintages = config, list(windows), tuple(vintages)
+        self.model = RateModel(config.precision)
+        self._load = load
+
+    def group(self, vintage: str, name: str, unavailable: Collection[Block] = ()) -> GroupProgress:
+        """Replay one group's queue up to its first unfinished window or its stopping point."""
+        queue = [w for w in self.windows if w.rows_per_class[name] and w.site.block not in unavailable]
+        counts, unsure, missing = [], [], []
+        for window in queue:
+            label = self._load(vintage, window.site.block)
+            if label is None or label.status != "done":
+                break
+            rows = countable(label.states(self.config.state_cutoffs)[0], self.config, name)
+            tally = Counter(r.state for r in rows if not r.unsure and not r.not_there)
+            counts.append(tuple(tally[s] for s in STATES))
+            unsure.append(sum(r.unsure and not r.not_there for r in rows))
+            missing.append(sum(r.not_there for r in rows))
+        stop = stopping_point(self.model, counts)
+        ahead = None
+        if stop is None:
+            ahead = forecast(self.model, counts, [w.rows_per_class[name] for w in queue[len(counts):]])
+        used = counts[:stop]
+        return GroupProgress(vintage, name, tuple(used), self.model.posterior(used), stop is not None,
+                             sum(unsure[:stop]), sum(missing[:stop]), ahead)  # fmt: skip
+
+    def progress(self, unavailable: dict[str, Collection[Block]] | None = None) -> list[GroupProgress]:
+        """All groups, by vintage and width class."""
+        blocked = unavailable or {}
+        return [self.group(v, name, blocked.get(v, ())) for v in self.vintages for name in WIDTH_CLASSES]
+
+    def needed(self, progress: Sequence[GroupProgress], unavailable: dict[str, Collection[Block]] | None = None,
+               limit: int | None = None) -> list[tuple[str, PlannedWindow]]:  # fmt: skip
+        """Windows the unfinished groups still need, in the order to label them; the first is the next one."""
+        out: list[tuple[str, PlannedWindow]] = []
+        for vintage in self.vintages:
+            blocked = (unavailable or {}).get(vintage, ())
+            open_classes = [g.width_class for g in progress if g.vintage == vintage and not g.done]
+            for window in self.windows:
+                if limit is not None and len(out) >= limit:
+                    return out
+                if window.site.block in blocked or not any(window.rows_per_class[c] for c in open_classes):
+                    continue
+                label = self._load(vintage, window.site.block)
+                if label is None or label.status != "done":
+                    out.append((vintage, window))
+        return out

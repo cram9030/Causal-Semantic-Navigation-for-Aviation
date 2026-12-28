@@ -196,8 +196,12 @@ src/csnav/
 │   ├── feature_errors.py      # Stage A on true and predicted masks, against the reference
 │   └── feature_calibration.py # width records and summary
 ├── occlusion_labels/          # hand-labeled road occlusion: evaluation data only (docs/occlusion_labeling.md)
-│   ├── config.py              # settings, width classes
-│   └── rows.py                # the CSJ rows and junctions a window shows
+│   ├── config.py              # settings, width classes, states
+│   ├── rows.py                # the CSJ rows and junctions a window shows, outlines, covered share
+│   ├── statistics.py          # rates per group, stopping rule, forecast (numbers only)
+│   ├── storage.py             # one JSON file per window and vintage, replaced atomically
+│   ├── sampler.py             # which windows count, which comes next
+│   └── tiles.py               # a window's imagery: reused, or fetched into the tool's own directory
 ├── sim/                       # offline only: true tracks, camera frames, segmentation sources
 ├── scene_graph/
 │   ├── predict.py             # N1
@@ -483,7 +487,7 @@ gets a row.
 | The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
 | Which blocks carry a held-out window, their order and ring | `segmentation/windows.py` (`is_window_block`, `window_rank`, `check_margin`) | calibration windows (`select_windows`), occlusion labeling (`windows_in_aoi`) |
-| Which CSJ rows and junctions a window shows; width class | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
+| Which CSJ rows and junctions a window shows, their outline and covered share; width class; state cut-offs | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
@@ -721,6 +725,33 @@ class WindowSite {
 class occlusion_rows {
   <<module>>
   +window_rows(streets, bounds, rules) WindowRows
+  +row_outline(found, row, shift_m) Polygon
+  +covered_share(outline, covering) float
+}
+class WindowLabel {
+  +str vintage
+  +Tuple block
+  +List polygons
+  +List rows
+  +List junctions
+  +str status
+  +states(cutoffs) States
+}
+class LabelStore {
+  +load(vintage, block) WindowLabel
+  +save(label)
+}
+class RateModel {
+  +posterior(counts) RatePosterior
+  +is_done(posterior) bool
+}
+class Sampler {
+  +progress(unavailable) List~GroupProgress~
+  +needed(progress, unavailable) List
+}
+class LabelImagery {
+  +window(site) WindowTiles
+  +fetch(client, site) int
 }
 class WindowRows {
   +List rows
@@ -786,6 +817,12 @@ features --> FrameObservation : creates
 occlusion_rows ..> WindowSite : over the bounds of
 occlusion_rows ..> street_topology : junction circles (owner)
 occlusion_rows --> WindowRows : creates
+WindowLabel ..> occlusion_rows : covered shares (owner)
+LabelStore --> WindowLabel : reads and writes
+Sampler ..> WindowSite : in hash order
+Sampler ..> WindowLabel : counts states of
+Sampler ..> RateModel : stopping rule, forecast
+LabelImagery ..> WindowSite : tiles of
 WindowGroundTruth ..> CalibrationWindow : labels
 WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry

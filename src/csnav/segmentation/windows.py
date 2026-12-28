@@ -204,6 +204,18 @@ def windows_in_aoi(aoi: Bounds, cfg: SplitConfig, margin_cells: int, seed: int) 
     return sorted(sites, key=lambda site: (site.rank, site.block))
 
 
+def earlier_neighbours(sites: Sequence[WindowSite]) -> dict[tuple[int, int], list[Bounds]]:
+    """Per block, the bounds of the windows before it in ``sites`` that share ground with it."""
+    seen: dict[tuple[int, int], WindowSite] = {}
+    out = {}
+    for site in sites:
+        r, c = site.block
+        near = (seen.get((r + i, c + j)) for i in (-1, 0, 1) for j in (-1, 0, 1))
+        out[site.block] = [n.bounds for n in near if n is not None and _overlaps(n.cells, site.cells)]
+        seen[site.block] = site
+    return out
+
+
 def select_windows(
     manifest: str | Path,
     cfg: SplitConfig,

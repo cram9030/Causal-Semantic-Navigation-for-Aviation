@@ -1,8 +1,17 @@
 # Labeling road occlusion by hand
 
-**Status: design, waiting for review.** Built so far: the sampling order, the row geometry and the
-script that counts what is available (§2). The statistics module, storage, tool and feature-map layer
-follow once §9 is answered.
+**Status (2026-12-28).** Built and tested: the sampler, row geometry, covered shares, storage, statistics
+and batched imagery fetching (steps 1-2). Not built: the labeling page (step 3, waits for §9), then the
+feature-map layer and the DVC summary stage (step 4).
+
+| Module (`src/csnav/occlusion_labels/`) | Holds |
+|---|---|
+| `config.py` | settings, width classes, states |
+| `rows.py` | rows and junctions of a window, outlines, covered share |
+| `statistics.py` | the model, stopping rule, forecast, agreement; plain numbers only |
+| `storage.py` | label files |
+| `sampler.py` | group samples, next window |
+| `tiles.py` | finding and fetching a window's imagery |
 
 **Purpose.** The slice causal model gives every CSJ row in view (one record of CSJ Streets, keyed by
 `OBJECTID`) a hidden occlusion state: `clear`, `partial` or `hidden`. Its prior is set by hand today.
@@ -23,7 +32,7 @@ order and the runtime path is barred from it, so `tests/test_architecture.py` fa
 | Counted row | At least `min_visible_m` (10 m) of centerline in the window, outside junction circles. Rows merged into one road in the labels stay separate |
 | Group | Vintage x width class of the recorded curb-to-curb width. Rows without a recorded width are in no group and are listed separately |
 | A group's sample | The windows containing that group, in hash order, without gaps, up to the first point where the stopping rule holds |
-| Next window | The first in hash order that an unfinished group still needs |
+| Next window | The first in hash order that an unfinished group still needs, one vintage after the other, so the same place is not seen in both years back to back |
 
 Details that keep the rates unbiased:
 
@@ -70,8 +79,8 @@ more from the server.
 | 100 | about 1.6 GB |
 | 597 (every window) | about 10 GB |
 
-Tiles are fetched in small batches as labeling advances, with the size shown first, into a directory of
-their own. The probe replaces this estimate with measured sizes.
+`scripts/fetch_occlusion_imagery.py --windows 20` shows the size of the next batch, and downloads it when
+`--yes` is added. Tiles already on disk are reused; new ones go to a directory of their own. The probe replaces this estimate with measured sizes.
 
 ## 3. Width classes (proposed)
 
@@ -119,7 +128,7 @@ update. ρ = 0 is the plain Dirichlet over pooled rows; ρ = 1 means rows in one
 group has at least 8 windows. An interval near 0 % or 100 % is lopsided, so its width is what is tested.
 
 **Does a "90 %" interval hold the truth 90 % of the time, when labeling stops as soon as it looks good?**
-A prototype, 1000 simulated labeling runs per line, averaged over the three states:
+A prototype, 1000 simulated labeling runs per line, averaged over the three states (the built version is held to this in `test_statistics.py`):
 
 | True rates | ρ | Rows per window | This model | Plain Dirichlet | Windows needed (10-90 %) | Rows |
 |---|---|---|---|---|---|---|
@@ -131,8 +140,7 @@ A prototype, 1000 simulated labeling runs per line, averaged over the three stat
 | 85 / 10 / 5 | 0.4 | 1.5 | 91 % | 88 % | 29 (18-38) | 43 |
 | 40 / 30 / 30 | 0.4 | 4 | 90 % | 70 % | 34 (28-38) | 135 |
 
-Over all 18 cases tried, this model held the truth 89-94 % of the time and the plain one 68-93 %. Step 2
-turns this into a test.
+Over all 18 cases tried, this model held the truth 89-94 % of the time and the plain one 68-93 %.
 
 **What to expect:** about 15 to 50 windows and 40 to 135 rows **per group**, more than the 35 to 70 rows
 first guessed whenever rows in a window are alike. One window often serves several groups. Classes with
@@ -165,8 +173,8 @@ image?** If not, it is covered. Never use the 2025 basemap or your memory of the
 3. **Shadow.** Not covered while you can still follow the curb or the lane markings. W Santa Clara St
    (top left) lies entirely in shadow with readable markings: **clear**. Covered only where the shadow is
    so dark that neither can be followed.
-4. **Vehicles.** Draw trucks, buses and anything else at least that large. Don't draw ordinary cars,
-   moving or parked.
+4. **Vehicles.** *(Decided.)* Every vehicle counts, moving or parked, cars included. A row of parked
+   cars may be one polygon where the gaps are shorter than a car.
 5. **Buildings, bridges, awnings, tents.** Covered wherever they hide the surface, including by the
    camera's lean.
 6. **Paint, patches, puddles, roadworks.** Not covered: the surface is visible, it only looks different.
@@ -176,9 +184,9 @@ image?** If not, it is covered. Never use the 2025 basemap or your memory of the
 9. **Map mismatch first, polygons second.** `shifted` from about 1 m, `wrong width` from about a quarter
    of the width, `not there` when no road exists in this image.
 
-**Rule 4 matters most.** Cars parked along both curbs of an 11 m street cover about 4 m of its width,
-or 36 %. If they counted, most residential streets with full curbs would be `partial`, and the state would
-measure parking. No cause is recorded, so changing this rule later means relabeling.
+**What rule 4 means for the rates.** Cars parked along both curbs of an 11 m street cover about 4 m of its
+width, or 36 %, so a residential street with full curbs is `partial`. Read `partial` as "partly covered by
+anything", parking included. No cause is recorded, so changing this rule later means relabeling.
 
 ## 7. Storage
 
@@ -196,9 +204,10 @@ in covered share. Repeats never count as samples.
 
 ## 9. To confirm before the tool is built
 
+Decided 2026-12-28: every vehicle counts as covering (§6, rule 4).
+
 1. **Counts:** the output of the command in §2.
 2. **Width classes:** 12.5 and 18.5 m, or other cut-offs after seeing the histogram (§3).
 3. **State cut-offs:** 15 % and 75 % (§4). Can still change later.
-4. **Vehicles:** only large ones, or parked and moving cars too (§6, rule 4).
-5. **Bare crowns and shadow:** the half-hidden test and the "can you follow the curb" test (§6, rules 2-3).
-6. **Shared strips:** count a row once, in the earlier window (§1).
+4. **Bare crowns and shadow:** the half-hidden test and the "can you follow the curb" test (§6, rules 2-3).
+5. **Shared strips:** count a row once, in the earlier window (§1).

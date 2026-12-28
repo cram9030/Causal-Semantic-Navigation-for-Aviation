@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cached_property
 
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
@@ -36,13 +37,15 @@ class WindowRow:
 
     ``recorded_width_m`` is ``FOCWIDTH`` in meters, ``None`` when CSJ has none;
     ``width_m`` the width it is drawn at (the default then). ``visible`` is its
-    centerline inside the window and outside every junction circle.
+    centerline inside the window and outside every junction circle;
+    ``centerline`` the whole row, beyond the window too.
     """
 
     object_id: str
     name: str | None
     recorded_width_m: float | None
     width_m: float
+    centerline: BaseGeometry
     visible: BaseGeometry
 
     @property
@@ -60,6 +63,11 @@ class WindowRows:
     rows: tuple[WindowRow, ...]
     junctions: tuple[Junction, ...]
 
+    @cached_property
+    def circles(self) -> BaseGeometry:
+        """Union of the junction circles (ENU meters)."""
+        return unary_union([junction_circle(j) for j in self.junctions])
+
     @property
     def whole_junctions(self) -> tuple[Junction, ...]:
         """The junctions whose circle lies wholly inside the window: the ones to label."""
@@ -69,6 +77,38 @@ class WindowRows:
 def junction_circle(junction: Junction) -> Polygon:
     """A junction's disc (ENU meters)."""
     return Point(junction.east, junction.north).buffer(junction.radius_m, quad_segs=32)
+
+
+def row_outline(found: WindowRows, row: WindowRow, shift_m: float = 0.0) -> BaseGeometry:
+    """The row's curb-to-curb band inside the window and outside junction circles (ENU meters).
+
+    ``shift_m`` moves it across the road first: positive to the left of the
+    direction CSJ digitized the row in, for a row drawn beside the real road.
+    """
+    line = row.centerline
+    if shift_m:
+        line = unary_union([LineString(part).offset_curve(shift_m) for part in shapes.line_parts(line)])
+    band = line.buffer(row.width_m / 2.0, cap_style="flat")
+    return band.intersection(found.window).difference(found.circles)
+
+
+def covered_share(outline: BaseGeometry, covering: BaseGeometry) -> float:
+    """Share (0-1) of ``outline``'s area under ``covering``; both ENU meters in one frame."""
+    if outline.area <= 0.0:
+        raise ValueError("the outline has no area inside the window")
+    return float(outline.intersection(covering).area / outline.area)
+
+
+def lies_in_earlier_window(row: WindowRow, frame: LocalFrame, earlier: Sequence[Bounds]) -> bool:
+    """Whether over half of the row's visible length is inside ``earlier`` windows (WGS84 bounds).
+
+    Neighbouring windows share a strip of ground; such a row is counted in the
+    window that comes first in the sampling order, and only there.
+    """
+    fresh = row.visible
+    for bounds in earlier:
+        fresh = fresh.difference(shapes.to_enu(box(*bounds), frame))
+    return fresh.length < 0.5 * row.visible_m
 
 
 class StreetIndex:
@@ -106,5 +146,5 @@ def window_rows(streets: Sequence[StreetSegment], bounds: Bounds, rules: StreetR
         width = street_width_m(segment.attributes)
         rows.append(WindowRow(object_id, street_name(segment.attributes),
                               None if width is None or width <= 0.0 else float(width),
-                              rules.road_width_m(segment.attributes), visible))  # fmt: skip
+                              rules.road_width_m(segment.attributes), line, visible))  # fmt: skip
     return WindowRows(frame, window, tuple(sorted(rows, key=lambda r: r.object_id)), junctions)

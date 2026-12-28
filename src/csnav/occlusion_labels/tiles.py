@@ -1,0 +1,95 @@
+"""Imagery for the windows being labeled: reused where it is on disk, fetched one window at a time where not.
+
+Tiles already fetched for the pipeline are read in place. New ones go to the
+labeling tool's own directory, because DVC deletes files in ``fetch_imagery``'s
+output that its run did not write. A tile the server does not have, or sends
+as one flat color, leaves an empty ``.missing`` marker so it is asked for once.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import requests
+
+from csnav.data.arcgis.client import ArcGISTileClient
+from csnav.data.arcgis.reproject import reproject_tile_to_4326
+from csnav.data.arcgis.tiles import tile_bounds, web_mercator_tile_info
+from csnav.segmentation.windows import WindowSite
+
+
+@dataclass(frozen=True)
+class WindowTiles:
+    """A window's tiles on disk; ``unfetched`` were never asked for, ``absent`` do not exist on the server."""
+
+    paths: tuple[Path, ...]
+    unfetched: tuple[tuple[int, int], ...]
+    absent: int
+
+    def usable(self, min_coverage: float) -> bool | None:
+        """Whether enough of the window has imagery; ``None`` while that still depends on unfetched tiles."""
+        total = len(self.paths) + len(self.unfetched) + self.absent
+        if len(self.paths) / total >= min_coverage:
+            return True
+        return None if (total - self.absent) / total >= min_coverage else False
+
+
+class LabelImagery:
+    """One vintage's tiles at the canonical level: ``existing_dir`` is only read, ``own_dir`` is written."""
+
+    def __init__(self, existing_dir: str | Path, own_dir: str | Path, level: int) -> None:
+        self.existing_dir, self.own_dir, self.level = Path(existing_dir), Path(own_dir), level
+        if self.existing_dir.resolve() == self.own_dir.resolve():
+            raise ValueError("labeling tiles must not be written into fetch_imagery's output")
+
+    def _name(self, row: int, col: int) -> str:
+        return f"{self.level}_{row}_{col}.tif"
+
+    def window(self, site: WindowSite) -> WindowTiles:
+        """What is on disk for a window."""
+        r0, r1, c0, c1 = site.cells
+        paths, unfetched, absent = [], [], 0
+        for row in range(r0, r1 + 1):
+            for col in range(c0, c1 + 1):
+                name = self._name(row, col)
+                found = next((p for p in (self.existing_dir / name, self.own_dir / name) if p.exists()), None)
+                if found is not None:
+                    paths.append(found)
+                elif (self.own_dir / f"{name}.missing").exists():
+                    absent += 1
+                else:
+                    unfetched.append((row, col))
+        return WindowTiles(tuple(paths), tuple(unfetched), absent)
+
+    def fetch(self, client: ArcGISTileClient, site: WindowSite) -> int:
+        """Download a window's unfetched tiles; returns the bytes written. Interrupted runs resume."""
+        self.own_dir.mkdir(parents=True, exist_ok=True)
+        info = web_mercator_tile_info(max_level=self.level)
+        written = 0
+        for row, col in self.window(site).unfetched:
+            path = self.own_dir / self._name(row, col)
+            try:
+                tile = reproject_tile_to_4326(client.fetch_tile(self.level, row, col), tile_bounds(info, self.level, row, col))
+            except requests.HTTPError as exc:
+                if exc.response is None or exc.response.status_code != 404:
+                    raise
+                tile = None
+            if tile is None or np.ptp(tile.data[:3], axis=(1, 2)).max() == 0:
+                path.with_name(path.name + ".missing").touch()
+                continue
+            part = path.with_name(path.name + ".part")
+            tile.to_geotiff(part)
+            part.replace(path)
+            written += path.stat().st_size
+        return written
+
+    def fingerprint(self, site: WindowSite) -> str:
+        """Hash of the window's tile names and contents."""
+        digest = hashlib.sha256()
+        for path in sorted(self.window(site).paths, key=lambda p: p.name):
+            digest.update(path.name.encode())
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+        return digest.hexdigest()

@@ -37,7 +37,6 @@ from pathlib import Path
 import numpy as np
 import requests
 import yaml
-from shapely.geometry import box
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
@@ -48,11 +47,10 @@ from csnav.data.arcgis.reproject import reproject_tile_to_4326  # noqa: E402
 from csnav.data.arcgis.streets import CSJStreetsClient, segments_from_geojson  # noqa: E402
 from csnav.data.arcgis.tiles import tile_bounds, web_mercator_tile_info  # noqa: E402
 from csnav.data.street_topology import StreetRules  # noqa: E402
-from csnav.geometry import shapes  # noqa: E402
 from csnav.occlusion_labels.config import WIDTH_CLASSES, OcclusionLabelConfig, width_class  # noqa: E402
-from csnav.occlusion_labels.rows import StreetIndex, window_rows  # noqa: E402
+from csnav.occlusion_labels.rows import StreetIndex, lies_in_earlier_window, window_rows  # noqa: E402
 from csnav.segmentation.config import load_params  # noqa: E402
-from csnav.segmentation.windows import query_pad_degrees, windows_in_aoi  # noqa: E402
+from csnav.segmentation.windows import earlier_neighbours, query_pad_degrees, windows_in_aoi  # noqa: E402
 
 FOOT_M = 0.3048
 #: "Windows to open" is reported for these numbers of windows per class.
@@ -93,29 +91,19 @@ def fetch_streets(cfg: OcclusionLabelConfig, streets: dict, output: Path) -> Non
 def collect(sites, index: StreetIndex, rules: StreetRules, min_visible_m: float) -> tuple[list[list[dict]], list[int]]:
     """Per window, in sampling order: its counted rows, and its number of whole junctions."""
     windows, junctions = [], []
-    earlier: dict[tuple[int, int], tuple] = {}
+    earlier = earlier_neighbours(sites)
     for site in sites:
         found = window_rows(index.near(site.bounds), site.bounds, rules)
-        r, c = site.block
-        shared = [shapes.to_enu(box(*earlier[b]), found.frame)
-                  for b in ((r + i, c + j) for i in (-1, 0, 1) for j in (-1, 0, 1)) if b in earlier]  # fmt: skip
-        earlier[site.block] = site.bounds
-        rows = []
-        for row in found.rows:
-            if row.visible_m < min_visible_m:
-                continue
-            fresh = row.visible
-            for other in shared:
-                fresh = fresh.difference(other)
-            rows.append({"width_m": row.recorded_width_m, "repeat": fresh.length < 0.5 * row.visible_m})
-        windows.append(rows)
+        windows.append([
+            {"width_m": r.recorded_width_m, "repeat": lies_in_earlier_window(r, found.frame, earlier[site.block])}
+            for r in found.rows if r.visible_m >= min_visible_m])  # fmt: skip
         junctions.append(len(found.whole_junctions))
     return windows, junctions
 
 
 def tabulate(windows: list[list[dict]], edges: tuple[float, float]) -> dict:
     """Windows and rows per width class for one pair of cut-offs, and windows to open per target."""
-    per_window = [Counter(width_class(r["width_m"], edges) for r in rows) for rows in windows]
+    per_window = [Counter(width_class(r["width_m"], edges) for r in rows if not r["repeat"]) for rows in windows]
     classes = {}
     for name in WIDTH_CLASSES:
         counts = [c[name] for c in per_window if c[name]]

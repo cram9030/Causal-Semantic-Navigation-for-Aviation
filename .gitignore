@@ -14,3 +14,5 @@ out/
 models/
 # Real imagery committed for the tests
 !tests/fixtures/san_jose_imagery/**/*.tif
+# Half-written label files (csnav.occlusion_labels.storage)
+annotations/**/*.part
