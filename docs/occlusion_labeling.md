@@ -116,7 +116,47 @@ Polygons are stored, so both cut-offs can change without relabeling.
 
 ## 5. When a group is done
 
-**Model.** For window *w* of a group, with *n_w* counted rows:
+**In short.** For each group (one vintage and one road width class) we want three numbers: how often its roads
+are clear, partial and hidden. Labels from a sample of windows give an estimate and a range around it.
+Labeling a group stops once that range is narrow enough. The one complication is that roads in the same window
+tend to look alike, so 80 rows from 20 windows tell us less than 80 rows from 80 places. The method below
+measures how alike they are and widens the range to match.
+
+The settings named here are under `occlusion_labels.precision` in `params.yaml`; the code is `statistics.py`
+and `sampler.py`.
+
+### 5.1 What goes in
+
+Each window of a group's sample (§1) contributes one line: its number of clear, partial and hidden rows in
+that width class, for example `(2, 1, 1)`. Left out of those counts:
+
+| Row | Why | Still reported |
+|---|---|---|
+| under `min_visible_m` in view | too little to judge | no |
+| already counted in an earlier window | one road, one count | no |
+| marked unsure | no state to count | yes, with a warning above `unsure_warn_share` (10 %) |
+| map error with no usable outline (§6, rule 9) | a share of the wrong outline means nothing | yes |
+
+A window whose rows are all left out stays in the sample but adds no information, and does not count toward
+the minimum number of windows.
+
+### 5.2 Why rows cannot simply be added up
+
+A leafy street shades every row in its window, and one image shows one season. If the first row in a window is
+hidden, the next probably is too. Here are two made-up groups with **the same totals**: 20 windows of 4 rows,
+40 clear, 20 partial, 20 hidden.
+
+| | Rows in each window | ρ found | Clear | Partial | Hidden | Precision | Done? |
+|---|---|---|---|---|---|---|---|
+| Mixed | `(2, 1, 1)` in all 20 | 0.03 | 49 % (40-58) | 26 % (18-34) | 26 % (18-34) | ±9 | yes |
+| Alike | `(4, 0, 0)` in 10, `(0, 4, 0)` in 5, `(0, 0, 4)` in 5 | 0.89 | 49 % (32-66) | 26 % (12-41) | 26 % (12-41) | ±17 | no |
+
+In the second group each window really gives one answer, repeated four times. Adding up its rows (a "plain
+Dirichlet") would claim ±9 for both.
+
+### 5.3 The model
+
+It is a hierarchical Dirichlet-multinomial. For window *w* with *n_w* counted rows:
 
 ```
 rates    p   ~ Dirichlet(1, 1, 1)              clear, partial, hidden
@@ -125,14 +165,66 @@ window   θ_w ~ Dirichlet(p · (1/ρ - 1))        this window's own rates
 counts   k_w ~ Multinomial(n_w, θ_w)
 ```
 
-θ_w is integrated out exactly and (p, ρ) is evaluated on a grid: no sampling noise, and milliseconds per
-update. ρ = 0 is the plain Dirichlet over pooled rows; ρ = 1 means rows in one window are copies.
+- **p** is the answer: the group's three rates, which add up to 1.
+- **θ_w** says that every window has rates of its own, scattered around p. A leafy window has a high hidden
+  rate, an open one a low rate.
+- **ρ** (rho, 0 to 1) sets how far they scatter. It is the correlation between two rows of one window. At 0
+  every window has the group's rates and rows are independent; at 1 all rows in a window are copies.
+- **k_w** is what was labeled.
 
-**Rule.** Done when the widest of the three 90 % intervals is at most 20 points wide (±10) **and** the
-group has at least 8 windows. An interval near 0 % or 100 % is lopsided, so its width is what is tested.
+ρ is not a setting: it is estimated from the labels together with p. As a rule of thumb, *n* rows in one
+window are worth *n* / (1 + (*n* - 1) ρ) independent ones. At ρ = 0.4, 4 rows are worth 1.8. That is why
+another window helps more than more rows in the same one.
 
-**Does a "90 %" interval hold the truth 90 % of the time, when labeling stops as soon as it looks good?**
-A prototype, 1000 simulated labeling runs per line, averaged over the three states (the built version is held to this in `test_statistics.py`):
+**Starting assumptions (priors).** Before any label, every mix of the three rates is equally likely
+(`prior_alpha: 1`), which weighs about as much as three rows. For ρ, low to moderate values are more likely
+than high ones (`rho_prior: [1, 3]`, average 0.25). Neither decides the result: on a made-up group of 20
+windows and 80 rows, Beta(1, 1) or Beta(1, 9) for ρ, or 0.5 or 2 for `prior_alpha`, moved no rate by more than
+about 1 point and left the precision between ±10.3 and ±10.9.
+
+### 5.4 From the model to an estimate and an interval
+
+1. List every combination of p (steps of 1 %) and ρ (steps of 5 %).
+2. For each one, work out how probable the labeled counts would be. θ_w never has to be guessed: it is
+   averaged over by an exact formula.
+3. Multiply by the priors and scale the results to add up to 1. This is the posterior: how plausible each
+   combination is, given the labels.
+4. For each state, the **estimate** is the average rate. The **90 % interval** (`ci`) runs from the 5 % point
+   to the 95 % point.
+
+There is no random sampling in this, so the same labels always give the same numbers, in milliseconds.
+
+**How to read it.** "Hidden 26 % (18-34)" means: given these labels and this model, the group's hidden rate is
+between 18 % and 34 % with 90 % probability. It is a statement about the group, not about one window or one
+road, and it holds for each state separately, not for all three at once.
+
+### 5.5 The stopping rule
+
+A group is done when all of these hold:
+
+- **Precise enough.** Precision is half the width of the widest of the three intervals, and must be at most
+  ±10 points (`target_half_width`). Near 0 % or 100 % an interval is lopsided, so its width is tested, not its
+  distance from the estimate.
+- **Enough windows.** At least 8 with a usable row (`min_windows`). A handful of windows cannot show how alike
+  rows are, and a lucky start would look certain.
+- **Enough of each state,** only if `min_rows_per_state` is set (off by default).
+
+For example, 8 windows of 6 clear rows each are just enough: clear 92 % (79-99), ±9.9.
+
+**Which windows count.** Windows are taken in the fixed order of §1. After each one the rule is checked, and
+the sample ends at the first window where it holds. Three things follow:
+
+- Windows finished out of order wait until the gap before them is filled.
+- Windows after the stopping point, opened for another group, are not used for this one. Otherwise the amount
+  of data would depend on what the other groups needed.
+- The replay runs again whenever labels change, so correcting a label can move the stopping point or reopen a
+  finished group.
+
+### 5.6 Does a "90 %" interval hold the truth 90 % of the time?
+
+Stopping as soon as the numbers look good could favour lucky samples. This was tested by simulation: choose
+true rates and a true ρ, invent labels from them, apply the stopping rule, and check whether the interval
+holds the true rate. Each line is 1000 such runs, and the percentages are averaged over the three states.
 
 | True rates | ρ | Rows per window | This model | Plain Dirichlet | Windows needed (10-90 %) | Rows |
 |---|---|---|---|---|---|---|
@@ -144,23 +236,51 @@ A prototype, 1000 simulated labeling runs per line, averaged over the three stat
 | 85 / 10 / 5 | 0.4 | 1.5 | 91 % | 88 % | 29 (18-38) | 43 |
 | 40 / 30 / 30 | 0.4 | 4 | 90 % | 70 % | 34 (28-38) | 135 |
 
-Over all 18 cases tried, this model held the truth 89-94 % of the time and the plain one 68-93 %.
+Over all 18 cases tried, this model held the truth 89-94 % of the time and the plain one 68-93 %. In the third
+line, the plain model's "90 %" interval misses the truth about one time in three.
 
-**What to expect:** about 15 to 50 windows and 40 to 135 rows **per group**, more than the 35 to 70 rows
-first guessed whenever rows in a window are alike. One window often serves several groups. Classes with
-few rows per window (probably the wide roads) need the most windows.
+The table comes from a prototype made before labeling. `test_statistics.py` repeats two of its settings on the
+built code with 250 runs each, and fails if coverage leaves 85-96 %. The simulated labels follow the model's
+own assumptions, so this checks the method and the stopping rule, not whether real windows behave like that.
 
-**Also reported:**
-- windows still needed, as a range, by simulating the next windows in the queue with their real row counts;
-- if the queue would run out first, a warning with the precision it would reach;
-- rows found per state, with an optional `min_rows_per_state` (off by default);
-- unsure rows (left out of the rates, warning above 10 %) and map errors (left out, counted). The forecast
-  assumes as many coming rows will be lost to these as so far;
-- intersection rates per vintage, which never hold up the six groups.
+**What to expect:** about 15 to 50 windows and 40 to 135 rows **per group**. One window often serves several
+groups. Classes with few rows per window (probably the wide roads) need the most windows.
 
-**One limit.** The model's rate is that of a typical window. If windows with many rows are
-systematically more or less occluded, it differs from the plain share of rows. The summary gives both, so
-a gap is visible.
+### 5.7 The forecast of windows still needed
+
+For an unfinished group, the page simulates 100 possible futures:
+
+1. Draw rates and ρ from the current posterior.
+2. Invent labels for the windows next in the queue. Their real row counts are used, reduced by the share of
+   rows lost to unsure and map errors so far.
+3. Find where the stopping rule would first hold.
+
+The range shown runs from the 10 % to the 90 % point of those 100 answers. If the queue would run out first,
+the page warns and gives the precision it would reach. Early forecasts are rough, and get better with labels.
+The forecast never affects the estimates or the stopping rule.
+
+### 5.8 Intersections and pooled numbers
+
+- **Intersections** use the same model, one group per vintage. They are reported but never hold up the six
+  road groups, so their precision may miss the target.
+- **Pooled over vintages:** the two vintages show the same places, so a place's rows from both are added into
+  one line and count as one window. Pooled numbers have no stopping rule of their own.
+
+### 5.9 What the intervals do not cover
+
+- **Labeling mistakes.** The model takes every state as correct. Repeats (§8) measure consistency separately.
+- **Rows left out.** If hidden roads are marked unsure more often than clear ones, the hidden rate comes out
+  too low. Hence the warning on the unsure share.
+- **Similar neighbouring windows.** Rows within a window may be alike, but windows are treated as independent.
+  Adjacent ones can share a street's trees, which would make the intervals somewhat too narrow.
+- **Other places and seasons.** The rates describe the pilot area in these two vintages, at native image
+  resolution.
+- **Typical window or typical row.** The model estimates the rate of a typical window. If windows with many
+  rows are more or less occluded than others, that differs from the plain share of rows. An extreme example:
+  15 windows of 3 clear rows and 3 windows of 20 hidden rows give a hidden rate of 18 %, though 57 % of all
+  rows are hidden. The summary (§11) gives both numbers; where they are far apart, look at the windows before
+  using either as a prior.
+
 
 ## 6. Labeling rules (proposed)
 
