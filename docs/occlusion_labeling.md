@@ -153,7 +153,8 @@ few rows per window (probably the wide roads) need the most windows.
 - windows still needed, as a range, by simulating the next windows in the queue with their real row counts;
 - if the queue would run out first, a warning with the precision it would reach;
 - rows found per state, with an optional `min_rows_per_state` (off by default);
-- unsure rows (left out of the rates, warning above 10 %) and `not there` rows (left out, counted);
+- unsure rows (left out of the rates, warning above 10 %) and map errors (left out, counted). The forecast
+  assumes as many coming rows will be lost to these as so far;
 - intersection rates per vintage, which never hold up the six groups.
 
 **One limit.** The model's rate is that of a typical window. If windows with many rows are
@@ -184,8 +185,11 @@ image?** If not, it is covered. Never use the 2025 basemap or your memory of the
 7. **Precision.** About half a meter at the road's edge is enough. Outside the outlines it doesn't matter.
 8. **Unsure.** When you can't tell whether the surface is visible, not when the share is merely near a
    cut-off. Add a note.
-9. **Map mismatch first, polygons second.** `shifted` from about 1 m, `wrong width` from about a quarter
-   of the width, `not there` when no road exists in this image.
+9. **Map outline first, polygons second.** `shifted` from about 1 m: move the outline, and the row counts.
+   Left out of the rates, because a share of the wrong outline means nothing: `wrong width` from about a
+   quarter of the width, `wrong shape` when moving it sideways does not make it fit, `not there` when no
+   road exists in this image. An intersection whose circle is in the wrong place is left out too.
+   *(Changed 2026-12-30: `wrong width` rows used to count.)*
 
 **What rule 4 means for the rates.** Cars parked along both curbs of an 11 m street cover about 4 m of its
 width, or 36 %, so a residential street with full curbs is `partial`. Read `partial` as "partly covered by
@@ -230,7 +234,8 @@ listens on this machine only. Ctrl+C stops it.
 
 **Map view.** Every window of the labeling area by status, the next one marked, filters by vintage, status
 and road width, the CSJ centerlines and junction circles, and the progress of every group. Each vintage shows the
-windows done and about how many are still to go, here and in the labeling view. Imagery is
+windows done and about how many are still to go, here and in the labeling view, which also shows
+each group's precision against the target. Imagery is
 downloaded only when a button is pressed, `fetch_batch_windows` at a time, with the estimated size on it.
 
 **Labeling view.** The window's own imagery over the 2025 basemap, the CSJ outlines, the polygons, and a list
@@ -242,7 +247,7 @@ reopened. No segmenter output is shown anywhere.
 |---|---|---|---|
 | D | draw | R | hide or show the CSJ roads |
 | Enter, double click | close the polygon | I | this vintage's imagery or the 2025 basemap |
-| Backspace, Delete | last point, or selected polygon | U | selected road unsure |
+| Backspace, Delete | last point, or selected polygon | E, U | selected road: map error, unsure |
 | Esc | drop the draft, stop drawing | W | window done |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo | N, M | next window, back to the map |
 

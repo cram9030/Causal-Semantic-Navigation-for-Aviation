@@ -21,6 +21,7 @@ from csnav.occlusion_labels.project import LabelingProject
 from csnav.occlusion_labels.sampler import INTERSECTIONS, Sampler, repeat_report, repeats_due
 from csnav.occlusion_labels.server import LabelingApp, RequestError, make_server
 from csnav.occlusion_labels.statistics import Forecast
+from csnav.occlusion_labels.storage import LabeledWindow, RowState
 from csnav.viz.window_imagery import encode_jpeg
 
 
@@ -34,7 +35,7 @@ def body(win: dict, **edit) -> dict:
     decisions = {
         "polygons": win["polygons"], "status": win["status"],
         "rows": {r["id"]: {k: r[k] for k in ("mismatch", "shift_m", "unsure", "note")} for r in win["rows"]},
-        "junctions": {j["id"]: {k: j[k] for k in ("unsure", "note")} for j in win["junctions"]},
+        "junctions": {j["id"]: {k: j[k] for k in ("map_error", "unsure", "note")} for j in win["junctions"]},
     }  # fmt: skip
     return {k: win[k] for k in ("vintage", "block", "repeat", "version")} | {"edit": decisions | edit}
 
@@ -227,3 +228,32 @@ def test_remaining_counts_a_shared_window_once(project):
     assert sampler.remaining("v2026", [group("narrow", 2, 4), group("wide", 1, 3)]) == (2, 5)
     assert sampler.remaining("v2026", [group("narrow", 2, None), group("wide", 1, 3)]) == (2, None)
     assert sampler.remaining("v2016", [group("narrow", 2, 4)]) == (0, 0)
+
+
+def test_map_errors_are_left_out_and_counted(app):
+    (block,) = app.project.windows
+    win = app.window("v2026", block)
+    edit = body(win)["edit"]
+    edit["rows"]["35357"]["mismatch"], edit["rows"]["35562"]["mismatch"] = "wrong width", "wrong shape"
+    edit["junctions"]["29385+35562+35618"]["map_error"] = True
+    saved = app.save(body(win, rows=edit["rows"], junctions=edit["junctions"], polygons=[west(win, 1.0)], status="done"))
+    assert {r["id"] for r in saved["rows"] + saved["junctions"] if r["map_error"]} == {"35357", "35562", "29385+35562+35618"}
+    after = app.overview()
+    medium = next(g for g in after["groups"] if (g["vintage"], g["width_class"]) == ("v2026", "medium"))
+    assert (medium["rows"]["hidden"], medium["map_errors"]) == (4, 2)
+    assert (after["intersections"][0]["rows"]["hidden"], after["intersections"][0]["map_errors"]) == (3, 1)
+
+
+def test_forecast_allows_for_rows_lost_to_map_errors(project):
+    (window,) = project.windows.values()
+    windows = [dataclasses.replace(window, site=dataclasses.replace(window.site, block=(0, i)),
+                                   rows_per_class=Counter(narrow=4)) for i in range(150)]  # fmt: skip
+
+    def left(errors):
+        rows = [RowState(str(i), 0.0, "clear" if i else "hidden", False, i >= 4 - errors, False, 8.0, 50.0, None)
+                for i in range(4)]  # fmt: skip
+        done = LabeledWindow("done", "", tuple(rows), ())
+        sampler = Sampler(project.config, windows, ["v2026"], lambda v, b: done if b[1] < 4 else None)
+        return sampler.group("v2026", "narrow").forecast.high
+
+    assert left(2) > left(0)

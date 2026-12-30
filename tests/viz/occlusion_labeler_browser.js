@@ -19,7 +19,7 @@ var chromium = require('playwright').chromium;
   page.on('dialog', function (dialog) { dialog.accept(); });
   await page.route(/^https:/, function (route) {
     var file = leaflet && path.join(leaflet, path.basename(new URL(route.request().url()).pathname));
-    if (/leaflet@/.test(route.request().url()) && file && fs.existsSync(file)) {
+    if (/leaflet@|bootstrap@/.test(route.request().url()) && file && fs.existsSync(file)) {
       return route.fulfill({ path: file });
     }
     var tile = /\/tile\/(\d+)\/(\d+)\/(\d+)/.exec(route.request().url());
@@ -101,8 +101,8 @@ var chromium = require('playwright').chromium;
   await page.keyboard.press('Escape');
 
   // Shift a road by its handle, and annotate it.
-  await page.click('[data-item="29343"] .ol-itemhead');
-  await page.selectOption('#ol-mismatch', 'shifted');
+  await page.waitForSelector('.ol-groups');
+  await page.selectOption('#ol-mismatch-29343', 'shifted');
   await page.waitForSelector('.ol-shift');
   var grip = await page.locator('.ol-shift').boundingBox();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
@@ -114,10 +114,24 @@ var chromium = require('playwright').chromium;
   await page.fill('#ol-note', 'd n w: typing is not a shortcut');
   await page.check('#ol-unsure');
   await saved();
+
+  // Map errors: from the card without opening it, and by key on the road picked on the map.
+  await page.selectOption('#ol-mismatch-35621', 'wrong width');
+  await saved();
+  assert.match(await share('35621'), /left out/);
+  await page.click('[data-item="35645"] .ol-itemhead');
+  await page.locator('[data-item="35645"] .ol-itemhead').blur();
+  await page.keyboard.press('e');
+  await saved();
+  assert.strictEqual(await page.inputValue('#ol-mismatch-35645'), 'wrong shape');
+  await page.keyboard.press('e');
+  await saved();
+  assert.strictEqual(await page.inputValue('#ol-mismatch-35645'), 'ok');
+  await page.click('[data-item="35645"] .ol-itemhead');
   await shot('labeling');
 
   // Hide and show the roads and the imagery.
-  await page.locator('#ol-unsure').blur();
+  await page.evaluate(function () { document.activeElement.blur(); });
   await page.keyboard.press('i');
   assert.ok(await page.locator('text=Showing the 2025 basemap').isVisible());
   await page.keyboard.press('i');
@@ -135,6 +149,7 @@ var chromium = require('playwright').chromium;
   await page.waitForSelector('[data-group="v2026 medium"] td');
   assert.match(await page.locator('[data-group="v2026 medium"]').innerText(), /in 1 window/);
   assert.strictEqual(await page.locator('[data-group="v2026 narrow"]').innerText().then(function (t) { return /1 unsure/.test(t); }), true);
+  assert.match(await page.locator('[data-group="v2026 wide"]').innerText(), /1 map error left out/);
   await shot('map_after');
 
   // The other vintage is next; its imagery is not on disk, and nothing was downloaded unasked.

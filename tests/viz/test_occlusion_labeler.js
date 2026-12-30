@@ -13,7 +13,7 @@ function editor(overrides) {
   return page.csnavLabelEditor(Object.assign({
     status: 'started', polygons: [],
     rows: [{ id: '7', mismatch: 'ok', shift_m: 0, unsure: false, note: '' }],
-    junctions: [{ id: '7+8', unsure: false, note: '' }]
+    junctions: [{ id: '7+8', map_error: false, unsure: false, note: '' }]
   }, overrides));
 }
 

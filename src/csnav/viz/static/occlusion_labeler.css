@@ -39,7 +39,12 @@
 .ol-item textarea { width: 100%; box-sizing: border-box; height: 42px; margin-top: 4px; }
 .ol-item input[type=number] { width: 76px; }
 .ol-keys { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; }
-.ol-keys kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: #eee; border-radius: 3px; padding: 0 4px; }
+.ol-keys kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: #eee; color: #222; border-radius: 3px; padding: 0 4px;
+  align-self: start; justify-self: start; } /* color: the basemap page's Bootstrap makes keys white */
+.ol-map { margin-top: 3px; }
+.ol-map.ol-off { font-weight: 600; }
+.ol-groups { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+.ol-groups th, .ol-groups td { text-align: left; vertical-align: top; padding: 2px 6px 2px 0; border-bottom: 1px solid #ddd; }
 .ol-vertex, .ol-middle { border-radius: 50%; box-sizing: border-box; background: #fff; border: 2px solid #7b1fa2; }
 .ol-middle { opacity: .65; }
 .ol-shift { box-sizing: border-box; border-radius: 50%; background: #00e5ff; border: 3px solid #111; cursor: move; }

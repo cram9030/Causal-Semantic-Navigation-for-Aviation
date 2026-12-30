@@ -27,7 +27,7 @@ from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, width_class
 from csnav.occlusion_labels.project import Block, LabelingProject
 from csnav.occlusion_labels.rows import junction_circle, junction_ids, shift_handle
 from csnav.occlusion_labels.sampler import INTERSECTIONS, GroupProgress, repeat_report, repeats_due
-from csnav.occlusion_labels.storage import MISMATCHES, RowState, WindowLabel
+from csnav.occlusion_labels.storage import MAP_ERRORS, MISMATCHES, RowState, WindowLabel
 from csnav.segmentation.windows import read_tile, stitch_tiles
 
 #: Stitched windows kept in memory (a JPEG of a few MB each): the open one and its neighbours in the queue.
@@ -130,7 +130,7 @@ class LabelingApp:
         return {"vintage": g.vintage, "width_class": g.width_class, "done": g.done, "windows": len(g.counts),
                 "rows": dict(zip(STATES, p.rows, strict=True)),
                 "rates": {s: {"mean": p.mean[i], "low": p.low[i], "high": p.high[i]} for i, s in enumerate(STATES)},
-                "half_width": p.half_width, "unsure": g.unsure, "not_there": g.not_there,
+                "half_width": p.half_width, "unsure": g.unsure, "map_errors": g.map_errors,
                 "too_many_unsure": g.unsure_share > self.config.precision.unsure_warn_share,
                 "forecast": None if f is None else asdict(f)}  # fmt: skip
 
@@ -263,6 +263,7 @@ class LabelingApp:
     @staticmethod
     def _measured(state: RowState, frame) -> dict[str, Any]:
         return {"id": state.key, "share": state.share, "state": state.state, "unsure": state.unsure,
+                "map_error": state.map_error,
                 "outline": mapping(shapes.to_wgs84(state.outline, frame))}  # fmt: skip
 
     def _row(self, state: RowState, label, row, frame) -> dict[str, Any]:
@@ -320,6 +321,7 @@ def _apply(label: WindowLabel, edit: dict[str, Any]) -> None:
     for junction in label.junctions:
         if junction.junction_id in edit["junctions"]:
             new = edit["junctions"][junction.junction_id]
+            junction.map_error = bool(new["map_error"])
             junction.unsure, junction.note = bool(new["unsure"]), str(new["note"])
 
 
@@ -335,7 +337,7 @@ def page_options(app: LabelingApp) -> dict[str, Any]:
     """The settings the page needs to word things."""
     precision = app.config.precision
     return {"vintages": list(app.project.vintages), "width_classes": list(WIDTH_CLASSES), "states": list(STATES),
-            "mismatches": list(MISMATCHES), "target_half_width": precision.target_half_width, "ci": precision.ci,
+            "mismatches": list(MISMATCHES), "map_errors": list(MAP_ERRORS), "target_half_width": precision.target_half_width, "ci": precision.ci,
             "width_class_edges_m": list(app.config.width_class_edges_m),
             "unsure_warn_share": precision.unsure_warn_share}  # fmt: skip
 

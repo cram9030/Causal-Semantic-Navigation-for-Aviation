@@ -14,6 +14,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from statistics import median
 
+import numpy as np
+
 from csnav.data.street_topology import StreetRules
 from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, OcclusionLabelConfig, width_class
 from csnav.occlusion_labels.rows import StreetIndex, junction_circle, junction_ids, repeated_items, window_rows
@@ -47,7 +49,7 @@ class PlannedWindow:
 class GroupProgress:
     """One group's standing. ``counts`` is one ``(clear, partial, hidden)`` triple per window of its sample.
 
-    ``width_class`` is `INTERSECTIONS` for a vintage's junctions. ``unsure`` and ``not_there`` rows are left out of ``counts``. ``forecast``
+    ``width_class`` is `INTERSECTIONS` for a vintage's junctions. ``unsure`` and ``map_errors`` rows are left out of ``counts``. ``forecast``
     is ``None`` for a finished group and for junctions.
     """
 
@@ -57,7 +59,7 @@ class GroupProgress:
     posterior: RatePosterior
     done: bool
     unsure: int
-    not_there: int
+    map_errors: int
     forecast: Forecast | None
 
     @property
@@ -89,7 +91,7 @@ def plan_windows(config: OcclusionLabelConfig, split: SplitConfig, index: Street
 
 
 def countable(rows: Sequence[RowState], config: OcclusionLabelConfig, name: str) -> list[RowState]:
-    """The rows of width class ``name`` that belong to the sample, unsure and ``not there`` ones included."""
+    """The rows of width class ``name`` that belong to the sample, unsure ones and map errors included."""
     return [r for r in rows if r.visible_m >= config.min_visible_m and not r.in_earlier_window
             and width_class(r.recorded_width_m, config.width_class_edges_m) == name]  # fmt: skip
 
@@ -127,16 +129,20 @@ class Sampler:
                 break
             rows = ([j for j in label.junctions if not j.in_earlier_window] if junctions
                     else countable(label.rows, self.config, name))  # fmt: skip
-            tally = Counter(r.state for r in rows if not r.unsure and not r.not_there)
+            tally = Counter(r.state for r in rows if not r.unsure and not r.map_error)
             counts.append(tuple(tally[s] for s in STATES))
-            unsure.append(sum(r.unsure and not r.not_there for r in rows))
-            missing.append(sum(r.not_there for r in rows))
+            unsure.append(sum(r.unsure and not r.map_error for r in rows))
+            missing.append(sum(r.map_error for r in rows))
         key = tuple(counts)
         if key not in self._stops:
             self._stops[key] = stopping_point(self.model, counts)
         stop, ahead = self._stops[key], None
         if stop is None and not junctions:
-            upcoming = tuple(w.rows_per_class[name] for w in queue[len(counts):])
+            # Rows found unsure or wrong on the map so far say how many of the coming ones will be of use.
+            usable = sum(map(sum, counts))
+            share = (usable + 1) / (usable + sum(unsure) + sum(missing) + 1)
+            coming = [w.rows_per_class[name] for w in queue[len(counts):]]
+            upcoming = tuple(np.random.default_rng(self.config.seed).binomial(coming, share).tolist())
             if (key, upcoming) not in self._forecasts:
                 self._forecasts[key, upcoming] = forecast(self.model, counts, upcoming)
             ahead = self._forecasts[key, upcoming]
@@ -221,7 +227,7 @@ def repeat_report(pairs: Iterable[tuple[LabeledWindow, LabeledWindow]], min_visi
         other = {r.key: r for r in two.rows}
         for row in one.rows:
             again = other.get(row.key)
-            if again is None or row.visible_m < min_visible_m or any(r.unsure or r.not_there for r in (row, again)):
+            if again is None or row.visible_m < min_visible_m or any(r.unsure or r.map_error for r in (row, again)):
                 continue
             first.append(row.state)
             second.append(again.state)

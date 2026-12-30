@@ -39,7 +39,10 @@ from csnav.segmentation.windows import Bounds, WindowSite
 SCHEMA_VERSION = 1
 STATUSES = ("started", "done")
 #: How a CSJ row compares with the road in the image.
-MISMATCHES = ("ok", "shifted", "wrong width", "not there")
+MISMATCHES = ("ok", "shifted", "wrong width", "wrong shape", "not there")
+#: Rows whose outline is not the real road's, so a share measured on it means nothing: left out of the rates.
+#: A `shifted` row stays in, measured on its corrected outline.
+MAP_ERRORS = ("wrong width", "wrong shape", "not there")
 
 Coords = list[list[float]]
 
@@ -66,13 +69,17 @@ class RowLabel:
 
 @dataclass
 class JunctionLabel:
-    """One junction's fields; ``center`` WGS84 ``[lon, lat]`` degrees, ``radius_m`` meters."""
+    """One junction's fields; ``center`` WGS84 ``[lon, lat]`` degrees, ``radius_m`` meters.
+
+    ``map_error``: its circle is not where the real junction is, so it is left out of the rates.
+    """
 
     junction_id: str
     center: list[float]
     radius_m: float
     segment_ids: list[str]
     in_earlier_window: bool = False
+    map_error: bool = False
     unsure: bool = False
     note: str = ""
 
@@ -88,7 +95,7 @@ class RowState:
     share: float
     state: str
     unsure: bool
-    not_there: bool
+    map_error: bool
     in_earlier_window: bool
     recorded_width_m: float | None
     visible_m: float
@@ -189,14 +196,14 @@ class WindowLabel:
                 continue
             share = covered_share(outline, covering)
             rows.append(RowState(label.object_id, share, state_of(share, cutoffs), label.unsure,
-                                 label.mismatch == "not there", label.in_earlier_window, label.recorded_width_m,
+                                 label.mismatch in MAP_ERRORS, label.in_earlier_window, label.recorded_width_m,
                                  row.visible_m, outline))  # fmt: skip
         junctions = []
         for label, junction in zip(self.junctions, found.junctions, strict=True):
             circle = junction_circle(junction)
             if found.window.contains(circle):
                 share = covered_share(circle, covering)
-                junctions.append(RowState(label.junction_id, share, state_of(share, cutoffs), label.unsure, False,
+                junctions.append(RowState(label.junction_id, share, state_of(share, cutoffs), label.unsure, label.map_error,
                                           label.in_earlier_window, None, float("nan"), circle))  # fmt: skip
         return rows, junctions
 

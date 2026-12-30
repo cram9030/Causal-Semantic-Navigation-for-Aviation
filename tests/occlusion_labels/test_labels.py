@@ -208,7 +208,7 @@ def test_unsure_and_missing_roads_are_counted_apart():
     fake.finish(1, unsure=True)
     fake.finish(2, mismatch="not there")
     group = fake.sampler().group("v2026", "narrow")
-    assert (group.posterior.rows, group.unsure, group.not_there) == ((1, 0, 0), 1, 1)
+    assert (group.posterior.rows, group.unsure, group.map_errors) == ((1, 0, 0), 1, 1)
     assert group.unsure_share == 0.5
 
 

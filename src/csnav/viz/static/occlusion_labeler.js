@@ -21,7 +21,7 @@ function csnavLabelEditor(win) {
     current.rows[row.id] = { mismatch: row.mismatch, shift_m: row.shift_m, unsure: row.unsure, note: row.note };
   });
   win.junctions.forEach(function (junction) {
-    current.junctions[junction.id] = { unsure: junction.unsure, note: junction.note };
+    current.junctions[junction.id] = { map_error: junction.map_error, unsure: junction.unsure, note: junction.note };
   });
 
   /** Apply `change` to a copy; a finished window refuses changes until it is reopened. */
@@ -473,7 +473,7 @@ function csnavOcclusionLabeler(map, options) {
       el('div', { cls: 'ol-dim', text: plural(total, thing) + ' in ' + plural(group.windows, 'window') +
         (total ? '; precision ±' + Math.round(100 * group.half_width) + ' points' +
           (needsTarget ? ' (target ±' + Math.round(100 * options.target_half_width) + ')' : '') : '') +
-        (group.unsure ? '; ' + group.unsure + ' unsure' : '') + (group.not_there ? '; ' + group.not_there + ' not there' : '') }),
+        (group.unsure ? '; ' + group.unsure + ' unsure' : '') + (group.map_errors ? '; ' + plural(group.map_errors, 'map error') + ' left out' : '') }),
       total ? el('table', {}, options.states.map(function (state) {
         var rate = group.rates[state];
         return el('tr', {}, [
@@ -493,6 +493,21 @@ function csnavOcclusionLabeler(map, options) {
       var groups = overview.groups.filter(function (g) { return g.vintage === vintage; });
       return el('p', {}, [el('b', { text: vintage + ': ' }), csnavVintageProgress(done, overview.remaining[vintage], groups)]);
     }));
+  }
+
+  /** The vintage's groups against the target, short enough to stay beside the drawing. */
+  function groupTable(vintage) {
+    var target = Math.round(100 * options.target_half_width);
+    return el('table', { cls: 'ol-groups' }, [el('tr', {}, ['Roads', 'counted', 'precision (target ±' + target + ')', 'to go'].map(function (name) {
+      return el('th', { text: name });
+    }))].concat(overview.groups.filter(function (g) { return g.vintage === vintage; }).map(function (g) {
+      var total = options.states.reduce(function (sum, s) { return sum + g.rows[s]; }, 0);
+      return el('tr', {}, [
+        el('td', { text: g.width_class }), el('td', { text: String(total) }),
+        el('td', { text: (total ? '±' + Math.round(100 * g.half_width) : 'none yet') }),
+        el('td', { text: csnavGroupStatus(g, options.target_half_width) })
+      ]);
+    })));
   }
 
   function overviewPanel() {
@@ -754,7 +769,7 @@ function csnavOcclusionLabeler(map, options) {
         var base = Object.assign(svg('ol-roads'), { color: colors.road });
         // Filled with nothing visible, so that a road can be clicked anywhere on its surface.
         L.geoJSON(item.outline, Object.assign({}, base, {
-          style: { weight: 1.5, fill: true, fillOpacity: 0, dashArray: item.mismatch === 'not there' ? '4 5' : null }
+          style: { weight: 1.5, fill: true, fillOpacity: 0, dashArray: item.map_error ? '4 6' : null, opacity: item.map_error ? 0.6 : 1 }
         })).on('click', function (event) {
           if (!view.drawing) {
             L.DomEvent.stop(event);
@@ -1079,6 +1094,15 @@ function csnavOcclusionLabeler(map, options) {
     redraw();
   }
 
+  function flipMapError() {
+    var item = view.item && itemOf(view.item);
+    if (item && 'mismatch' in item) {
+      changed(view.editor.setRow(item.id, { mismatch: options.map_errors.indexOf(view.editor.row(item.id).mismatch) >= 0 ? 'ok' : 'wrong shape' }));
+    } else if (item) {
+      changed(view.editor.setJunction(item.id, { map_error: !view.editor.junction(item.id).map_error }));
+    }
+  }
+
   function flipUnsure() {
     var item = view.item && itemOf(view.item);
     if (item) {
@@ -1112,6 +1136,7 @@ function csnavOcclusionLabeler(map, options) {
     }],
     ['R', 'hide or show the CSJ roads', function () { flip('roads'); }],
     ['I', "switch between this vintage's imagery and the 2025 basemap", function () { flip('imagery'); }],
+    ['E', 'mark the selected road or intersection as a map error, or undo that', flipMapError],
     ['U', 'mark the selected road unsure', flipUnsure],
     ['W', 'window done', finishWindow],
     ['N', 'next window', function () { openNext(); }],
@@ -1171,19 +1196,18 @@ function csnavOcclusionLabeler(map, options) {
     }), ' unsure']);
   }
 
-  function itemCard(item, title, detail, controls) {
+  function itemCard(item, title, detail, always, controls) {
     var picked = view.item === item.id;
-    var outside = item.mismatch === 'not there';
     return el('div', {
       cls: 'ol-item' + (picked ? ' ol-picked' : '') + (item.counted ? '' : ' ol-uncounted'), 'data-item': item.id
     }, [
       el('button', { cls: 'ol-itemhead', 'aria-expanded': String(picked), onclick: function () { pick(item.id); } }, [
         el('span', {}, [title, el('div', { cls: 'ol-dim', text: detail })]),
-        el('span', { cls: 'ol-share' }, outside ? 'not there' : [
+        el('span', { cls: 'ol-share' }, item.map_error ? 'map error, left out' : [
           swatch(colors.states[item.state]), percent(item.share) + ' ' + item.state + (item.unsure ? ' ?' : '')
         ])
       ])
-    ].concat(picked ? controls() : []));
+    ].concat(always || [], picked ? controls() : []));
   }
 
   function rowCard(row) {
@@ -1194,16 +1218,24 @@ function csnavOcclusionLabeler(map, options) {
     var detail = 'OBJECTID ' + row.id + ', ' + row.width_m.toFixed(1) + ' m wide' +
       (row.width_class ? ' (' + row.width_class + ')' : '') +
       (row.counted ? '' : '; not counted: ' + row.not_counted_because);
-    return itemCard(row, row.name || 'unnamed road', detail, function () {
+    var map = el('div', { cls: 'ol-map' + (now.mismatch === 'ok' ? '' : ' ol-off') }, [
+      el('label', {}, ['Map outline: ', el('select', {
+        id: 'ol-mismatch-' + row.id, disabled: !canEdit(),
+        onchange: function (event) {
+          if (event.target.value === 'shifted') {
+            view.item = row.id; // its handle and distance are needed next
+            view.polygon = null;
+          }
+          store({ mismatch: event.target.value });
+        }
+      }, options.mismatches.map(function (value) {
+        return el('option', { value: value, selected: value === now.mismatch,
+          text: value + (options.map_errors.indexOf(value) >= 0 ? ' (leave out)' : value === 'shifted' ? ' (move it)' : '') });
+      }))])
+    ]);
+    return itemCard(row, row.name || 'unnamed road', detail, map, function () {
       return [
-        el('div', { cls: 'ol-bar' }, [
-          el('label', {}, ['CSJ road is ', el('select', {
-            id: 'ol-mismatch', disabled: !canEdit(), onchange: function (event) { store({ mismatch: event.target.value }); }
-          }, options.mismatches.map(function (value) {
-            return el('option', { value: value, text: value, selected: value === now.mismatch });
-          }))]),
-          unsureBox(now.unsure, store)
-        ]),
+        el('div', { cls: 'ol-bar' }, [unsureBox(now.unsure, store)]),
         now.mismatch === 'shifted' ? el('div', {}, [
           el('label', {}, ['shift ', el('input', {
             type: 'number', step: '0.1', id: 'ol-shift', value: now.shift_m, disabled: !canEdit(),
@@ -1227,6 +1259,10 @@ function csnavOcclusionLabeler(map, options) {
     });
     var title = names.filter(function (name, i) { return names.indexOf(name) === i; }).join(' / ');
     return itemCard(junction, title, junction.counted ? 'intersection' : 'intersection; counted in the neighbouring window',
+      el('div', { cls: 'ol-map' + (now.map_error ? ' ol-off' : '') }, [el('label', {}, [el('input', {
+        type: 'checkbox', id: 'ol-error-' + junction.id, checked: now.map_error, disabled: !canEdit(),
+        onchange: function (event) { store({ map_error: event.target.checked }); }
+      }), ' circle is wrong (leave out)'])]),
       function () {
         return [el('div', { cls: 'ol-bar' }, [unsureBox(now.unsure, store)]), noteBox(junction.id, now.note, store)];
       });
@@ -1259,6 +1295,7 @@ function csnavOcclusionLabeler(map, options) {
       el('div', { cls: 'ol-dim', text: 'Window ID ' + win.block.join('-') }),
       el('div', { text: 'This window: ' + (done ? '✓ done' : win.version ? 'started, not finished' : 'not started') }),
       overview ? progressLines([win.vintage]) : null,
+      overview ? groupTable(win.vintage) : null,
       win.repeat ? el('div', { cls: 'ol-warn', text: 'A second look at a window you finished earlier, to check consistency. ' +
         'Label it afresh; your first answer stays as it is.' }) : null,
       win.changed.length ? el('div', { cls: 'ol-warn' }, [
@@ -1293,7 +1330,9 @@ function csnavOcclusionLabeler(map, options) {
         el('button', { id: 'ol-reopen', disabled: !ready, text: 'Reopen to change it', onclick: reopenWindow })]) :
         el('div', { cls: 'ol-bar' }, [el('button', { id: 'ol-done', cls: 'ol-main', disabled: !canEdit(), text: 'Window done (W)',
           onclick: finishWindow })]),
-      el('h2', { text: 'Roads' })
+      el('h2', { text: 'Roads' }),
+      el('p', { cls: 'ol-dim', text: 'If the yellow outline does not match the real road, set its map outline first. ' +
+        'Roads marked "leave out" do not affect the rates.' })
     ].concat(
       rows.length ? rows.map(rowCard) : [el('p', { cls: 'ol-dim', text: 'No roads in this window.' })],
       win.junctions.length ? [el('h2', { text: 'Intersections' })].concat(win.junctions.map(junctionCard)) : [],
