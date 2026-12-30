@@ -1,5 +1,5 @@
 name: Set up csnav
-description: Python, the locked dependencies with CPU-only torch, and the GEOID18 grid
+description: Python, the locked dependencies with CPU-only torch, the GEOID18 grid, and a browser
 inputs:
   python-version:
     description: Python version
@@ -37,3 +37,14 @@ runs:
     - name: Install the GEOID18 grid
       shell: bash
       run: uv run --no-sync pyproj sync --file us_noaa_g2018u0
+
+    # For the labeling page's browser test (tests/viz/test_occlusion_labeler.py), which skips without it.
+    - name: Install Playwright and Chromium
+      shell: bash
+      env:
+        PLAYWRIGHT_VERSION: "1.63.0"
+      run: |
+        set -euo pipefail
+        npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+        "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+        echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
