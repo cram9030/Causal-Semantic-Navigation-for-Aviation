@@ -5690,8 +5690,8 @@ stages:
       size: 189931751
     - path: scripts/calibrate_features.py
       hash: md5
-      md5: 7a824432694257149857ab7481b9784d
-      size: 13577
+      md5: 47d67a7dca5a3a1ca78cc5cab079a107
+      size: 13172
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -5811,8 +5811,8 @@ stages:
       size: 20087
     - path: src/csnav/segmentation/windows.py
       hash: md5
-      md5: 95861db5893755d455ee5c04ff913302
-      size: 27015
+      md5: 706562714a931fda163bc76be34858e4
+      size: 30495
     - path: src/csnav/trajectory/config.py
       hash: md5
       md5: 04a124b2755a0ce8b185b636e3c33775
@@ -5843,8 +5843,8 @@ stages:
       size: 2326
     - path: src/csnav/viz/feature_map.py
       hash: md5
-      md5: d655a70da6ed0859faaf2a49ccec5676
-      size: 39007
+      md5: 75b00d078da4566c88c47b587afa6256
+      size: 38931
     - path: src/csnav/viz/feature_view.py
       hash: md5
       md5: 7031ee73f60cb852915aadc75a365db1
@@ -5857,6 +5857,10 @@ stages:
       hash: md5
       md5: 4ebc414de0cd3631f5a24c9a9b2630aa
       size: 32522
+    - path: src/csnav/viz/static/occlusion_layer.js
+      hash: md5
+      md5: 9dc1bc560637ca93c74998d32f456b8c
+      size: 2240
     - path: src/csnav/viz/static/window_selector.js
       hash: md5
       md5: 4f482a6c3efc0d100ce07e6f354b9215
@@ -5865,6 +5869,10 @@ stages:
       hash: md5
       md5: 055f7210de0a31317853f399688c9336
       size: 2716
+    - path: src/csnav/viz/window_imagery.py
+      hash: md5
+      md5: a6a00a0010f5d0d8bc628758db2f17ae
+      size: 1520
     - path: src/csnav/viz/window_selector.py
       hash: md5
       md5: d1cec539978f89458ea257900454d3d1
@@ -5990,8 +5998,8 @@ stages:
     outs:
     - path: out/phase3/features/feature_map.html
       hash: md5
-      md5: 7b9f2256826073cf01df4775e4770455
-      size: 118925288
+      md5: be4793b6dbe9e0d8a52cca2d1879bf02
+      size: 118927652
     - path: out/phase3/features/intersection_errors.csv
       hash: md5
       md5: 032a6a5b8c7aa930ac59bd369480a9f2
@@ -6002,7 +6010,7 @@ stages:
       size: 181338
     - path: out/phase3/features/width_calibration.html
       hash: md5
-      md5: b120d47da58f0d7e2d450787271883e1
+      md5: 9b023d2342d85505f66f447ece210636
       size: 4496504
     - path: out/phase3/features/width_records.csv
       hash: md5

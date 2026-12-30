@@ -451,7 +451,7 @@ occlusion_labels:
   min_visible_m: 10.0           # centerline in the window, outside junction circles, for a row to count
   # Narrow | medium | wide boundaries on the recorded curb-to-curb width (meters).
   # null until chosen from scripts/count_occlusion_groups.py's output.
-  width_class_edges_m: null
+  width_class_edges_m: [12.5, 18.5]
   # Covered share of the outline: below the first = clear, from the second = hidden, between = partial.
   # Polygons are stored, so changing these needs no relabeling.
   state_cutoffs: [0.15, 0.75]
