@@ -94,6 +94,7 @@ class LabelingApp:
                 "groups": [self._group(g) for g in progress],
                 "intersections": [self._group(self._sampler.group(v, INTERSECTIONS, blocked[v]))
                                   for v in self.project.vintages],
+                "remaining": {v: self._sampler.remaining(v, progress, blocked[v]) for v in self.project.vintages},
                 "skipped": {v: len(b) for v, b in blocked.items()},
                 "repeats": {"due": len(due), "windows": report.windows, "rows": report.states.rows,
                             "same": report.states.same, "kappa": report.states.kappa,

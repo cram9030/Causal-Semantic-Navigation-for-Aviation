@@ -228,12 +228,31 @@ function csnavGroupStatus(group, target) {
   return 'about ' + (f.low === f.high ? f.low : f.low + ' to ' + f.high) + ' more windows';
 }
 
+/**
+ * How far a vintage is, in words. `remaining` is [low, high] more windows, high null when they may run out;
+ * `groups` are the vintage's groups.
+ */
+function csnavVintageProgress(done, remaining, groups) {
+  var finished = groups.filter(function (g) { return g.done; }).length;
+  var text = done + (done === 1 ? ' window' : ' windows') + ' done, ';
+  if (finished === groups.length) {
+    return text + 'no more needed: all ' + groups.length + ' road groups finished';
+  }
+  if (remaining[1] === null) {
+    text += remaining[0] + ' or more to go';
+  } else {
+    text += 'about ' + (remaining[0] === remaining[1] ? remaining[0] : remaining[0] + ' to ' + remaining[1]) + ' to go';
+  }
+  return text + '; ' + finished + ' of ' + groups.length + ' road groups finished';
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     csnavLabelEditor: csnavLabelEditor,
     csnavSaveQueue: csnavSaveQueue,
     csnavFilterWindows: csnavFilterWindows,
-    csnavGroupStatus: csnavGroupStatus
+    csnavGroupStatus: csnavGroupStatus,
+    csnavVintageProgress: csnavVintageProgress
   };
 }
 
@@ -388,7 +407,7 @@ function csnavOcclusionLabeler(map, options) {
       var isNext = same(win, next);
       var color = colors.statuses[win.status];
       var box = rectangle(win.bounds);
-      var text = win.vintage + ' window ' + win.block.join(', ') + ': ' + win.status +
+      var text = win.vintage + ' window ID ' + win.block.join('-') + ': ' + win.status +
         (win.classes.length ? ' (' + win.classes.join(', ') + ' roads)' : ' (no countable roads)');
       L.rectangle(box, Object.assign(svg('ol-roads'), {
         color: isNext ? colors.selected : color, weight: isNext ? 5 : 2, fillColor: color,
@@ -467,6 +486,15 @@ function csnavOcclusionLabeler(map, options) {
     ]);
   }
 
+  /** One line per vintage; windows labeled in any order count as done. */
+  function progressLines(vintages) {
+    return el('div', { cls: 'ol-progress' }, vintages.map(function (vintage) {
+      var done = overview.windows.filter(function (w) { return w.vintage === vintage && w.status === 'done'; }).length;
+      var groups = overview.groups.filter(function (g) { return g.vintage === vintage; });
+      return el('p', {}, [el('b', { text: vintage + ': ' }), csnavVintageProgress(done, overview.remaining[vintage], groups)]);
+    }));
+  }
+
   function overviewPanel() {
     if (!overview) {
       return [el('h1', { text: 'Occlusion labeling' }), el('p', { text: 'Loading the windows…' })];
@@ -483,7 +511,7 @@ function csnavOcclusionLabeler(map, options) {
     var edges = options.width_class_edges_m;
     return [
       el('h1', { text: 'Occlusion labeling' }),
-      next ? el('p', { text: 'Next: ' + next.vintage + ' window ' + next.block.join(', ') +
+      next ? el('p', { text: 'Next: ' + next.vintage + ' window ID ' + next.block.join('-') +
         (next.repeat ? ' (a second look, to check consistency)' : '') }) :
         el('p', { text: 'Nothing left to label: every group is finished or has run out of windows.' }),
       next ? el('div', { cls: 'ol-bar' }, [
@@ -506,6 +534,7 @@ function csnavOcclusionLabeler(map, options) {
       }, [])),
       counts.skipped ? el('p', { cls: 'ol-dim', text: 'Skipped windows have no usable imagery in this vintage.' }) : null,
       el('h2', { text: 'Progress (' + percent(options.ci) + ' credible intervals)' }),
+      progressLines(options.vintages),
       el('p', { cls: 'ol-dim', text: 'Narrow is under ' + edges[0] + ' m, wide is ' + edges[1] + ' m or more.' })
     ].concat(
       overview.groups.map(function (g) { return groupBlock(g, true); }),
@@ -1227,7 +1256,9 @@ function csnavOcclusionLabeler(map, options) {
         el('button', { id: 'ol-next', cls: done ? 'ol-main' : '', text: 'Next window', disabled: !next, onclick: openNext })
       ]),
       el('div', { cls: 'ol-vintage', text: win.vintage }),
-      el('div', { cls: 'ol-dim', text: 'window ' + win.block.join(', ') + (done ? ', done' : win.version ? ', started' : ', to do') }),
+      el('div', { cls: 'ol-dim', text: 'Window ID ' + win.block.join('-') }),
+      el('div', { text: 'This window: ' + (done ? '✓ done' : win.version ? 'started, not finished' : 'not started') }),
+      overview ? progressLines([win.vintage]) : null,
       win.repeat ? el('div', { cls: 'ol-warn', text: 'A second look at a window you finished earlier, to check consistency. ' +
         'Label it afresh; your first answer stays as it is.' }) : null,
       win.changed.length ? el('div', { cls: 'ol-warn' }, [

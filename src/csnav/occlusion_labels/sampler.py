@@ -165,6 +165,28 @@ class Sampler:
                     out.append((vintage, window))
         return out
 
+    def remaining(self, vintage: str, progress: Sequence[GroupProgress],
+                  unavailable: Collection[Block] = ()) -> tuple[int, int | None]:  # fmt: skip
+        """How many more windows a vintage needs until all its groups are done: the forecasts' low and high.
+
+        A window that serves several groups is counted once, so this is less than
+        their sum. The high end is ``None`` when a group may run out of windows first.
+        """
+        low: set[Block] = set()
+        high: set[Block] = set()
+        bounded = True
+        for group in progress:
+            if group.vintage != vintage or group.done or group.forecast is None:
+                continue
+            queue = [w.site.block for w in self.windows if w.rows_per_class[group.width_class]
+                     and w.site.block not in unavailable][len(group.counts):]  # fmt: skip
+            f = group.forecast
+            low.update(queue[: f.available if f.low is None else f.low])
+            high.update(queue[: f.available if f.high is None else f.high])
+            bounded = bounded and f.high is not None
+        least, most = (sum(self._done(vintage, b) is None for b in blocks) for blocks in (low, high))
+        return least, most if bounded else None
+
 
 @dataclass(frozen=True)
 class RepeatReport:

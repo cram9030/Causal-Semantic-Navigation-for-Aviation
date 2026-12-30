@@ -229,7 +229,8 @@ It prints an address on `127.0.0.1`; in the dev container, forward the port. It 
 listens on this machine only. Ctrl+C stops it.
 
 **Map view.** Every window of the labeling area by status, the next one marked, filters by vintage, status
-and road width, the CSJ centerlines and junction circles, and the progress of every group. Imagery is
+and road width, the CSJ centerlines and junction circles, and the progress of every group. Each vintage shows the
+windows done and about how many are still to go, here and in the labeling view. Imagery is
 downloaded only when a button is pressed, `fetch_batch_windows` at a time, with the estimated size on it.
 
 **Labeling view.** The window's own imagery over the 2025 basemap, the CSJ outlines, the polygons, and a list

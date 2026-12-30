@@ -125,6 +125,14 @@ var tests = {
     assert.strictEqual(count({ vintage: 'a' }), 2);
     assert.strictEqual(count({ status: 'done', width_class: 'wide' }), 1);
   },
+  'a vintage says how many windows are done and to go': function () {
+    var open = { done: false }, closed = { done: true };
+    assert.strictEqual(page.csnavVintageProgress(5, [20, 34], [open, closed, open]),
+      '5 windows done, about 20 to 34 to go; 1 of 3 road groups finished');
+    assert.strictEqual(page.csnavVintageProgress(1, [9, null], [open]),
+      '1 window done, 9 or more to go; 0 of 1 road groups finished');
+    assert.ok(/no more needed/.test(page.csnavVintageProgress(40, [0, 0], [closed])));
+  },
   'a group says what is left': function () {
     function words(low, high, enough) {
       return page.csnavGroupStatus({ forecast: { low: low, high: high, available: 40, enough: enough, half_width_at_end: 0.134 } }, 0.1);

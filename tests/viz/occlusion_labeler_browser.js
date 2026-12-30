@@ -55,6 +55,8 @@ var chromium = require('playwright').chromium;
   });
   assert.strictEqual(await page.locator('.ol-vintage').innerText(), 'v2026');
 
+  assert.match(await page.locator('.ol-progress').innerText(), /v2026: 0 windows done/);
+
   // The window on screen: fractions of it, from its top left corner.
   var box = await page.locator('.leaflet-ol-image-pane img').boundingBox();
   async function at(x, y, act) {
@@ -128,6 +130,7 @@ var chromium = require('playwright').chromium;
   await page.waitForSelector('#ol-reopen');
   await saved();
   assert.ok(await page.locator('#ol-draw').isDisabled());
+  await page.waitForSelector('.ol-progress:has-text("v2026: 1 window done")');
   await page.click('#ol-back');
   await page.waitForSelector('[data-group="v2026 medium"] td');
   assert.match(await page.locator('[data-group="v2026 medium"]').innerText(), /in 1 window/);

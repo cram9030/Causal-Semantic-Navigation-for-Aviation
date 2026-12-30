@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -17,8 +18,9 @@ import responses
 from PIL import Image
 
 from csnav.occlusion_labels.project import LabelingProject
-from csnav.occlusion_labels.sampler import INTERSECTIONS, repeat_report, repeats_due
+from csnav.occlusion_labels.sampler import INTERSECTIONS, Sampler, repeat_report, repeats_due
 from csnav.occlusion_labels.server import LabelingApp, RequestError, make_server
+from csnav.occlusion_labels.statistics import Forecast
 from csnav.viz.window_imagery import encode_jpeg
 
 
@@ -208,3 +210,20 @@ def test_http(app):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_remaining_counts_a_shared_window_once(project):
+    (window,) = project.windows.values()
+    windows = [dataclasses.replace(window, site=dataclasses.replace(window.site, block=(0, i)),
+                                   rows_per_class=Counter(narrow=1, **({"wide": 1} if i % 2 else {})))
+               for i in range(10)]  # fmt: skip
+    sampler = Sampler(project.config, windows, ["v2026"], lambda v, b: None)
+    blank = sampler.group("v2026", "medium")
+
+    def group(name, low, high):
+        return dataclasses.replace(blank, width_class=name, forecast=Forecast(low, high, 10, 1.0, 0.1))
+
+    # The first 4 windows for narrow (0-3) and the first 3 wide ones (1, 3, 5) are 5 windows, not 7.
+    assert sampler.remaining("v2026", [group("narrow", 2, 4), group("wide", 1, 3)]) == (2, 5)
+    assert sampler.remaining("v2026", [group("narrow", 2, None), group("wide", 1, 3)]) == (2, None)
+    assert sampler.remaining("v2016", [group("narrow", 2, 4)]) == (0, 0)
