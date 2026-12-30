@@ -729,7 +729,7 @@ class WindowSite {
 class occlusion_rows {
   <<module>>
   +window_rows(streets, bounds, rules) WindowRows
-  +row_outline(found, row, shift_m) Polygon
+  +row_outline(found, row, shift_m, width_m) Polygon
   +covered_share(outline, covering) float
 }
 class WindowLabel {

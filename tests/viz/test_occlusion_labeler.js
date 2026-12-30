@@ -12,7 +12,7 @@ var SQUARE = [[0, 0], [2, 0], [2, 2], [0, 2]];
 function editor(overrides) {
   return page.csnavLabelEditor(Object.assign({
     status: 'started', polygons: [],
-    rows: [{ id: '7', mismatch: 'ok', shift_m: 0, unsure: false, note: '' }],
+    rows: [{ id: '7', mismatch: 'ok', shift_m: 0, real_width_m: null, unsure: false, note: '' }],
     junctions: [{ id: '7+8', map_error: false, unsure: false, note: '' }]
   }, overrides));
 }
@@ -67,6 +67,14 @@ var tests = {
     e.setRow('7', { mismatch: 'not there' });
     assert.strictEqual(e.row('7').shift_m, 0);
     assert.ok(!e.setRow('7', { mismatch: 'not there' }));
+  },
+  'only a wrong width keeps a real width, and it can be moved too': function () {
+    var e = editor();
+    e.setRow('7', { mismatch: 'wrong width' });
+    e.setRow('7', { real_width_m: 11, shift_m: 1 });
+    assert.deepStrictEqual([e.row('7').real_width_m, e.row('7').shift_m], [11, 1]);
+    e.setRow('7', { mismatch: 'shifted' });
+    assert.deepStrictEqual([e.row('7').real_width_m, e.row('7').shift_m], [null, 1]);
   },
   'a finished window is locked until it is reopened': function () {
     var e = editor();

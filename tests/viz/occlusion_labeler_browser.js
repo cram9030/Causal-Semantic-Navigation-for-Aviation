@@ -119,6 +119,16 @@ var chromium = require('playwright').chromium;
   await page.selectOption('#ol-mismatch-35621', 'wrong width');
   await saved();
   assert.match(await share('35621'), /left out/);
+  await page.fill('#ol-width', '500');
+  await page.press('#ol-width', 'Tab');
+  assert.ok(await page.locator('text=must be between 1 and 100 m').isVisible());
+  await page.fill('#ol-width', '26');
+  await page.press('#ol-width', 'Tab');
+  await page.waitForFunction(function () {
+    return !/left out/.test(document.querySelector('[data-item="35621"] .ol-share').innerText);
+  });
+  await saved();
+  await shot('real_width');
   await page.click('[data-item="35645"] .ol-itemhead');
   await page.locator('[data-item="35645"] .ol-itemhead').blur();
   await page.keyboard.press('e');
@@ -149,7 +159,7 @@ var chromium = require('playwright').chromium;
   await page.waitForSelector('[data-group="v2026 medium"] td');
   assert.match(await page.locator('[data-group="v2026 medium"]').innerText(), /in 1 window/);
   assert.strictEqual(await page.locator('[data-group="v2026 narrow"]').innerText().then(function (t) { return /1 unsure/.test(t); }), true);
-  assert.match(await page.locator('[data-group="v2026 wide"]').innerText(), /1 map error left out/);
+  assert.match(await page.locator('[data-group="v2026 wide"]').innerText(), /1 road in 1 window/);
   await shot('map_after');
 
   // The other vintage is next; its imagery is not on disk, and nothing was downloaded unasked.

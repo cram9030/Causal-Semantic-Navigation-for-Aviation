@@ -103,7 +103,8 @@ They must be fixed **before labeling starts**.
 
 Covered share = area of (row outline ∩ union of polygons) / area of the row outline, inside the window,
 outside junction circles, in local ENU meters. Junctions use their circle instead, and only circles wholly
-inside the window. A row marked `shifted` uses its shifted outline.
+inside the window. A row marked `shifted` uses its shifted outline, and one marked
+`wrong width` its real width.
 
 | State | Covered share | Why there |
 |---|---|---|
@@ -186,8 +187,10 @@ image?** If not, it is covered. Never use the 2025 basemap or your memory of the
 8. **Unsure.** When you can't tell whether the surface is visible, not when the share is merely near a
    cut-off. Add a note.
 9. **Map outline first, polygons second.** `shifted` from about 1 m: move the outline, and the row counts.
-   Left out of the rates, because a share of the wrong outline means nothing: `wrong width` from about a
-   quarter of the width, `wrong shape` when moving it sideways does not make it fit, `not there` when no
+   `wrong width` from about a quarter of the width: give the real width, and move the outline if it is
+   off-centre too; the row then counts, in the class of its recorded width, which is what the causal model
+   knows. Left out of the rates, because a share of the wrong outline means nothing: `wrong width` without
+   a real width, `wrong shape` when moving it sideways does not make it fit, `not there` when no
    road exists in this image. An intersection whose circle is in the wrong place is left out too.
    *(Changed 2026-12-30: `wrong width` rows used to count.)*
 

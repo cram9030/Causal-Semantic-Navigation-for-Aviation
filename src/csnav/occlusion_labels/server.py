@@ -27,7 +27,7 @@ from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, width_class
 from csnav.occlusion_labels.project import Block, LabelingProject
 from csnav.occlusion_labels.rows import junction_circle, junction_ids, shift_handle
 from csnav.occlusion_labels.sampler import INTERSECTIONS, GroupProgress, repeat_report, repeats_due
-from csnav.occlusion_labels.storage import MAP_ERRORS, MISMATCHES, RowState, WindowLabel
+from csnav.occlusion_labels.storage import MAP_ERRORS, MISMATCHES, MOVABLE, REAL_WIDTH_RANGE_M, RowState, WindowLabel
 from csnav.segmentation.windows import read_tile, stitch_tiles
 
 #: Stitched windows kept in memory (a JPEG of a few MB each): the open one and its neighbours in the queue.
@@ -279,7 +279,8 @@ class LabelingApp:
         return self._measured(state, frame) | {
             "name": label.name, "width_m": label.width_m, "width_class": name, "visible_m": state.visible_m,
             "centerline": mapping(shapes.to_wgs84(row.centerline, frame)), "handle": handle, "note": label.note,
-            "mismatch": label.mismatch, "shift_m": label.shift_m, "counted": why is None, "not_counted_because": why,
+            "mismatch": label.mismatch, "shift_m": label.shift_m,
+            "real_width_m": label.real_width_m, "counted": why is None, "not_counted_because": why,
         }  # fmt: skip
 
     def image(self, vintage: str, block: Block) -> bytes:
@@ -317,6 +318,8 @@ def _apply(label: WindowLabel, edit: dict[str, Any]) -> None:
             if new["mismatch"] not in MISMATCHES:
                 raise ValueError(f"unknown mismatch {new['mismatch']!r}")
             row.mismatch, row.shift_m = new["mismatch"], float(new["shift_m"])
+            width = new["real_width_m"]
+            row.real_width_m = None if width is None else float(width)
             row.unsure, row.note = bool(new["unsure"]), str(new["note"])
     for junction in label.junctions:
         if junction.junction_id in edit["junctions"]:
@@ -337,7 +340,8 @@ def page_options(app: LabelingApp) -> dict[str, Any]:
     """The settings the page needs to word things."""
     precision = app.config.precision
     return {"vintages": list(app.project.vintages), "width_classes": list(WIDTH_CLASSES), "states": list(STATES),
-            "mismatches": list(MISMATCHES), "map_errors": list(MAP_ERRORS), "target_half_width": precision.target_half_width, "ci": precision.ci,
+            "mismatches": list(MISMATCHES), "map_errors": list(MAP_ERRORS),
+            "movable": list(MOVABLE), "real_width_range_m": list(REAL_WIDTH_RANGE_M), "target_half_width": precision.target_half_width, "ci": precision.ci,
             "width_class_edges_m": list(app.config.width_class_edges_m),
             "unsure_warn_share": precision.unsure_warn_share}  # fmt: skip
 

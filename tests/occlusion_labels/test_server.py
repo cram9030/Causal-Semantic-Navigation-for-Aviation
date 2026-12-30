@@ -34,7 +34,7 @@ def body(win: dict, **edit) -> dict:
     """What the page sends for a window, with some decisions changed."""
     decisions = {
         "polygons": win["polygons"], "status": win["status"],
-        "rows": {r["id"]: {k: r[k] for k in ("mismatch", "shift_m", "unsure", "note")} for r in win["rows"]},
+        "rows": {r["id"]: {k: r[k] for k in ("mismatch", "shift_m", "real_width_m", "unsure", "note")} for r in win["rows"]},
         "junctions": {j["id"]: {k: j[k] for k in ("map_error", "unsure", "note")} for j in win["junctions"]},
     }  # fmt: skip
     return {k: win[k] for k in ("vintage", "block", "repeat", "version")} | {"edit": decisions | edit}
@@ -257,3 +257,26 @@ def test_forecast_allows_for_rows_lost_to_map_errors(project):
         return sampler.group("v2026", "narrow").forecast.high
 
     assert left(2) > left(0)
+
+
+def test_real_width_replaces_the_outline_and_keeps_the_row(app):
+    (block,) = app.project.windows
+    win = app.window("v2026", block)
+    # 29343 (an alley, 5.18 m wide on the map): cover exactly its mapped outline.
+    old = next(r for r in win["rows"] if r["id"] == "29343")
+    cover = old["outline"]["coordinates"][0]
+    rows = body(win)["edit"]["rows"]
+    rows["29343"]["mismatch"] = "wrong width"
+    saved = app.save(body(win, rows=rows, polygons=[cover]))
+    row = next(r for r in saved["rows"] if r["id"] == "29343")
+    assert row["map_error"] and row["share"] == pytest.approx(1.0, abs=0.01)
+
+    rows["29343"]["real_width_m"] = 2 * old["width_m"]
+    saved = app.save(body(saved, rows=rows, polygons=[cover]))
+    row = next(r for r in saved["rows"] if r["id"] == "29343")
+    assert not row["map_error"] and row["share"] == pytest.approx(0.5, abs=0.02)
+    assert row["width_class"] == "narrow", "the class stays that of the recorded width"
+
+    for bad in ({"real_width_m": 500.0}, {"mismatch": "ok"}):
+        with pytest.raises(RequestError, match="width"):
+            app.save(body(saved, rows=rows | {"29343": rows["29343"] | bad}))

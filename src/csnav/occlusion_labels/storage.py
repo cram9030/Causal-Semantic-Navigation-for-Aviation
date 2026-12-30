@@ -41,8 +41,12 @@ STATUSES = ("started", "done")
 #: How a CSJ row compares with the road in the image.
 MISMATCHES = ("ok", "shifted", "wrong width", "wrong shape", "not there")
 #: Rows whose outline is not the real road's, so a share measured on it means nothing: left out of the rates.
-#: A `shifted` row stays in, measured on its corrected outline.
+#: A `shifted` row stays in, measured on its corrected outline; so does a `wrong width` one given its real width.
 MAP_ERRORS = ("wrong width", "wrong shape", "not there")
+#: Mismatches corrected by moving the outline sideways (a road with a wrong width is often off-centre too).
+MOVABLE = ("shifted", "wrong width")
+#: Real widths outside this range (meters) are taken for typing errors.
+REAL_WIDTH_RANGE_M = (1.0, 100.0)
 
 Coords = list[list[float]]
 
@@ -51,7 +55,9 @@ Coords = list[list[float]]
 class RowLabel:
     """One CSJ row's fields. Lengths in meters; ``centerline`` parts in WGS84 ``[lon, lat]`` degrees.
 
-    ``shift_m`` applies to ``shifted`` rows: see `rows.row_outline` for its sign.
+    ``shift_m`` applies to `MOVABLE` rows: see `rows.row_outline` for its sign.
+    ``real_width_m`` is the width seen in the image, for ``wrong width`` rows; the
+    width class stays that of the recorded width, which is what the causal model knows.
     ``in_earlier_window``: the row is counted in a neighbouring window instead.
     """
 
@@ -63,8 +69,14 @@ class RowLabel:
     in_earlier_window: bool = False
     mismatch: str = "ok"
     shift_m: float = 0.0
+    real_width_m: float | None = None
     unsure: bool = False
     note: str = ""
+
+    @property
+    def map_error(self) -> bool:
+        """Whether the outline is still not the real road's, which leaves the row out of the rates."""
+        return self.mismatch in MAP_ERRORS and self.real_width_m is None
 
 
 @dataclass
@@ -144,8 +156,14 @@ class WindowLabel:
         for row in self.rows:
             if row.mismatch not in MISMATCHES:
                 raise ValueError(f"mismatch must be one of {MISMATCHES}, got {row.mismatch!r}")
-            if row.shift_m and row.mismatch != "shifted":
-                raise ValueError(f"row {row.object_id} has a shift but is not marked shifted")
+            if row.shift_m and row.mismatch not in MOVABLE:
+                raise ValueError(f"row {row.object_id} has a shift but is not marked {' or '.join(MOVABLE)}")
+            if row.real_width_m is not None:
+                low, high = REAL_WIDTH_RANGE_M
+                if row.mismatch != "wrong width":
+                    raise ValueError(f"row {row.object_id} has a real width but is not marked wrong width")
+                if not low <= row.real_width_m <= high:
+                    raise ValueError(f"a road's real width must be {low:g} to {high:g} m, got {row.real_width_m:g}")
         if any(len(ring) < 3 for ring in self.polygons):
             raise ValueError("a polygon needs at least 3 points")
 
@@ -191,12 +209,12 @@ class WindowLabel:
         covering = self.covering(found.frame)
         rows = []
         for label, row in zip(self.rows, found.rows, strict=True):
-            outline = row_outline(found, row, label.shift_m)
+            outline = row_outline(found, row, label.shift_m, label.real_width_m)
             if outline.area <= 0.0:
                 continue
             share = covered_share(outline, covering)
             rows.append(RowState(label.object_id, share, state_of(share, cutoffs), label.unsure,
-                                 label.mismatch in MAP_ERRORS, label.in_earlier_window, label.recorded_width_m,
+                                 label.map_error, label.in_earlier_window, label.recorded_width_m,
                                  row.visible_m, outline))  # fmt: skip
         junctions = []
         for label, junction in zip(self.junctions, found.junctions, strict=True):

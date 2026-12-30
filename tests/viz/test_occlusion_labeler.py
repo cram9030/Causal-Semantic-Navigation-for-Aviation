@@ -72,5 +72,7 @@ def test_labeling_session_in_a_browser(tmp_path):
     row = next(r for r in label.rows if r.object_id == "29343")
     assert row.mismatch == "shifted" and row.shift_m > 0 and row.unsure
     assert row.note == "d n w: typing is not a shortcut"
+    row = next(r for r in label.rows if r.object_id == "35621")
+    assert (row.mismatch, row.real_width_m) == ("wrong width", 26.0)
     states = {r.key: r.state for r in label.states(project.config.state_cutoffs)[0]}
     assert states["35357"] == "hidden" and states["35507"] == "clear"

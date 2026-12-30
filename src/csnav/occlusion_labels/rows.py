@@ -79,16 +79,17 @@ def junction_circle(junction: Junction) -> Polygon:
     return Point(junction.east, junction.north).buffer(junction.radius_m, quad_segs=32)
 
 
-def row_outline(found: WindowRows, row: WindowRow, shift_m: float = 0.0) -> BaseGeometry:
+def row_outline(found: WindowRows, row: WindowRow, shift_m: float = 0.0, width_m: float | None = None) -> BaseGeometry:
     """The row's curb-to-curb band inside the window and outside junction circles (ENU meters).
 
     ``shift_m`` moves it across the road first: positive to the left of the
     direction CSJ digitized the row in, for a row drawn beside the real road.
+    ``width_m`` replaces CSJ's width where that is wrong.
     """
     line = row.centerline
     if shift_m:
         line = unary_union([LineString(part).offset_curve(shift_m) for part in shapes.line_parts(line)])
-    band = line.buffer(row.width_m / 2.0, cap_style="flat")
+    band = line.buffer((width_m or row.width_m) / 2.0, cap_style="flat")
     return band.intersection(found.window).difference(found.circles)
 
 

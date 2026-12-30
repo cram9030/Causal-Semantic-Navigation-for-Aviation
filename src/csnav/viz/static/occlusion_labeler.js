@@ -18,7 +18,8 @@ function csnavLabelEditor(win) {
   var past = [];
   var future = [];
   win.rows.forEach(function (row) {
-    current.rows[row.id] = { mismatch: row.mismatch, shift_m: row.shift_m, unsure: row.unsure, note: row.note };
+    current.rows[row.id] = { mismatch: row.mismatch, shift_m: row.shift_m, real_width_m: row.real_width_m,
+                             unsure: row.unsure, note: row.note };
   });
   win.junctions.forEach(function (junction) {
     current.junctions[junction.id] = { map_error: junction.map_error, unsure: junction.unsure, note: junction.note };
@@ -92,12 +93,15 @@ function csnavLabelEditor(win) {
         e.polygons[index].splice(vertex, 1);
       });
     },
-    /** Change some of a row's fields. Only a `shifted` row has a shift. */
+    /** Change some of a row's fields. Only a movable row has a shift, and only a `wrong width` one a real width. */
     setRow: function (id, fields) {
       return edit(function (e) {
         Object.assign(e.rows[id], fields);
-        if (e.rows[id].mismatch !== 'shifted') {
+        if (['shifted', 'wrong width'].indexOf(e.rows[id].mismatch) < 0) {
           e.rows[id].shift_m = 0;
+        }
+        if (e.rows[id].mismatch !== 'wrong width') {
+          e.rows[id].real_width_m = null;
         }
       });
     },
@@ -863,7 +867,7 @@ function csnavOcclusionLabeler(map, options) {
       ring.forEach(function (point, i) { cornerHandles(view.polygon, ring, i); });
     }
     var item = view.item && itemOf(view.item);
-    if (item && item.mismatch === 'shifted' && item.handle) {
+    if (item && options.movable.indexOf(item.mismatch) >= 0 && item.handle) {
       shiftHandle(item);
     }
   }
@@ -919,6 +923,19 @@ function csnavOcclusionLabeler(map, options) {
 
   function setShift(id, meters) {
     changed(view.editor.setRow(id, { shift_m: Math.round(100 * meters) / 100 }));
+  }
+
+  /** `text` as typed, in meters; empty takes the width back. */
+  function setWidth(id, text) {
+    var width = text === '' ? null : Number(text);
+    var range = options.real_width_range_m;
+    if (width !== null && !(width >= range[0] && width <= range[1])) {
+      message = 'The real width must be between ' + range[0] + ' and ' + range[1] + ' m.';
+      render();
+      return;
+    }
+    message = null;
+    changed(view.editor.setRow(id, { real_width_m: width }));
   }
 
   /* ---- drawing ---- */
@@ -1094,10 +1111,15 @@ function csnavOcclusionLabeler(map, options) {
     redraw();
   }
 
+  /** Whether a row's decisions leave it out of the rates (the server's `RowLabel.map_error`). */
+  function leftOut(row) {
+    return options.map_errors.indexOf(row.mismatch) >= 0 && row.real_width_m === null;
+  }
+
   function flipMapError() {
     var item = view.item && itemOf(view.item);
     if (item && 'mismatch' in item) {
-      changed(view.editor.setRow(item.id, { mismatch: options.map_errors.indexOf(view.editor.row(item.id).mismatch) >= 0 ? 'ok' : 'wrong shape' }));
+      changed(view.editor.setRow(item.id, { mismatch: leftOut(view.editor.row(item.id)) ? 'ok' : 'wrong shape' }));
     } else if (item) {
       changed(view.editor.setJunction(item.id, { map_error: !view.editor.junction(item.id).map_error }));
     }
@@ -1222,21 +1244,31 @@ function csnavOcclusionLabeler(map, options) {
       el('label', {}, ['Map outline: ', el('select', {
         id: 'ol-mismatch-' + row.id, disabled: !canEdit(),
         onchange: function (event) {
-          if (event.target.value === 'shifted') {
-            view.item = row.id; // its handle and distance are needed next
+          if (options.movable.indexOf(event.target.value) >= 0) {
+            view.item = row.id; // its handle and numbers are needed next
             view.polygon = null;
           }
           store({ mismatch: event.target.value });
         }
       }, options.mismatches.map(function (value) {
         return el('option', { value: value, selected: value === now.mismatch,
-          text: value + (options.map_errors.indexOf(value) >= 0 ? ' (leave out)' : value === 'shifted' ? ' (move it)' : '') });
+          text: value + ({ shifted: ' (move it)', 'wrong width': ' (give the real one)' }[value] ||
+            (options.map_errors.indexOf(value) >= 0 ? ' (leave out)' : '')) });
       }))])
     ]);
     return itemCard(row, row.name || 'unnamed road', detail, map, function () {
       return [
         el('div', { cls: 'ol-bar' }, [unsureBox(now.unsure, store)]),
-        now.mismatch === 'shifted' ? el('div', {}, [
+        now.mismatch === 'wrong width' ? el('div', { cls: 'ol-bar' }, [
+          el('label', {}, ['real width ', el('input', {
+            type: 'number', step: '0.5', min: options.real_width_range_m[0], max: options.real_width_range_m[1],
+            id: 'ol-width', value: now.real_width_m === null ? '' : now.real_width_m, disabled: !canEdit(),
+            onchange: function (event) { setWidth(row.id, event.target.value); }
+          }), ' m']),
+          el('span', { cls: 'ol-dim', text: now.real_width_m === null ?
+            'CSJ says ' + row.width_m.toFixed(1) + ' m. Left out until you give one.' : 'CSJ says ' + row.width_m.toFixed(1) + ' m.' })
+        ]) : null,
+        options.movable.indexOf(now.mismatch) >= 0 ? el('div', {}, [
           el('label', {}, ['shift ', el('input', {
             type: 'number', step: '0.1', id: 'ol-shift', value: now.shift_m, disabled: !canEdit(),
             onchange: function (event) { setShift(row.id, Number(event.target.value) || 0); }
