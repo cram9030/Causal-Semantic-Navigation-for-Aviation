@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from branca.element import MacroElement, Template
 from rasterio.features import shapes as rio_shapes
 from rasterio.transform import Affine
 from shapely.geometry import LineString, MultiLineString, Point, mapping
@@ -239,6 +240,27 @@ class _ReferenceFeature:
     def to_feature(self) -> dict[str, Any]:
         shared = [("vintages", ", ".join(sorted(self.vintages)))]
         return _feature(self.geometry, _table(self.title, shared + self.rows), **self.style)
+
+
+class _OcclusionLayerLoader(MacroElement):
+    """Loads the hand-labeled occlusion layer if its file is beside the page (`csnav.viz.occlusion_layer`).
+
+    Only the file name is shared with that module: importing it would tie the calibration to the labels.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+            {{ this.script }}
+            csnavLoadOcclusionLayer({{ this._parent.get_name() }}, "occlusion_layer.js");
+        {% endmacro %}
+        """
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._name = "OcclusionLayerLoader"
+        self.script = (Path(__file__).parent / "static" / "occlusion_layer.js").read_text(encoding="utf-8")
 
 
 class FeatureMapBuilder:
@@ -636,6 +658,7 @@ class FeatureMapBuilder:
         GroupedLayerControl(groups=groups, exclusive_groups=False, collapsed=False, position="topright").add_to(fmap)
         fmap.get_root().html.add_child(folium.Element(self._legend(title)))
         fmap.fit_bounds([[ymin, xmin], [ymax, xmax]])
+        fmap.add_child(_OcclusionLayerLoader())
         return fmap
 
     @staticmethod

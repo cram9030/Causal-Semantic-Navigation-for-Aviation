@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -256,6 +256,18 @@ def new_label(vintage: str, site: WindowSite, found: WindowRows, repeated: Seque
     return WindowLabel(vintage, site.block, site.bounds, rows, junctions, imagery_fingerprint, streets_fingerprint(found))
 
 
+def _replace(path: Path, content: Any) -> None:
+    """Write JSON beside ``path``, flush it to disk, then rename it into place."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    with part.open("w", encoding="utf-8") as fh:
+        json.dump(content, fh, indent=1)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(part, path)
+
+
 class LabelStore:
     """The label files under one directory: ``<root>/<vintage>/block_<row>_<col>.json``.
 
@@ -304,15 +316,22 @@ class LabelStore:
         """Write a new file beside the old one, flush it to disk, then rename it into place."""
         label.validate()
         path = self.path(label.vintage, label.block, repeat)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_name(path.name + ".part")
-        with part.open("w", encoding="utf-8") as fh:
-            json.dump(label.to_dict(), fh, indent=1)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(part, path)
+        _replace(path, label.to_dict())
         return path
+
+    def unavailable(self) -> dict[str, set[tuple[int, int]]]:
+        """Per vintage, the blocks recorded as having no usable imagery."""
+        path = self.root / "unavailable.json"
+        raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return {vintage: {tuple(b) for b in blocks} for vintage, blocks in raw.items()}
+
+    def record_unavailable(self, blocks: Mapping[str, Collection[tuple[int, int]]]) -> None:
+        """Add blocks to that record. It is kept with the labels because which windows were skipped decides the sample."""
+        known = self.unavailable()
+        merged = {v: known.get(v, set()) | set(blocks.get(v, ())) for v in {*known, *blocks}}
+        merged = {v: b for v, b in sorted(merged.items()) if b}
+        if merged != known:
+            _replace(self.root / "unavailable.json", {v: sorted(map(list, b)) for v, b in merged.items()})
 
     def iter(self, vintage: str, repeat: bool = False) -> Iterator[WindowLabel]:
         """A vintage's labels, one at a time, by file name."""

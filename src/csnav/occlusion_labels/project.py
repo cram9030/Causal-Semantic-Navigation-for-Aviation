@@ -39,6 +39,7 @@ class LabelingProject:
     imagery: dict[str, LabelImagery]
     store: LabelStore
     base_url: str
+    streets_path: Path
 
     @classmethod
     def load(cls, params_path: str | Path) -> LabelingProject:
@@ -60,7 +61,7 @@ class LabelingProject:
             imagery[vintage] = LabelImagery(existing, root / config.imagery_dir / existing.name, seg.split.canonical_level)
         return cls(config, seg.split, StreetRules.from_params(raw["ground_truth"]),
                    segments_from_geojson(json.loads(streets.read_text(encoding="utf-8"))), imagery,
-                   LabelStore(root / config.labels_dir), raw["imagery"]["base_url"])  # fmt: skip
+                   LabelStore(root / config.labels_dir), raw["imagery"]["base_url"], streets)  # fmt: skip
 
     @property
     def vintages(self) -> tuple[str, ...]:
@@ -83,9 +84,11 @@ class LabelingProject:
                        lambda v, b: self.store.labeled(v, b, self.config.state_cutoffs))  # fmt: skip
 
     def unavailable(self) -> dict[str, set[Block]]:
-        """Per vintage, the blocks known to lack usable imagery."""
+        """Per vintage, the blocks known to lack usable imagery: recorded with the labels, or found on this machine."""
         sites = [w.site for w in self.windows.values()]
-        return {v: i.unavailable(sites, self.config.min_window_coverage) for v, i in self.imagery.items()}
+        known = self.store.unavailable()
+        return {v: i.unavailable(sites, self.config.min_window_coverage) | (known.get(v, set()) & self.windows.keys())
+                for v, i in self.imagery.items()}  # fmt: skip
 
     def client(self, vintage: str) -> ArcGISTileClient:
         """The tile service of a vintage (named like its imagery directory)."""

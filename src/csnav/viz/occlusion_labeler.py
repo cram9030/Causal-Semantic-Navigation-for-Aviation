@@ -11,22 +11,15 @@ from typing import Any
 
 from branca.element import MacroElement, Template
 
-from csnav.viz.style import LANDMARK_COLOR
+from csnav.viz.occlusion_layer import (
+    OCCLUSION_POLYGON_COLOR,
+    OCCLUSION_ROAD_COLOR,
+    OCCLUSION_SELECTED_COLOR,
+    OCCLUSION_STATE_COLORS,
+    WINDOW_STATUS_COLORS,
+)
 from csnav.viz.window_imagery import deep_zoom_map
 from csnav.viz.window_selector import _js_string as js_literal
-
-# These colors live here, not in `csnav.viz.style`: segmentation training depends on that file, and an
-# edit there makes DVC want to train again.
-#: Outline of a CSJ road, the road being looked at, a drawn polygon.
-OCCLUSION_ROAD_COLOR = LANDMARK_COLOR
-OCCLUSION_SELECTED_COLOR = "#00E5FF"
-OCCLUSION_POLYGON_COLOR = "#E040FB"
-
-#: How much of a road is covered. Always shown with the word, never as color alone.
-OCCLUSION_STATE_COLORS = {"clear": "#009E73", "partial": "#E69F00", "hidden": "#D55E00"}
-
-#: A labeling window's status. Always shown with a symbol or the word as well.
-WINDOW_STATUS_COLORS = {"to do": "#FFFFFF", "started": "#E69F00", "done": "#009E73", "skipped": "#999999"}
 
 _STATIC = Path(__file__).parent / "static"
 

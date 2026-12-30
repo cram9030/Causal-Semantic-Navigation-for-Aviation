@@ -203,6 +203,7 @@ src/csnav/
 │   ├── sampler.py             # which windows count, which comes next
 │   ├── tiles.py               # a window's imagery: reused, or fetched into the tool's own directory
 │   ├── project.py             # the above, set up from params.yaml; what changed under a label
+│   ├── summary.py             # rates per vintage and pooled, precision, agreement (stage summarize_occlusion)
 │   └── server.py              # the labeling page's local JSON API (page: viz/occlusion_labeler.py)
 ├── sim/                       # offline only: true tracks, camera frames, segmentation sources
 ├── scene_graph/
@@ -492,6 +493,7 @@ gets a row.
 | Which CSJ rows and junctions a window shows, their outline and covered share; width class; state cut-offs | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
 | Stitching a window's tiles into one image | `segmentation/windows.py` `stitch_tiles` | calibration, labeling page |
 | Window imagery as JPEG; a basemap that zooms to it | `viz/window_imagery.py` | feature map, labeling page |
+| Colors of occlusion states and window statuses; the layer file's name | `viz/occlusion_layer.py` | labeling page, feature map (the name is pinned by a test) |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
@@ -759,6 +761,10 @@ class LabelingProject {
   +fresh_label(vintage, block) WindowLabel
   +changes(label) List
 }
+class occlusion_summary {
+  <<module>>
+  +summarize(project) dict
+}
 class LabelingApp {
   +overview() dict
   +window(vintage, block, repeat) dict
@@ -843,6 +849,8 @@ LabelingProject *-- LabelStore
 LabelingProject *-- LabelImagery : one per vintage
 LabelingProject --> Sampler : creates
 LabelingApp --> LabelingProject : serves to the page
+occlusion_summary ..> LabelingProject : reads finished labels
+occlusion_summary ..> Sampler : each group's sample
 WindowGroundTruth ..> CalibrationWindow : labels
 WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry

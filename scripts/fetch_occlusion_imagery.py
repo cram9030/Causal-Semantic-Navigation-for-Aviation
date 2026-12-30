@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         written = sum(imagery.fetch(client, site) for site in tqdm(sites, desc=vintage, unit="window"))
         unusable = imagery.unavailable(sites, cfg.min_window_coverage)
         print(f"{vintage}: wrote {written / 1e6:.0f} MB; {len(unusable)} of {len(sites)} windows have no usable imagery")
+    project.store.record_unavailable(project.unavailable())
     return 0
 
 

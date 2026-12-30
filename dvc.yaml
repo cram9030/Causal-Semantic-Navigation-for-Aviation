@@ -663,6 +663,7 @@ stages:
       - src/csnav/viz/feature_view.py
       - src/csnav/viz/map_view.py
       - src/csnav/viz/segmentation_view.py
+      - src/csnav/viz/static/occlusion_layer.js
       - src/csnav/viz/static/window_selector.js
       - src/csnav/viz/style.py
       - src/csnav/viz/window_imagery.py
@@ -685,6 +686,71 @@ stages:
       - ${causal_model.output.features_dir}/feature_map.html
     metrics:
       - ${causal_model.output.features_dir}/width_summary.json:
+          cache: false
+
+  # Hand-made occlusion labels -> rates per group, and the layer feature_map.html loads
+  # from beside it. Kept apart from calibrate_features so that labeling never reruns it.
+  # The pinned street snapshot (occlusion_labels.streets) is read but not a dep: it is in
+  # neither git nor DVC and is never refreshed in place, and as a dep its absence would fail
+  # `dvc repro` on a clone without labels. The summary records its hash.
+  summarize_occlusion:
+    cmd: >-
+      python scripts/summarize_occlusion.py --params params.yaml
+      --out-dir ${causal_model.output.features_dir}
+    deps:
+      - scripts/summarize_occlusion.py
+      - src/csnav/data/arcgis/catalog.py
+      - src/csnav/data/arcgis/client.py
+      - src/csnav/data/arcgis/intersections.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/arcgis/streets.py
+      - src/csnav/data/arcgis/tiles.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/data/ground_truth/rasterize.py
+      - src/csnav/data/imagery.py
+      - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/raster.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/occlusion_labels/config.py
+      - src/csnav/occlusion_labels/project.py
+      - src/csnav/occlusion_labels/rows.py
+      - src/csnav/occlusion_labels/sampler.py
+      - src/csnav/occlusion_labels/statistics.py
+      - src/csnav/occlusion_labels/storage.py
+      - src/csnav/occlusion_labels/summary.py
+      - src/csnav/occlusion_labels/tiles.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/reference.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/windows.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - src/csnav/viz/occlusion_layer.py
+      - src/csnav/viz/static/window_selector.js
+      - src/csnav/viz/style.py
+      - src/csnav/viz/window_selector.py
+      - ${occlusion_labels.labels_dir}
+    params:
+      - occlusion_labels
+      - segmentation.split
+      - segmentation.train_vintages
+      - segmentation.holdout_vintages
+      - ground_truth
+    outs:
+      - ${causal_model.output.features_dir}/occlusion_layer.js
+    metrics:
+      - ${causal_model.output.features_dir}/occlusion_summary.json:
           cache: false
 
   # Simulated true tracks + N1 predictions (one Parquet row per slice).

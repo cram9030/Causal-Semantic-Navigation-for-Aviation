@@ -50,7 +50,7 @@ class GroupProgress:
     """One group's standing. ``counts`` is one ``(clear, partial, hidden)`` triple per window of its sample.
 
     ``width_class`` is `INTERSECTIONS` for a vintage's junctions. ``unsure`` and ``map_errors`` rows are left out of ``counts``. ``forecast``
-    is ``None`` for a finished group and for junctions.
+    is ``None`` for a finished group and for junctions. ``blocks`` are the windows ``counts`` came from.
     """
 
     vintage: str
@@ -61,6 +61,7 @@ class GroupProgress:
     unsure: int
     map_errors: int
     forecast: Forecast | None
+    blocks: tuple[Block, ...] = ()
 
     @property
     def unsure_share(self) -> float:
@@ -148,7 +149,8 @@ class Sampler:
             ahead = self._forecasts[key, upcoming]
         used = counts[:stop]
         return GroupProgress(vintage, name, tuple(used), self.model.posterior(used), stop is not None,
-                             sum(unsure[:stop]), sum(missing[:stop]), ahead)  # fmt: skip
+                             sum(unsure[:stop]), sum(missing[:stop]), ahead,
+                             tuple(w.site.block for w in queue[: len(used)]))  # fmt: skip
 
     def progress(self, unavailable: dict[str, Collection[Block]] | None = None) -> list[GroupProgress]:
         """All groups, by vintage and width class."""

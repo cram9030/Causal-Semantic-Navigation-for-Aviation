@@ -166,6 +166,7 @@ class LabelingApp:
         except Exception as exc:  # shown on the page; tiles already written are kept
             error = f"{type(exc).__name__}: {exc}"
         with self._lock:
+            self.store.record_unavailable(self.project.unavailable())
             self._download.update(running=False, error=error)
 
     def download_status(self) -> dict[str, Any]:
@@ -301,6 +302,8 @@ class LabelingApp:
 
     def check_saved_labels(self) -> None:
         """Compare every saved label with the streets and imagery on disk; `overview` shows what it finds."""
+        with self._lock:
+            self.store.record_unavailable(self.project.unavailable())
         for vintage in self.project.vintages:
             for block in self.store.blocks(vintage):
                 with self._lock:

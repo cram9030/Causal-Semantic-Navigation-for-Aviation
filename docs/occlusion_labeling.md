@@ -1,9 +1,8 @@
 # Labeling road occlusion by hand
 
-**Status (2026-12-28).** Built and tested: the sampler, row geometry, covered shares, storage, statistics
-batched imagery fetching (steps 1-2) and the labeling page (step 3, §10). Not built: the feature-map
-layer and the DVC summary stage (step 4). Tested on the committed 2026 window; never yet run against the
-city's server.
+**Status (2026-12-30).** All four steps are built and tested: sampling, statistics and imagery fetching
+(1-2), the labeling page (3, §10), the summary stage and the feature-map layer (4, §11). Labeling is under way;
+setting the causal model's prior from the summary has not started.
 
 | Module (`src/csnav/occlusion_labels/`) | Holds |
 |---|---|
@@ -14,6 +13,7 @@ city's server.
 | `sampler.py` | group samples, next window |
 | `tiles.py` | finding and fetching a window's imagery |
 | `project.py` | all of these set up from `params.yaml`; what changed under a saved label |
+| `summary.py` | what the finished labels say, as numbers |
 | `server.py` | the page's local JSON API; the page itself is `viz/occlusion_labeler.py` |
 
 **Purpose.** The slice causal model gives every CSJ row in view (one record of CSJ Streets, keyed by
@@ -264,3 +264,29 @@ again" takes over today's rows, keeps the polygons and reopens the window.
 
 **Browser test.** `tests/viz/test_occlusion_labeler.py` needs Playwright for node and skips without it.
 `CSNAV_LEAFLET_DIR` points it at a local copy of Leaflet, `CSNAV_REVIEW_DIR` keeps its screenshots.
+
+## 11. The summary and the feature-map layer
+
+```
+uv run dvc repro summarize_occlusion
+```
+
+It reads the finished labels and writes two files beside `feature_map.html` in `out/phase3/features/`:
+
+- **`occlusion_summary.json`** (a DVC metric, tagged `native_6cm`). For every vintage and road group, and for
+  intersections: rows per state, rates with their intervals, the plain shares, the precision and whether the
+  target is reached, unsure rows and map errors. `pooled` puts the vintages together, with one place counting
+  as one window however many vintages show it; never quote it without the per-vintage numbers. `agreement`
+  compares second looks with first ones. `windows` counts windows done, started, without imagery, done but
+  not used (out of order, or past the stopping point), and labeled on streets that have changed since.
+- **`occlusion_layer.js`**: polygons and road states of the finished windows. The feature map loads it when it
+  is there and offers the layers bottom right, switched off. It is a separate file so that new labels never make
+  DVC rerun `calibrate_features`; reload the page after running the stage.
+
+**What the numbers depend on.** Two things besides the labels decide a group's sample:
+
+- Windows skipped for lack of imagery. They are recorded in `annotations/occlusion/unavailable.json`.
+- The pinned street snapshot (`occlusion_labels.streets`), which says which windows hold which roads. It is in
+  neither git nor DVC, so **keep a copy**: a new download may differ. The summary records its SHA-256, and the
+  stage stops with a message if labels exist but the snapshot does not. It is not declared as a DVC dependency,
+  because that would break `dvc repro` on a clone that has no labels.

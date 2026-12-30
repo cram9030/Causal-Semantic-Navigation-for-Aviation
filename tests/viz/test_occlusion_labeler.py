@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 import shutil
@@ -14,6 +13,7 @@ import pytest
 
 from csnav.occlusion_labels.project import LabelingProject
 from csnav.viz.occlusion_labeler import labeler_page
+from tests.occlusion_labels.san_jose import write_project
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).parent
@@ -23,13 +23,6 @@ needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 def _has_playwright() -> bool:
     return shutil.which("node") is not None and subprocess.run(
         ["node", "-e", "require('playwright')"], capture_output=True, cwd=HERE, check=False).returncode == 0  # fmt: skip
-
-
-def _write_project(root: Path) -> Path:
-    spec = importlib.util.spec_from_file_location("ol_conftest", ROOT / "tests/occlusion_labels/conftest.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.write_project(root)
 
 
 def test_page_uses_the_project_basemap_and_escapes_options():
@@ -50,7 +43,7 @@ def test_page_logic():
 @pytest.mark.skipif(not _has_playwright(), reason="playwright is not installed for node")
 def test_labeling_session_in_a_browser(tmp_path):
     """``CSNAV_LEAFLET_DIR`` (Leaflet's ``dist``) replaces the CDN; ``CSNAV_REVIEW_DIR`` keeps the screenshots."""
-    params = _write_project(tmp_path)
+    params = write_project(tmp_path)
     server = subprocess.Popen([sys.executable, str(ROOT / "scripts/label_occlusion.py"), "--params", str(params), "--port", "0"],
                               stdout=subprocess.PIPE, text=True)  # fmt: skip
     try:

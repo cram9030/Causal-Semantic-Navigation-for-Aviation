@@ -347,4 +347,7 @@ imagery in batches (the page can do that too). Set `occlusion_labels.width_class
 uv run python scripts/label_occlusion.py --params params.yaml
 ```
 
+Commit `annotations/occlusion/`: labels cannot be regenerated. `uv run dvc repro summarize_occlusion` writes the
+rates to `out/phase3/features/occlusion_summary.json` and adds the labels to `feature_map.html`.
+
 See [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md).
