@@ -1135,6 +1135,11 @@ The current dataset is 20 tracks, 496 slices on `san_jose_dev_block.yaml`.
 v1 uses the current native-GSD checkpoint as-is. How well it transfers shows
 up in V3 and V6; acting on that is deferred (§13).
 
+**Occlusion rates are hand-labeled, not simulated.** Neither the CSJ labels nor the segmenter can say how
+often a road is covered, so a person labels it on held-out windows: [`occlusion_labeling.md`](occlusion_labeling.md),
+stage `summarize_occlusion`. The rates are at native resolution (`native_6cm`), and no mechanism uses them
+yet.
+
 ---
 
 ## 8. Visualizations
