@@ -3,7 +3,8 @@
 **Status (2026-12-24): revision 3, partly built.** Steps 1-5 of §11 are done:
 camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
 of the slice's evidence: N3 Stage B, the expected candidate features and the N2
-lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is
+lookup. Step 6 (N4), N5 and the filter loop run, with hand-set noise values; see
+[`phase3_n4_design.md`](phase3_n4_design.md) §7. Integrity is not started. §6 is
 the mathematical reference they are implemented against; every symbol in it is
 defined in §6.1.
 Its open choices are marked **pending confirmation**; §12 lists them. The
@@ -1299,7 +1300,7 @@ src/csnav/
      ([`phase3_n4_design.md`](phase3_n4_design.md) §4.4): done, first results there;
      `extract_slice_features`: planned;
   4. `fit_slice_scm`: planned;
-  5. `run_filter`: planned;
+  5. `run_filter`: replaced by `solve_slices`, which chains the slices;
   6. `visualize_causal`: planned.
 
 ---

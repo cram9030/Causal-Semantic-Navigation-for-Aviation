@@ -2,20 +2,21 @@
 """Solve simulated slices (N1-N5) and show the errors, slice by slice (Phase 3 plan §8: V1, V8, V11).
 
 For each selected slice of ``causal_model.sim``'s tracks: render the frame at
-the true state, segment it, build the runtime evidence through the stored
-prediction, and solve it with ``causal_model.solver`` and
-``causal_model.mechanisms``. Slices are solved one at a time, each from its
-own stored prediction; the filter loop does not exist yet. It writes:
+the true state, segment it once, and solve it in every *run*: each noise set of
+``causal_model.noise_sets.use``, with the solver of ``causal_model.solver``.
+With ``chain`` a run is a filter loop (`csnav.causal_model.filter_loop`): each
+slice's prediction starts from that run's own previous answer. Without it every
+slice starts from the simulator's stored prediction. It writes:
 
 * ``--page``: the slice inspector (`csnav.viz.slice_inspector`): error
   distributions, and every slice's causal diagram with its values.
-* ``--errors``: one CSV row per slice and source (the prediction, each solver).
-* ``--traces``: one JSON line per slice and solver: the value of every node.
+* ``--errors``: two CSV rows per slice and run (the prediction, the updated state).
+* ``--traces``: one JSON line per slice and run: the value of every node.
 * ``--summary``: JSON metrics.
 
 ``causal_model.solve_slices`` selects the slices (tracks are streamed and
 reading stops at ``max_slices``), the segmentation source, and how much
-occlusion to add. ``compare_modes`` also runs the solver mode that
+occlusion to add. ``compare_modes`` adds runs with the solver mode that
 ``causal_model.solver.mode`` does not select.
 
 Example::
@@ -39,8 +40,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.causal_model.association import solve_slice
-from csnav.causal_model.config import Mechanisms, SolverConfig
+from csnav.causal_model.config import SolverConfig, load_noise_sets
+from csnav.causal_model.filter_loop import FilterLoop, FilterStep, Frame, PosteriorState
 from csnav.causal_model.trace import trace_slice
 from csnav.data.arcgis.streets import segments_from_geojson
 from csnav.data.ground_truth.labels import PanopticClass
@@ -65,15 +66,20 @@ from csnav.sim.slice_scoring import (
     score_solution,
     summarize,
 )
-from csnav.sim.track_io import read_tracks
+from csnav.sim.track_io import StoredSlice, read_tracks
 from csnav.trajectory.config import load_scenario
 from csnav.trajectory.manifest import ManifestBundle
-from csnav.viz.slice_inspector import SliceInspector, frame_rgb
-from csnav.viz.slice_view import SliceReview, review_slice
+from csnav.viz.slice_inspector import RunView, SliceInspector, frame_rgb
+from csnav.viz.slice_view import (
+    RenderedSlice,
+    SliceReview,
+    render_slice,
+    review_evidence,
+)
 
 logger = logging.getLogger("solve_slices")
 
-KEYS = {"tracks", "every_n_slices", "max_slices", "segmenter", "seed", "occlusion", "compare_modes", "imagery_dir", "image_px"}
+KEYS = {"tracks", "every_n_slices", "max_slices", "segmenter", "seed", "occlusion", "compare_modes", "chain", "imagery_dir", "image_px"}
 MODES = ("joint", "two_stage")
 
 
@@ -112,16 +118,32 @@ def true_rows(review: SliceReview) -> dict[int, dict[str, float]]:
     return out
 
 
-def hidden_share(review: SliceReview) -> dict[str, float]:
+def hidden_share(rendered: RenderedSlice) -> dict[str, float]:
     """CSJ row -> share of its road's true pixels the segmentation does not show (one value per labelled road)."""
     road, out = int(PanopticClass.ROAD), {}
-    for s in review.label.segments:
-        surface = review.label.instance == s.instance_id
+    for s in rendered.label.segments:
+        surface = rendered.label.instance == s.instance_id
         if s.class_id != road or not surface.any():
             continue
-        covered = 1.0 - float((review.segmentation.semantic[surface] == road).mean())
+        covered = 1.0 - float((rendered.segmentation.semantic[surface] == road).mean())
         out.update(dict.fromkeys(s.segment_ids or (s.segment_id,), covered))
     return out
+
+
+def run_view(name: str, stored: StoredSlice, rendered: RenderedSlice, step: FilterStep, loop: FilterLoop) -> RunView:
+    """One run's solved slice, scored against the truth."""
+    truth, evidence = stored.truth, step.evidence
+    review = review_evidence(stored, rendered, evidence, loop.builder.manifest_for(loop.manifests, evidence.prediction))
+    truth_enu = np.array([-review.delta_enu[0], -review.delta_enu[1], truth.state.height])
+    heading, rows = loop.trajectory.heading_at(truth.arc_length_m), true_rows(review)
+    at = (stored.track, truth.index, name)
+    return RunView(
+        evidence, trace_slice(evidence, step.solution, loop.mechanisms, loop.config, previous=step.previous),
+        step.solution.state,
+        {"prediction": score_prediction(evidence, truth_enu, heading, *at),
+         "updated": score_solution(step.solution, evidence, truth_enu, heading, rows, *at)},
+        truth_enu, rows, {d: rows_right(r, rows[d]) for d, r in step.solution.best.roads.items()},
+    )  # fmt: skip
 
 
 class _Errors:
@@ -164,8 +186,9 @@ def main(argv: list[str] | None = None) -> int:
     unknown = set(settings) - KEYS
     if unknown:
         raise ValueError(f"unknown causal_model.solve_slices keys: {sorted(unknown)}")
-    config, mechanisms = SolverConfig.from_dict(cm["solver"]), Mechanisms.from_dict(cm["mechanisms"])
-    modes = [config.mode, *(m for m in MODES if m != config.mode and settings.get("compare_modes", True))]
+    config, noise_sets = SolverConfig.from_dict(cm["solver"]), load_noise_sets(cm, root)
+    modes = [config.mode, *(m for m in MODES if m != config.mode and settings.get("compare_modes", False))]
+    chain = bool(settings.get("chain", True))
     sim = cm["sim"]
     scenario = load_scenario(root / sim["scenario"])
     if sim.get("tube_radius_m") is not None:
@@ -183,17 +206,24 @@ def main(argv: list[str] | None = None) -> int:
         mosaic = TileMosaic(root / imagery, scenario.conops.tile_level)
     elif imagery:
         logger.warning("no imagery at %s (or no conops.tile_level): frames show the mask only", imagery)
-    trajectory = scenario.trajectory_set.primary
+    runs = {
+        f"{noise}/{mode}": FilterLoop(builder, bundle, scenario.trajectory_set.primary, mechanisms, replace(config, mode=mode))
+        for mode in modes for noise, mechanisms in noise_sets.items()
+    }  # fmt: skip
 
+    start = ("Each slice starts from the previous slice's answer." if chain
+             else "Each slice is solved on its own, from the simulator's stored prediction.")  # fmt: skip
     page = SliceInspector(
-        f"Slice inspector: {scenario.id}",
-        (f"Simulated flight, segmentation: {source_name}. Each slice is solved on its own from the stored prediction.",
-         "The noise values are hand-set, not fitted, so read the errors as a test of the method, not a forecast."),
-        int(settings.get("image_px", 640)),
+        f"Slice inspector: {scenario.id}", noise_sets,
+        (f"Simulated flight, segmentation: {source_name}. {start}",
+         f"Noise values: {', '.join(noise_sets)}. The simulated segmenter does not make the errors these values describe, "
+         "so read the errors as a test of the method, not a forecast."),
+        int(settings.get("image_px", 640)), chain,
     )  # fmt: skip
     tracks, every = {int(t) for t in settings.get("tracks", [0])}, max(1, int(settings.get("every_n_slices", 1)))
     limit = int(settings.get("max_slices", 60))
     errors, segmenter = _Errors(args.errors), None
+    previous: dict[tuple[int, str], PosteriorState] = {}
     traces = None
     if args.traces:
         Path(args.traces).parent.mkdir(parents=True, exist_ok=True)
@@ -208,28 +238,24 @@ def main(argv: list[str] | None = None) -> int:
             if segmenter is None:  # tree crowns are given in meters on the ground
                 focal = float(np.mean(builder.camera.intrinsics()[:2]))
                 segmenter = make_segmenter((truth.state.height - stored.ground_height_m) / focal)
-            review = review_slice(stored, streets, segmenter, builder, bundle, labels, mosaic)
-            evidence = review.evidence
-            truth_enu = np.array([-review.delta_enu[0], -review.delta_enu[1], truth.state.height])
-            heading = trajectory.heading_at(truth.arc_length_m)
-            rows = true_rows(review)
-            solutions = {m: solve_slice(evidence, mechanisms, replace(config, mode=m)) for m in modes}
-            scores = [score_prediction(evidence, truth_enu, heading, stored.track, truth.index)]
-            scores += [score_solution(s, evidence, truth_enu, heading, rows, stored.track, truth.index) for s in solutions.values()]
-            traced = {m: trace_slice(evidence, s, mechanisms, replace(config, mode=m)) for m, s in solutions.items()}
-            errors.add(scores)
-            if traces:
-                for t in traced.values():
-                    traces.write(json.dumps({"track": stored.track, "index": truth.index, **t}) + "\n")
+            rendered = render_slice(stored, streets, segmenter, builder.camera, labels, mosaic)
+            frame, views = Frame(truth.time_s, truth.attitude, rendered.segmentation), {}
+            for name, loop in runs.items():
+                before = previous.get((stored.track, name)) if chain else None
+                prediction = truth.prediction if before is None else loop.predict(before, truth.time_s)
+                step = loop.step(prediction, frame, before)
+                previous[stored.track, name] = step.posterior
+                views[name] = view = run_view(name, stored, rendered, step, loop)
+                errors.add(list(view.scores.values()))
+                if traces:
+                    traces.write(json.dumps({"track": stored.track, "index": truth.index, "run": name, **view.trace}) + "\n")
             page.add(
-                stored.track, truth.index, evidence,
-                frame_rgb(review.image, review.segmentation.semantic, int(PanopticClass.ROAD), int(PanopticClass.INTERSECTION)),
-                traced, {m: s.state for m, s in solutions.items()}, scores, truth_enu, rows,
-                {m: {d: rows_right(r, rows[d]) for d, r in s.best.roads.items()} for m, s in solutions.items()},
-                hidden_share(review),
+                stored.track, truth.index,
+                frame_rgb(rendered.image, rendered.segmentation.semantic, int(PanopticClass.ROAD), int(PanopticClass.INTERSECTION)),
+                views, hidden_share(rendered),
             )  # fmt: skip
             logger.info("track %d slice %d: %s", stored.track, truth.index,
-                        ", ".join(f"{s.source} {s.horizontal_m:.2f} m" for s in scores))  # fmt: skip
+                        ", ".join(f"{name} {v.scores['updated'].horizontal_m:.2f} m" for name, v in views.items()))  # fmt: skip
     finally:
         errors.close()
         if traces:
@@ -237,8 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     if not page.slices:
         raise ValueError(f"no slice of tracks {sorted(tracks)} was selected")
     logger.info("wrote %s", page.save(args.page))
-    summary = {"segmenter": source_name, "tube_radius_m": scenario.conops.tube_radius, "solver": config.mode,
-               "sources": summarize(errors.scores)}  # fmt: skip
+    summary = {"segmenter": source_name, "tube_radius_m": scenario.conops.tube_radius, "chain": chain,
+               "runs": summarize(errors.scores)}  # fmt: skip
     if args.summary:
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         Path(args.summary).write_text(json.dumps(summary, indent=2), encoding="utf-8")

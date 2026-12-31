@@ -92,7 +92,8 @@ src/csnav/
   sim/                  offline only: simulated tracks, camera frames, segmentation sources
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         N4 CSJ IDs and hidden occlusion, N5 position; solved jointly or in two stages
-                        (params.yaml causal_model.solver). (planned) DoWhy-GCM fits, integrity, filter loop
+                        (params.yaml causal_model.solver). filter_loop.py chains slices;
+                        noise values come in named sets (noise_sets). (planned) DoWhy-GCM fits, integrity
   viz/                  folium maps, Plotly figures, review pages
   baseline_slam/        (planned) modified SLAM baseline, RANSAC removed
   eval/                 (planned) Integrity Risk / Time-to-Alert / Availability comparison

@@ -1,0 +1,60 @@
+"""The measured noise set, against numbers worked out by hand and against the stored tables."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from csnav.causal_model.config import NOISE_VALUES, CleanRule
+from csnav.causal_model.noise_fit import fit_noise
+from tests.scripts.test_visualize_slices import _script
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _road(i, status="scored", **changes):
+    line = {"key": "w", "source": "pred", "status": status, "instance_id": str(i), "length_m": "50", "width_m": "10",
+            "width_iqr_m": "1", "n_width_samples": "9", "poor_fit": "False", "offset_m": "1.0", "bearing_error_deg": "-2.0",
+            "width_rel_error": "0.1"}  # fmt: skip
+    return line | changes
+
+
+def _row(segment, i, covered, state="clear", **changes):
+    line = {"key": "w", "source": "pred", "segment_id": segment, "instance_id": str(i), "covered_m": covered, "in_window_m": "50",
+            "state": state, "unsure": "False", "map_error": "False", "left_out": ""}  # fmt: skip
+    return line | changes
+
+
+def test_values_worked_out_by_hand():
+    missed = dict.fromkeys(("length_m", "width_m", "width_iqr_m", "offset_m", "bearing_error_deg", "width_rel_error"), "nan")
+    roads = [
+        _road(1), _road(2), _road(3, "piece", length_m="5", offset_m="-4.0"),  # too short to be clean
+        _road(4, width_rel_error="0.5", offset_m="4.0"),  # too wide for its row: not clean either
+        _road(0, "missed", **missed), _road(5, "false_positive", offset_m="nan"), _road(9, source="gt", offset_m="99"),
+    ]  # fmt: skip
+    rows = [_row("a", 1, "48"), _row("b", 2, "20"), _row("b", 3, "4"), _row("c", 0, "0"),
+            _row("d", 4, "50", "partial"), _row("e", 1, "50", unsure="True"), _row("f", 1, "50", left_out="short")]  # fmt: skip
+    q = {"source": "pred", "status": "scored", "east_error_m": "1", "north_error_m": "-1", "legs": "4", "true_legs": "4"}
+    junctions = [q, q | {"legs": "3"}, q | {"status": "missed"}, q | {"status": "false_positive"}, q | {"source": "gt"}]
+    values, counts = fit_noise(iter(roads), iter(rows), iter(junctions), 1000.0, CleanRule(), 0.8)
+    assert set(values) == set(NOISE_VALUES)
+    third = 1 / 3
+    assert values["outcomes"]["clear"] == pytest.approx([(1 + third) / 4] * 3)  # a whole, b a stretch, c none
+    assert values["outcomes"]["partial"] == pytest.approx([third / 2, third / 2, (1 + third) / 2])
+    assert values["outcomes"]["hidden"] == pytest.approx([third] * 3) and counts["outcomes.hidden"] == 0
+    assert values["piece_rate"]["clear"] == pytest.approx(1.5 / 4) and values["piece_rate"]["partial"] == pytest.approx(0.75)
+    assert values["localization_sigma_m"] == pytest.approx(1 / 1.6449, rel=1e-4)
+    assert values["bearing_sigma_deg"] == pytest.approx(2 / 1.6449, rel=1e-4)
+    assert values["piece_sigma_m"] == pytest.approx(4 / 1.6449, rel=1e-4) and counts["piece_sigma_m"] == 2
+    assert (values["legs_exact"], values["junction_detect"]) == (0.5, 2.5 / 4)
+    assert (values["fp_road_per_m2"], values["fp_junction_per_m2"]) == (0.0015, 0.0015)
+
+
+def test_the_stored_set_is_the_fit_of_the_stored_tables(tmp_path):
+    out = yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))["causal_model"]["output"]["noise_dir"]
+    args = ["--params", str(ROOT / "params.yaml"), "--tables", str(ROOT / out), "--output", str(tmp_path / "m.json")]
+    assert _script("fit_noise").main(args) == 0
+    assert json.loads((tmp_path / "m.json").read_text()) == json.loads((ROOT / out / "measured.json").read_text())

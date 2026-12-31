@@ -4,7 +4,9 @@ One self-contained page. The top half shows the error distribution over every
 solved slice; each dot is a slice, and clicking it opens that slice below:
 the camera frame with its detections, the slice's causal diagram with the
 value of every node for a chosen CSJ row, the occlusion state of each row and
-the competing sets of IDs. ``static/slice_inspector.js`` draws it.
+the competing sets of IDs. Slices solved in a chain can be followed through the
+state one passes to the next, and runs with different noise sets compared.
+``static/slice_inspector.js`` draws it.
 
 The solver's values come from `csnav.causal_model.trace` and hold no truth;
 this module adds the truth, always labelled as such.
@@ -18,18 +20,23 @@ import io
 import json
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from PIL import Image
 
+from csnav.causal_model.config import NOISE_VALUES, Mechanisms
 from csnav.causal_model.localization import StateBelief
 from csnav.causal_model.slice_dag_spec import SLICE_DAG, SliceDAGSpec
+from csnav.scene_graph.slice_builder import SliceEvidence
 from csnav.scene_graph.slice_pose import SlicePose
 from csnav.sim.slice_scoring import SliceScore, as_row
 
 _STATIC = Path(__file__).with_name("static")
+#: Noise sets are told apart by color; more than this many cannot be, for every reader.
+MAX_NOISE_SETS = 3
 
 #: Column, row of every node. Columns run from the world (left) to the answer (right).
 LAYOUT: dict[str, tuple[float, float]] = {
@@ -94,65 +101,84 @@ def _project(pose: SlicePose, parts: Sequence[np.ndarray], delta: np.ndarray) ->
     return out
 
 
-class SliceInspector:
-    """Collects solved slices and writes the page. Hold only as many as one page can show (the caller bounds it)."""
+@dataclass(frozen=True)
+class RunView:
+    """One slice as one run solved it. A run is a noise set and a solver, ``"<noise set>/<solver mode>"``.
 
-    def __init__(self, title: str, notes: Sequence[str] = (), image_px: int = 640) -> None:
-        self.title, self.notes, self.image_px = title, tuple(notes), image_px
+    ``trace`` is `trace_slice`'s output; ``scores`` holds ``prediction`` and
+    ``updated``; ``truth_enu`` the true position in this run's slice frame
+    (m); ``true_rows`` detection -> meters of each CSJ row truly under it;
+    ``right`` detection -> whether the CSJ rows given are right.
+    """
+
+    evidence: SliceEvidence
+    trace: Mapping[str, Any]
+    belief: StateBelief
+    scores: Mapping[str, SliceScore]
+    truth_enu: np.ndarray
+    true_rows: Mapping[int, Mapping[str, float]]
+    right: Mapping[int, bool]
+
+    def to_dict(self) -> dict[str, Any]:
+        """The run as the page reads it."""
+        pose, at = self.evidence.pose, self.truth_enu
+        moved = np.array([at[0], at[1], (at[2] - pose.ground_height_m) / pose.agl_m - 1.0])
+        views = {"prediction": np.zeros(3), "truth": moved, "updated": self.belief.mean}
+        lines = {
+            k.segment_id: {name: _project(pose, k.parts_enu, delta) for name, delta in views.items()}
+            for k in self.evidence.candidates.roads if k.segment_id in self.trace["rows"]
+        }  # fmt: skip
+        scores = {name: {k: v if not isinstance(v, float) else round(v, 4) if math.isfinite(v) else None
+                         for k, v in as_row(s).items()} for name, s in self.scores.items()}  # fmt: skip
+        truth = {
+            "x": {"east_m": round(float(at[0]), 3), "north_m": round(float(at[1]), 3),
+                  "height_change_m": round(float(at[2] - pose.position_enu[2]), 3)},
+            "rows": {str(d): {k: round(m, 1) for k, m in rows.items() if m >= 1.0} for d, rows in self.true_rows.items()},
+            "right": {str(d): bool(ok) for d, ok in self.right.items()},
+        }  # fmt: skip
+        return {"trace": self.trace, "lines": lines, "scores": scores, "truth": truth}
+
+
+class SliceInspector:
+    """Collects solved slices and writes the page. Hold only as many as one page can show (the caller bounds it).
+
+    ``noise_sets`` are the sets behind the runs, shown side by side. ``chained``
+    says whether each slice started from the previous one's answer.
+    """
+
+    def __init__(
+        self, title: str, noise_sets: Mapping[str, Mechanisms], notes: Sequence[str] = (), image_px: int = 640,
+        chained: bool = True,
+    ) -> None:  # fmt: skip
+        if len(noise_sets) > MAX_NOISE_SETS:
+            raise ValueError(f"the page compares at most {MAX_NOISE_SETS} noise sets, got {len(noise_sets)}")
+        self.title, self.notes, self.image_px, self.chained = title, tuple(notes), image_px, chained
+        self.noise = {name: {k: getattr(m, k) for k in NOISE_VALUES} for name, m in noise_sets.items()}
         self.slices: list[dict[str, Any]] = []
 
-    def add(
-        self,
-        track: int,
-        index: int,
-        evidence: Any,
-        image: np.ndarray,
-        traces: Mapping[str, dict[str, Any]],
-        beliefs: Mapping[str, StateBelief],
-        scores: Sequence[SliceScore],
-        truth_enu: np.ndarray,
-        true_rows: Mapping[int, Mapping[str, float]],
-        right: Mapping[str, Mapping[int, bool]],
-        hidden_share: Mapping[str, float],
-    ) -> None:
-        """One slice. ``traces``, ``beliefs`` and ``right`` (detection -> CSJ rows right) are keyed by solver mode;
-        ``image`` is `frame_rgb`; ``truth_enu`` the true position in the slice frame (m); ``hidden_share`` the
-        true share of each CSJ row's road surface that is occluded."""
-        pose = evidence.pose
-        truth_delta = np.array([truth_enu[0], truth_enu[1], (truth_enu[2] - pose.ground_height_m) / pose.agl_m - 1.0])
-        shown = {row for t in traces.values() for row in t["rows"]}
-        lines = {}
-        for k in evidence.candidates.roads:
-            if k.segment_id in shown:
-                views = {"prediction": np.zeros(3), "truth": truth_delta} | {m: b.mean for m, b in beliefs.items()}
-                lines[k.segment_id] = {name: _project(pose, k.parts_enu, delta) for name, delta in views.items()}
+    def add(self, track: int, index: int, image: np.ndarray, runs: Mapping[str, RunView], hidden_share: Mapping[str, float]) -> None:
+        """One slice, solved by every run. ``image`` is `frame_rgb`; ``hidden_share`` the true share of each CSJ
+        row's road surface that is occluded."""
+        pixels = next(iter(runs.values())).evidence.observation.pixels  # the same frame in every run
         detections = [
             {"id": r.instance_id, "kind": "road", "px": np.round(np.asarray(r.polyline_px, dtype=float).reshape(-1, 2), 1).tolist()}
-            for r in evidence.observation.pixels.roads
+            for r in pixels.roads
         ] + [
             {"id": q.instance_id, "kind": "junction", "px": [np.round(q.centroid_px, 1).tolist()], "r": round(float(q.radius_px), 1)}
-            for q in evidence.observation.pixels.intersections
+            for q in pixels.intersections
         ]  # fmt: skip
         self.slices.append({
             "track": int(track), "index": int(index), "image": _jpeg(image, self.image_px),
-            "size": [int(image.shape[1]), int(image.shape[0])], "lines": lines, "detections": detections,
-            "traces": dict(traces),
-            "scores": {s.source: {k: v if not isinstance(v, float) else round(v, 4) if math.isfinite(v) else None
-                                  for k, v in as_row(s).items()} for s in scores},
-            "truth": {
-                "x": {"east_m": round(float(truth_enu[0]), 3), "north_m": round(float(truth_enu[1]), 3),
-                      "height_change_m": round(float(truth_enu[2] - pose.position_enu[2]), 3)},
-                "rows": {str(d): {k: round(m, 1) for k, m in rows.items() if m >= 1.0} for d, rows in true_rows.items()},
-                "right": {mode: {str(d): bool(ok) for d, ok in by.items()} for mode, by in right.items()},
-                "hidden": {k: round(float(v), 3) for k, v in hidden_share.items()},
-            },
+            "size": [int(image.shape[1]), int(image.shape[0])], "detections": detections,
+            "runs": {name: run.to_dict() for name, run in runs.items()},
+            "hidden": {k: round(float(v), 3) for k, v in hidden_share.items()},
         })  # fmt: skip
 
     def build(self) -> str:
         """The page as HTML."""
         if not self.slices:
             raise ValueError("no slices to show")
-        data = {"dag": diagram(), "modes": list(self.slices[0]["traces"]), "slices": self.slices}
+        data = {"dag": diagram(), "runs": list(self.slices[0]["runs"]), "noise": self.noise, "chained": self.chained, "slices": self.slices}
         payload = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
         page = (_STATIC / "slice_inspector.html").read_text(encoding="utf-8")
         parts = {

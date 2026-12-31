@@ -1,0 +1,53 @@
+{
+  "scale": "native_6cm",
+  "values": {
+    "outcomes": {
+      "clear": [
+        0.1111,
+        0.0501,
+        0.8388
+      ],
+      "partial": [
+        0.2021,
+        0.0564,
+        0.7415
+      ],
+      "hidden": [
+        0.0667,
+        0.0667,
+        0.8666
+      ]
+    },
+    "piece_rate": {
+      "clear": 0.7093,
+      "partial": 0.8169,
+      "hidden": 1.3
+    },
+    "localization_sigma_m": 0.6463,
+    "bearing_sigma_deg": 1.364,
+    "piece_sigma_m": 5.894,
+    "center_sigma_m": 0.745,
+    "width_rel_sigma": 0.07398,
+    "legs_exact": 0.5588,
+    "junction_detect": 0.131,
+    "fp_road_per_m2": 0.0001086,
+    "fp_junction_per_m2": 1.522e-05
+  },
+  "measurements": {
+    "outcomes.clear": 245,
+    "outcomes.partial": 253,
+    "outcomes.hidden": 4,
+    "piece_rate.clear": 245,
+    "piece_rate.partial": 253,
+    "piece_rate.hidden": 4,
+    "localization_sigma_m": 103,
+    "bearing_sigma_deg": 103,
+    "piece_sigma_m": 287,
+    "center_sigma_m": 16,
+    "width_rel_sigma": 103,
+    "legs_exact": 16,
+    "junction_detect": 125,
+    "fp_road_per_m2": 360,
+    "fp_junction_per_m2": 50
+  }
+}

@@ -196,13 +196,17 @@ def test_solved_slices_over_real_pixels(real_project, review_dir, monkeypatch):
     run_script(monkeypatch, "build_sim_manifests", *params, "--output", root / "sim/manifests.json")
     run_script(monkeypatch, "solve_slices", *params, "--page", out / "inspector.html", "--errors", out / "errors.csv",
                "--traces", out / "traces.jsonl", "--summary", out / "summary.json")  # fmt: skip
-    sources = json.loads((out / "summary.json").read_text())["sources"]
-    assert {name: s["slices"] for name, s in sources.items()} == {"prediction": 12, "joint": 12, "two_stage": 12}
-    assert sources["joint"]["horizontal_m"]["median"] < 1.0
-    assert sources["joint"]["ids_right"] >= 0.8
+    runs = json.loads((out / "summary.json").read_text())["runs"]
+    assert {(run, name): s["slices"] for run, by in runs.items() for name, s in by.items()} == {
+        (f"{noise}/{mode}", name): 12 for noise in ("expert", "measured") for mode in ("joint", "two_stage")
+        for name in ("prediction", "updated")
+    }  # fmt: skip
+    best = runs["expert/joint"]["updated"]
+    assert best["horizontal_m"]["median"] < 1.0
+    assert best["ids_right"] >= 0.8
     with (out / "errors.csv").open(newline="") as fh:
-        assert len(list(csv.DictReader(fh))) == 36
-    assert sum(1 for _ in (out / "traces.jsonl").open()) == 24
+        assert len(list(csv.DictReader(fh))) == 12 * 4 * 2
+    assert sum(1 for _ in (out / "traces.jsonl").open()) == 12 * 4
     page = (out / "inspector.html").read_text(encoding="utf-8")
     assert page.count("data:image/jpeg;base64,") == 12
 

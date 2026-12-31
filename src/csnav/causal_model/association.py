@@ -122,13 +122,9 @@ class SliceSolution:
 
 def is_clean(road: MetricRoad, config: SolverConfig) -> bool:
     """Whether a detection's own shape lets it set position (`CleanRule`, except the width check against a row)."""
-    rule = config.clean
     return bool(
         road.has_centerline
-        and road.n_width_samples >= rule.min_width_samples
-        and road.length_m >= rule.min_length_widths * road.width_m_median
-        and road.width_m_iqr <= rule.max_width_iqr * road.width_m_median
-        and not (rule.reject_poor_fit and road.poor_fit)
+        and config.clean.shape_ok(road.length_m, road.width_m_median, road.width_m_iqr, road.n_width_samples, road.poor_fit)
     )
 
 
@@ -313,7 +309,7 @@ class _Problem:
         if self.config.occluded_roads == "localize" and not self.clean[self.dets[i].instance_id]:
             return True
         w = self.dets[i].width_m_median
-        return not math.isfinite(run.width_m) or abs(w / run.width_m - 1.0) <= self.config.clean.max_width_error
+        return self.config.clean.width_ok(w / run.width_m - 1.0)
 
 
 @dataclass(frozen=True)

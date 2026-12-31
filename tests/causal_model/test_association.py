@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import replace
+from dataclasses import fields, replace
 from itertools import product
 from pathlib import Path
 
@@ -14,7 +14,14 @@ import yaml
 from scipy.stats import norm
 
 from csnav.causal_model.association import is_clean, solve_slice
-from csnav.causal_model.config import OCCLUSION_STATES, CleanRule, Mechanisms, SolverConfig
+from csnav.causal_model.config import (
+    NOISE_VALUES,
+    OCCLUSION_STATES,
+    CleanRule,
+    Mechanisms,
+    SolverConfig,
+    load_noise_sets,
+)
 from csnav.causal_model.localization import (
     Measurement,
     StateBelief,
@@ -288,4 +295,22 @@ def test_simulated_slice(grid_streets, grid_manifest, mode, broken):
 def test_params_yaml_settings_load():
     raw = yaml.safe_load((REPO / "params.yaml").read_text(encoding="utf-8"))["causal_model"]
     assert SolverConfig.from_dict(raw["solver"]).mode in MODES
-    assert Mechanisms.from_dict(raw["mechanisms"]) == Mechanisms()
+    sets, shared = load_noise_sets(raw, REPO), Mechanisms.from_dict(raw["mechanisms"])
+    assert list(sets) == raw["noise_sets"]["use"]
+    for mech in sets.values():  # a set changes the noise values and nothing else
+        assert {f.name for f in fields(mech) if getattr(mech, f.name) != getattr(shared, f.name)} <= set(NOISE_VALUES)
+
+
+def test_a_noise_set_must_be_complete(tmp_path):
+    raw = yaml.safe_load((REPO / "params.yaml").read_text(encoding="utf-8"))["causal_model"]
+    expert, base = raw["noise_sets"]["expert"], raw["mechanisms"]
+    (tmp_path / "m.json").write_text(json.dumps({"values": expert | {"legs_exact": 0.5}}))
+    loaded = load_noise_sets({"mechanisms": base, "noise_sets": {"use": ["file", "expert"], "expert": expert, "file": "m.json"}}, tmp_path)
+    assert (loaded["file"].legs_exact, loaded["expert"].legs_exact) == (0.5, expert["legs_exact"])
+    short = {k: v for k, v in expert.items() if k != "legs_exact"}
+    for sets, words in (({"use": ["a"], "a": short}, "missing"), ({"use": ["a"], "a": expert | {"min_visible_m": 1.0}}, "not noise"),
+                        ({"use": ["b"], "a": expert}, "must name"), ({"use": [], "a": expert}, "must name")):  # fmt: skip
+        with pytest.raises(ValueError, match=words):
+            load_noise_sets({"mechanisms": base, "noise_sets": sets}, tmp_path)
+    with pytest.raises(ValueError, match="belong in"):
+        load_noise_sets({"mechanisms": base | {"legs_exact": 0.8}, "noise_sets": {"use": ["a"], "a": expert}}, tmp_path)
