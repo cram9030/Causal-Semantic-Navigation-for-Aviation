@@ -125,6 +125,18 @@ measures how alike they are and widens the range to match.
 The settings named here are under `occlusion_labels.precision` in `params.yaml`; the code is `statistics.py`
 and `sampler.py`.
 
+**Two words used throughout this section:**
+
+- **Row:** one piece of road in one window. CSJ Streets stores each street as many short centerline segments,
+  one record (`OBJECTID`) each. A row is the part of one such segment that lies inside the window, covered or not,
+  outside the intersection circles, with its full curb-to-curb width. It is one entry in the page's list of
+  roads, and gets one state. So a street made of three segments in a window is three rows, and a long segment that runs
+  through two windows is normally one row in each (§1 has the exception for windows that overlap). A row is
+  never a line of a table, a polygon or a pixel. For the intersections group, read "intersection" for "row".
+- **Point:** a percentage point, the plain difference between two percentages. From 20 % to 30 % is 10
+  points. "±10 points" means that the widest of the three intervals spans at most 20 points, for example 18 %
+  to 38 %. It does not mean 10 % of the rate, and it has nothing to do with the points of a polygon.
+
 ### 5.1 What goes in
 
 Each window of a group's sample (§1) contributes one line: its number of clear, partial and hidden rows in
@@ -135,7 +147,7 @@ that width class, for example `(2, 1, 1)`. Left out of those counts:
 | under `min_visible_m` in view | too little to judge | no |
 | already counted in an earlier window | one road, one count | no |
 | marked unsure | no state to count | yes, with a warning above `unsure_warn_share` (10 %) |
-| map error with no usable outline (§6, rule 9) | a share of the wrong outline means nothing | yes |
+| map error with no usable outline (§6, rule 10) | a share of the wrong outline means nothing | yes |
 
 A window whose rows are all left out stays in the sample but adds no information, and does not count toward
 the minimum number of windows.
@@ -189,8 +201,8 @@ about 1 point and left the precision between ±10.3 and ±10.9.
    averaged over by an exact formula.
 3. Multiply by the priors and scale the results to add up to 1. This is the posterior: how plausible each
    combination is, given the labels.
-4. For each state, the **estimate** is the average rate. The **90 % interval** (`ci`) runs from the 5 % point
-   to the 95 % point.
+4. For each state, the **estimate** is the average rate. The **90 % interval** (`ci`) runs from the
+   5th to the 95th percentile: 5 % of the probability lies below it and 5 % above.
 
 There is no random sampling in this, so the same labels always give the same numbers, in milliseconds.
 
@@ -215,10 +227,10 @@ For example, 8 windows of 6 clear rows each are just enough: clear 92 % (79-99),
 the sample ends at the first window where it holds. Three things follow:
 
 - Windows finished out of order wait until the gap before them is filled.
-- Windows after the stopping point, opened for another group, are not used for this one. Otherwise the amount
-  of data would depend on what the other groups needed.
-- The replay runs again whenever labels change, so correcting a label can move the stopping point or reopen a
-  finished group.
+- Windows after the one where the sample ends, opened for another group, are not used for this one.
+  Otherwise the amount of data would depend on what the other groups needed.
+- The replay runs again whenever labels change, so correcting a label can move the end of the sample or reopen
+  a finished group.
 
 ### 5.6 Does a "90 %" interval hold the truth 90 % of the time?
 
@@ -255,8 +267,8 @@ For an unfinished group, the page simulates 100 possible futures:
    rows lost to unsure and map errors so far.
 3. Find where the stopping rule would first hold.
 
-The range shown runs from the 10 % to the 90 % point of those 100 answers. If the queue would run out first,
-the page warns and gives the precision it would reach. Early forecasts are rough, and get better with labels.
+The range shown runs from the 10th to the 90th percentile of those 100 answers. If the queue would run out
+first, the page warns and gives the precision it would reach. Early forecasts are rough, and get better with labels.
 The forecast never affects the estimates or the stopping rule.
 
 ### 5.8 Intersections and pooled numbers
@@ -298,22 +310,22 @@ image?** If not, it is covered. Never use the 2025 basemap or your memory of the
 3. **Shadow.** Not covered while you can still follow the curb or the lane markings. W Santa Clara St
    (top left) lies entirely in shadow with readable markings: **clear**. Covered only where the shadow is
    so dark that neither can be followed.
-4. **Vehicles.** ** Every vehicle counts, moving or parked, cars included. A row of parked
+4. **Vehicles.** Every vehicle counts, moving or parked, cars included. A row of parked
    cars may be one polygon where the gaps are shorter than a car.
 5. **Buildings, bridges, awnings, tents.** Covered wherever they hide the surface, including by the
    camera's lean.
-6. **Lamp posts and garbage bins** Covered whenever they hid the surface.
+6. **Lamp posts and garbage bins.** Covered wherever they hide the surface.
 7. **Paint, patches, puddles, roadworks.** Not covered: the surface is visible, it only looks different.
 8. **Precision.** About half a meter at the road's edge is enough. Outside the outlines it doesn't matter.
 9. **Unsure.** When you can't tell whether the surface is visible, not when the share is merely near a
    cut-off. Add a note.
 10. **Map outline first, polygons second.** `shifted` from about 1 m: move the outline, and the row counts.
-   `wrong width` from about a quarter of the width: give the real width, and move the outline if it is
-   off-centre too; the row then counts, in the class of its recorded width, which is what the causal model
-   knows. Left out of the rates, because a share of the wrong outline means nothing: `wrong width` without
-   a real width, `wrong shape` when moving it sideways does not make it fit, `not there` when no
-   road exists in this image. An intersection whose circle is in the wrong place is left out too.
-   *(Changed 2026-12-30: `wrong width` rows used to count.)*
+    `wrong width` from about a quarter of the width: give the real width, and move the outline if it is
+    off-centre too; the row then counts, in the class of its recorded width, which is what the causal model
+    knows. Left out of the rates, because a share of the wrong outline means nothing: `wrong width` without
+    a real width, `wrong shape` when moving it sideways does not make it fit, `not there` when no
+    road exists in this image. An intersection whose circle is in the wrong place is left out too.
+    *(Changed 2026-12-30: `wrong width` rows used to count.)*
 
 **What rule 4 means for the rates.** Cars parked along both curbs of an 11 m street cover about 4 m of its
 width, or 36 %, so a residential street with full curbs is `partial`. Read `partial` as "partly covered by
