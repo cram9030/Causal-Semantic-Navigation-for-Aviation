@@ -43,6 +43,14 @@ class RatePosterior:
         """Half the width of the widest of the three intervals: the number the target is compared with."""
         return max(h - lo for h, lo in zip(self.high, self.low, strict=True)) / 2.0
 
+    def rows_by_state(self) -> dict[str, int]:
+        """Counted rows, keyed by state."""
+        return dict(zip(STATES, self.rows, strict=True))
+
+    def rates_by_state(self) -> dict[str, dict[str, float]]:
+        """Each state's ``mean``, ``low`` and ``high``, as fractions."""
+        return {s: {"mean": self.mean[i], "low": self.low[i], "high": self.high[i]} for i, s in enumerate(STATES)}
+
 
 def _counts(counts: np.ndarray | Sequence[Sequence[int]]) -> np.ndarray:
     """As an ``(n, 3)`` int array without the windows that hold no usable row."""
@@ -87,10 +95,10 @@ class RateModel:
         terms = []
         for state in range(len(STATES)):
             values, times = np.unique(counts[:, state], return_counts=True)
-            terms.append(prior + sum((t * self._state_term(int(k)) for k, t in zip(values, times)),
+            terms.append(prior + sum((t * self._state_term(int(k)) for k, t in zip(values, times, strict=True)),
                                      np.zeros((self._n, len(self._rho)))))  # fmt: skip
         values, times = np.unique(counts.sum(axis=1), return_counts=True)
-        total = sum((t * self._total_term(int(n)) for n, t in zip(values, times)), np.zeros(len(self._rho)))
+        total = sum((t * self._total_term(int(n)) for n, t in zip(values, times, strict=True)), np.zeros(len(self._rho)))
         log = terms[0][:, None, :] + terms[1][None, :, :] + terms[2][self._third] - total + self._log_rho_prior
         log[~self._valid] = -np.inf
         weights = np.exp(log - log.max())
@@ -171,7 +179,7 @@ def forecast(
     needed, at_end = [], []
     for p, rho in zip(*coarse.draw(past, draws, rng), strict=True):
         theta = rng.dirichlet(p * (1.0 / rho - 1.0) + 1e-9, size=len(upcoming_rows))
-        future = np.array([rng.multinomial(n, t / t.sum()) for n, t in zip(upcoming_rows, theta)])
+        future = np.array([rng.multinomial(n, t / t.sum()) for n, t in zip(upcoming_rows, theta, strict=True)])
         every = np.concatenate([past, future])
         final = coarse.posterior(every)
         at_end.append(final.half_width)
@@ -208,7 +216,7 @@ def agreement(first: Sequence[str], second: Sequence[str]) -> Agreement:
     if not first:
         return Agreement(0, None, None)
     table = np.zeros((len(STATES), len(STATES)))
-    for a, b in zip(first, second):
+    for a, b in zip(first, second, strict=True):
         table[STATES.index(a), STATES.index(b)] += 1
     table /= table.sum()
     same = float(np.trace(table))

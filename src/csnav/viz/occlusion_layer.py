@@ -15,6 +15,7 @@ from shapely.geometry import box, mapping
 
 from csnav.geometry import shapes
 from csnav.occlusion_labels.config import OcclusionLabelConfig, width_class
+from csnav.occlusion_labels.sampler import not_counted_because
 from csnav.occlusion_labels.storage import WindowLabel
 from csnav.viz.style import LANDMARK_COLOR
 from csnav.viz.window_selector import _js_string as js_literal
@@ -59,9 +60,7 @@ def _window_features(label: WindowLabel, config: OcclusionLabelConfig) -> dict[s
         source = notes[state.key]
         kind = (f"road {state.key}, {width_class(state.recorded_width_m, config.width_class_edges_m) or 'no recorded width'}"
                 if state.key in names else f"intersection {state.key}")  # fmt: skip
-        why = ("map error" if state.map_error else "unsure" if state.unsure
-               else "counted in the neighbouring window" if state.in_earlier_window
-               else "too little of it in view" if state.visible_m < config.min_visible_m else None)  # fmt: skip
+        why = "map error" if state.map_error else "unsure" if state.unsure else not_counted_because(state, config)
         info = [names.get(state.key, "intersection"), kind, f"{state.share:.0%} covered: {state.state}"]
         info += [f"not counted: {why}"] if why else []
         info += [f"map outline: {source.mismatch}"] if getattr(source, "mismatch", "ok") != "ok" else []
@@ -75,7 +74,7 @@ def occlusion_layer_script(labels: Iterable[WindowLabel], config: OcclusionLabel
     """The layer file: finished windows only, by vintage. An unfinished one would read as clear."""
     vintages: dict[str, dict[str, Any]] = {}
     for label in labels:
-        if label.status != "done":
+        if not label.done:
             continue
         layers = vintages.setdefault(label.vintage, {"windows": 0, "outlines": [], "polygons": []})
         layers["windows"] += 1

@@ -44,7 +44,7 @@ Details that keep the rates unbiased:
 - **A window can only be skipped for missing imagery.** There is no "skip, too hard" button: hard
   windows are often the occluded ones. Use "unsure" on the row instead.
 - **Neighbouring windows share ground.** 306 of the 597 windows share an edge with another test
-  window, and the two then overlap by a strip two cells (30 m) wide. Proposed: a row with more than half
+  window, and the two then overlap by a strip two cells (30 m) wide. A row with more than half
   its visible length inside a window that comes earlier in the order is shown but not counted again.
 - **The vintages show the same places.** Per-vintage groups are unaffected. In the pooled summary, one
   place counts as one cluster, not two.
@@ -58,8 +58,7 @@ Computed here, from location alone:
 | Dev `aoi:` | 6 |
 | Pilot AOI (`occlusion_labels.aoi`) | **597** (633 test blocks touch it; the brief's estimate was about 420) |
 
-**Windows per group: not known yet.** They need the CSJ street rows, and this session cannot reach
-the San José server. This command gets them, in a few minutes:
+**Windows per group** depend on the CSJ street rows. This command fetches and counts them, in a few minutes:
 
 ```bash
 uv run python scripts/count_occlusion_groups.py --params params.yaml \
@@ -68,7 +67,7 @@ uv run python scripts/count_occlusion_groups.py --params params.yaml \
 
 It pins the street snapshot at `data/occlusion_labels/streets.geojson`, requests 100 single tiles per
 vintage without keeping them, and fetches no other imagery. It prints the width histogram, windows and
-rows per class for the proposed cut-offs and for equal thirds, how many windows must be opened, and
+rows per class for these cut-offs and for equal thirds, how many windows must be opened, and
 the imagery coverage and tile size of each vintage. The same numbers go to
 `out/occlusion_labels/group_counts.json`.
 
@@ -85,7 +84,7 @@ more from the server.
 `scripts/fetch_occlusion_imagery.py --windows 20` shows the size of the next batch, and downloads it when
 `--yes` is added. Tiles already on disk are reused; new ones go to a directory of their own. The probe replaces this estimate with measured sizes.
 
-## 3. Width classes (proposed)
+## 3. Width classes
 
 | Class | Curb to curb | In feet | Meant to hold |
 |---|---|---|---|
@@ -94,12 +93,12 @@ more from the server.
 | wide | 18.5 m and over | 61 and over | arterials |
 
 On the one downtown window committed here, recorded widths fall into three separate clumps (17-36, 44-54
-and 69-73 ft), and these cut-offs run between them. One window is not a distribution, so
-`width_class_edges_m` stays `null` until you have seen the histogram. Cut-offs belong in gaps of the
-histogram, not on a common width: a street recorded at 40 ft should not change class over an inch.
-They must be fixed **before labeling starts**.
+and 69-73 ft), and these cut-offs run between them. For another area, choose them from the histogram the
+command in §2 prints. Cut-offs belong in its gaps, not on a common width: a street recorded at 40 ft should
+not change class over an inch. They are fixed **before labeling starts**; the page does not start while
+`width_class_edges_m` is `null`.
 
-## 4. From polygons to states (proposed)
+## 4. From polygons to states
 
 Covered share = area of (row outline ∩ union of polygons) / area of the row outline, inside the window,
 outside junction circles, in local ENU meters. Junctions use their circle instead, and only circles wholly
@@ -294,7 +293,7 @@ The forecast never affects the estimates or the stopping rule.
   using either as a prior.
 
 
-## 6. Labeling rules (proposed)
+## 6. Labeling rules
 
 ![The 2026 test window with the CSJ outlines](figures/occlusion_example_v2026.jpg)
 
@@ -346,18 +345,15 @@ Of finished windows, 5 % (`repeat_share`) are offered again without the first an
 of rows given the same state, the same corrected for chance (Cohen's kappa), and the typical difference
 in covered share. Repeats never count as samples.
 
-## 9. To confirm before labeling starts
+## 9. Decisions
 
-Decided 2026-12-28: every vehicle counts as covering (§6, rule 4).
-
-1. **Counts:** the output of the command in §2.
-2. **Width classes:** 12.5 and 18.5 m, or other cut-offs after seeing the histogram (§3).
-3. **State cut-offs:** 15 % and 75 % (§4). Can still change later.
-4. **Bare crowns and shadow:** the half-hidden test and the "can you follow the curb" test (§6, rules 2-3).
-5. **Shared strips:** count a row once, in the earlier window (§1).
-
-Only 1 and 2 are needed: the page does not start until `width_class_edges_m` is set. 3 can change at any
-time without relabeling, and 4 is guidance for the person drawing; no code depends on it.
+| Decision | Value | Changing it later |
+|---|---|---|
+| Vehicles (§6, rule 4) | every vehicle covers the road (2026-12-28) | means relabeling: no cause is recorded |
+| Lamp posts and bins (§6, rule 6) | cover the road; applied to every label | means relabeling |
+| Width classes (§3) | 12.5 and 18.5 m, set in `params.yaml` before labeling | moves rows between groups; no relabeling |
+| State cut-offs (§4) | 15 % and 75 % | recomputed from the polygons; no relabeling |
+| Shared strips (§1) | a row counts once, in the earlier window | recorded in each label file |
 
 ## 10. The labeling page
 

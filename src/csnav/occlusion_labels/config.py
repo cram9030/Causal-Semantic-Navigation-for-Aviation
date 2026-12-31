@@ -9,6 +9,8 @@ from typing import Any
 
 from csnav.segmentation.windows import Bounds
 
+#: A split block ``(row, col)``: what identifies a labeling window.
+Block = tuple[int, int]
 #: Occlusion states, in the order every count and rate uses.
 STATES = ("clear", "partial", "hidden")
 #: Width classes, narrowest first.
@@ -50,10 +52,17 @@ class PrecisionConfig:
 
     @classmethod
     def from_dict(cls, block: Mapping[str, Any]) -> PrecisionConfig:
+        """From the block's ``precision:`` part; a missing key raises ``KeyError``."""
         rows = block["min_rows_per_state"]
-        return cls(float(block["target_half_width"]), float(block["ci"]), int(block["min_windows"]),
-                   None if rows is None else int(rows), float(block["prior_alpha"]),
-                   tuple(float(v) for v in block["rho_prior"]), float(block["unsure_warn_share"]))  # type: ignore[arg-type]  # fmt: skip
+        return cls(
+            target_half_width=float(block["target_half_width"]),
+            ci=float(block["ci"]),
+            min_windows=int(block["min_windows"]),
+            min_rows_per_state=None if rows is None else int(rows),
+            prior_alpha=float(block["prior_alpha"]),
+            rho_prior=tuple(float(v) for v in block["rho_prior"]),  # type: ignore[arg-type]
+            unsure_warn_share=float(block["unsure_warn_share"]),
+        )
 
 
 @dataclass(frozen=True)

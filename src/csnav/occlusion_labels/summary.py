@@ -11,7 +11,6 @@ import hashlib
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import asdict
-from pathlib import Path
 from typing import Any
 
 from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, OcclusionLabelConfig
@@ -37,12 +36,11 @@ def _rates(sampler: Sampler, counts: Sequence[tuple[int, ...]], unsure: int, map
     post = sampler.model.posterior(counts)
     total = sum(post.rows)
     return {
-        "windows": post.windows, "rows": dict(zip(STATES, post.rows, strict=True)),
+        "windows": post.windows, "rows": post.rows_by_state(),
         "unsure": unsure, "map_errors": map_errors,
         "half_width": post.half_width if total else None, "within_window_correlation": post.rho if total else None,
-        "rates": {s: {"mean": post.mean[i], "low": post.low[i], "high": post.high[i]} for i, s in enumerate(STATES)}
-        if total else None,
-        "plain_shares": {s: n / total for s, n in zip(STATES, post.rows, strict=True)} if total else None,
+        "rates": post.rates_by_state() if total else None,
+        "plain_shares": {s: n / total for s, n in post.rows_by_state().items()} if total else None,
     }  # fmt: skip
 
 
@@ -62,13 +60,13 @@ def summarize(project: LabelingProject) -> dict[str, Any]:
     config, store, sampler = project.config, project.store, project.sampler()
     blocked = project.unavailable()
     out = _settings(config) | {
-        "streets_sha256": hashlib.sha256(Path(project.streets_path).read_bytes()).hexdigest(),
+        "streets_sha256": hashlib.sha256(project.streets_path.read_bytes()).hexdigest(),
         "windows": {}, "groups": {}, "pooled": {}, "agreement": {},
     }  # fmt: skip
     every: dict[str, list[GroupProgress]] = {name: [] for name in (*WIDTH_CLASSES, INTERSECTIONS)}
     pairs = {}
     for vintage in project.vintages:
-        labels = {b: store.labeled(vintage, b, config.state_cutoffs) for b in store.blocks(vintage) if b in project.windows}
+        labels = {b: project.labeled(vintage, b) for b in store.blocks(vintage) if b in project.windows}
         done = {b for b, label in labels.items() if label.done}
         groups = {name: sampler.group(vintage, name, blocked[vintage]) for name in every}
         used = {b for g in groups.values() for b in g.blocks}
@@ -83,11 +81,7 @@ def summarize(project: LabelingProject) -> dict[str, Any]:
             every[name].append(group)
             out["groups"][vintage][name] = _rates(sampler, group.counts, group.unsure, group.map_errors) | (
                 {} if name == INTERSECTIONS else {"target_reached": group.done})  # fmt: skip
-        pairs[vintage] = []
-        for block in store.blocks(vintage, repeat=True):
-            second = store.labeled(vintage, block, config.state_cutoffs, repeat=True)
-            if block in done and second.done:
-                pairs[vintage].append((labels[block], second))
+        pairs[vintage] = project.repeat_pairs(vintage)
     out["pooled"] = {name: _pooled(sampler, groups) for name, groups in every.items()}
     pairs["pooled"] = [pair for v in project.vintages for pair in pairs[v]]
     out["agreement"] = {name: asdict(repeat_report(p, config.min_visible_m)) for name, p in pairs.items()}

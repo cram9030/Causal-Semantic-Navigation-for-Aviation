@@ -87,7 +87,8 @@ the geometry, not segmentation accuracy.
 | On request (`manual.yml`: Actions tab, "Manual checks", "Run workflow") | the `live` and `slow` tests, and the suite on Python 3.13 |
 
 CI installs the versions in `uv.lock` with the CPU build of torch
-(`.github/actions/setup`). It has no access to the DVC remote or the trained checkpoint.
+(`.github/actions/setup`), and Playwright with Chromium for the labeling page and
+feature-map tests, which skip locally when `node` cannot load `playwright`. It has no access to the DVC remote or the trained checkpoint.
 
 ## Running the pipeline
 
@@ -185,6 +186,12 @@ AOI's measured per-tile sizes):
 | `build_ground_truth@<vintage>` | Rasterize panoptic ground-truth labels for one imagery vintage. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `check_ground_truth@<vintage>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `make_splits` | Assign every labeled tile to train, val, test or hold-out, by place and vintage. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
+| `train_segmentation` | Fine-tune Mask2Former (GPU). | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
+| `evaluate_segmentation`, `build_noise_priors`, `visualize_segmentation` | Score the model on the hold-outs, fit the noise priors, render the report and gallery. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
+| `calibrate_features` | Measure road features on held-out windows against CSJ geometry; writes `feature_map.html`. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
+| `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
+| `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 
 ### Why `dvc repro` doesn't go stale the way a manual script sequence can
 
@@ -347,7 +354,9 @@ imagery in batches (the page can do that too). Set `occlusion_labels.width_class
 uv run python scripts/label_occlusion.py --params params.yaml
 ```
 
-Commit `annotations/occlusion/`: labels cannot be regenerated. `uv run dvc repro summarize_occlusion` writes the
+Commit `annotations/occlusion/`: labels cannot be regenerated. Keep a copy of the street snapshot
+(`data/occlusion_labels/streets.geojson`) too: it is in neither git nor DVC, and it decides which windows count.
+`uv run dvc repro summarize_occlusion` writes the
 rates to `out/phase3/features/occlusion_summary.json` and adds the labels to `feature_map.html`.
 
 See [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md).

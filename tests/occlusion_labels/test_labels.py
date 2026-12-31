@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
@@ -28,14 +27,14 @@ from csnav.occlusion_labels.storage import LabeledWindow, LabelStore, WindowLabe
 from csnav.occlusion_labels.tiles import LabelImagery
 from csnav.segmentation.config import SplitConfig
 from csnav.segmentation.windows import windows_in_aoi
+from tests.occlusion_labels import san_jose
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "san_jose_imagery"
 PARAMS = yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))
 SPLIT = SplitConfig()
 CUTOFFS = (0.15, 0.75)
-#: Just around the committed window.
-AOI = (-121.8909, 37.3349, -121.8888, 37.3366)
+AOI = tuple(san_jose.AOI.values())
 SITE = windows_in_aoi(AOI, SPLIT, 1, 0)[0]
 
 
@@ -122,7 +121,7 @@ def test_labels_survive_a_crash_and_a_restart(tmp_path, monkeypatch):
     before = path.read_bytes()
     label.polygons.append(ring(box(40, -9, 60, 9)))
     with monkeypatch.context() as m:
-        m.setattr(os, "replace", lambda *_: (_ for _ in ()).throw(OSError("power cut")))
+        m.setattr(Path, "replace", lambda *_: (_ for _ in ()).throw(OSError("power cut")))
         with pytest.raises(OSError):
             store.save(label)
     assert path.read_bytes() == before
@@ -297,3 +296,15 @@ def test_labels_never_reach_training():
     read = [PARAMS["imagery"]["output_dir"], PARAMS["ground_truth"]["output_dir"], "data/segmentation"]
     for key in ("labels_dir", "imagery_dir", "streets"):
         assert not any(Path(block[key]).is_relative_to(d) for d in read), key
+
+
+def test_a_wide_roads_junction_reaches_in_from_far_outside():
+    """The widest pilot-area road is 66.5 m, so its junction discs have a 33 m radius."""
+    window = window_rows([], SITE.bounds, StreetRules()).window
+    east = window.bounds[2]
+    streets = [street(1, [(east + 30.0, -200.0), (east + 30.0, 200.0)], 66.5),
+               street(2, [(east - 60.0, 0.0), (east + 90.0, 0.0)], 10.0)]  # fmt: skip
+    found = window_rows(streets, SITE.bounds, StreetRules())
+    assert [round(j.radius_m, 2) for j in found.junctions] == [33.25]
+    (row,) = (r for r in found.rows if r.object_id == "2")
+    assert row.visible_m == pytest.approx(60.0 - 3.25, abs=0.1)

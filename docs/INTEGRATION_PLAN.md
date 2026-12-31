@@ -150,7 +150,7 @@ These manifests are consumed both by the ground-truth builder (to scope which im
   block split; priors are fitted on hold-out-vintage x spatial-test tiles.)
 
 **Phase 3 — Slice-local SCM** *(in progress)*
-- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`)
+- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`); a tool for hand-labeling how often roads are occluded (`csnav.occlusion_labels`, `docs/occlusion_labeling.md`)
 - *Next:* encode the per-slice DAG (§3.4) in DoWhy-GCM and fit N4's mechanisms
 - *Then:* N5 localization and integrity; the filter loop that chains slices via `x(t-1) → x(t)`
 
@@ -220,6 +220,9 @@ src/csnav/
 │   ├── localization.py        #   N5: state, covariance, integrity
 │   └── filter_loop.py         #   chains slices
 ├── viz/                       # folium maps, Plotly figures, reports
+│   ├── window_imagery.py      # window imagery as JPEG, a basemap that zooms to it
+│   ├── occlusion_labeler.py   # the occlusion labeling page
+│   └── occlusion_layer.py     # finished labels as a layer of the V5 feature map
 ├── baseline_slam/             # planned (Phase 4)
 └── eval/                      # planned (Phase 4)
 ```
@@ -491,6 +494,8 @@ gets a row.
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
 | Which blocks carry a held-out window, their order and ring | `segmentation/windows.py` (`is_window_block`, `window_rank`, `check_margin`) | calibration windows (`select_windows`), occlusion labeling (`windows_in_aoi`) |
 | Which CSJ rows and junctions a window shows, their outline and covered share; width class; state cut-offs | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
+| Whether a labeled row or junction counts, and why not | `occlusion_labels/sampler.py` `not_counted_because` | group samples, labeling page, feature-map layer |
+| The tile service of a vintage; what a blank tile is | `occlusion_labels/tiles.py` (`vintage_client`, `is_blank`) | labeling downloads, `scripts/count_occlusion_groups.py` |
 | Stitching a window's tiles into one image | `segmentation/windows.py` `stitch_tiles` | calibration, labeling page |
 | Window imagery as JPEG; a basemap that zooms to it | `viz/window_imagery.py` | feature map, labeling page |
 | Colors of occlusion states and window statuses; the layer file's name | `viz/occlusion_layer.py` | labeling page, feature map (the name is pinned by a test) |
@@ -758,6 +763,8 @@ class Sampler {
 class LabelingProject {
   +load(params_path) LabelingProject
   +sampler() Sampler
+  +labeled(vintage, block, repeat) LabeledWindow
+  +repeat_pairs(vintage) List
   +fresh_label(vintage, block) WindowLabel
   +changes(label) List
 }

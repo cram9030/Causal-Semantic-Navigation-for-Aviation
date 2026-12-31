@@ -9,26 +9,40 @@ fingerprints and shares are always computed here.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from datetime import datetime, timezone
-from functools import cache
+from functools import cached_property
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from shapely.geometry import mapping
+from shapely.geometry.base import BaseGeometry
 
 from csnav.geometry import shapes
-from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, width_class
-from csnav.occlusion_labels.project import Block, LabelingProject
-from csnav.occlusion_labels.rows import junction_circle, junction_ids, shift_handle
-from csnav.occlusion_labels.sampler import INTERSECTIONS, GroupProgress, repeat_report, repeats_due
-from csnav.occlusion_labels.storage import MAP_ERRORS, MISMATCHES, MOVABLE, REAL_WIDTH_RANGE_M, RowState, WindowLabel
+from csnav.geometry.local_frame import LocalFrame
+from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, Block, width_class
+from csnav.occlusion_labels.project import LabelingProject
+from csnav.occlusion_labels.rows import WindowRow, junction_circle, junction_ids, shift_handle
+from csnav.occlusion_labels.sampler import INTERSECTIONS, GroupProgress, RepeatReport, not_counted_because, repeat_report, repeats_due
+from csnav.occlusion_labels.storage import (
+    MAP_ERRORS,
+    MISMATCHES,
+    MOVABLE,
+    REAL_WIDTH_RANGE_M,
+    RowLabel,
+    RowState,
+    WindowLabel,
+)
+from csnav.occlusion_labels.tiles import WindowTiles
 from csnav.segmentation.windows import read_tile, stitch_tiles
+
+logger = logging.getLogger(__name__)
 
 #: Stitched windows kept in memory (a JPEG of a few MB each): the open one and its neighbours in the queue.
 IMAGES_KEPT = 4
@@ -58,7 +72,7 @@ class LabelingApp:
 
     # ------------------------------------------------------------------ map view
 
-    @cache  # noqa: B019 - one app per process
+    @cached_property
     def streets(self) -> dict[str, Any]:
         """Centerlines and junction circles of the labeling windows, WGS84 GeoJSON, each drawn once."""
         lines, circles = {}, {}
@@ -80,7 +94,7 @@ class LabelingApp:
             windows = []
             for vintage in self.project.vintages:
                 for block, window in self.project.windows.items():
-                    label = self._labeled(vintage, block)
+                    label = self.project.labeled(vintage, block)
                     status = label.status if label else "skipped" if block in blocked[vintage] else "to do"
                     windows.append({"vintage": vintage, "block": list(block), "status": status,
                                     "bounds": list(window.site.bounds), "classes": sorted(window.rows_per_class),
@@ -103,33 +117,28 @@ class LabelingApp:
                 "download": dict(self._download),
             }  # fmt: skip
 
-    def _labeled(self, vintage: str, block: Block, repeat: bool = False):
-        return self.store.labeled(vintage, block, self.config.state_cutoffs, repeat)
-
-    def _repeats(self):
+    def _repeats(self) -> tuple[list[tuple[str, Block]], RepeatReport]:
         """Windows to label again now (those begun first), and how the finished second labelings compare."""
-        done, begun, seen, pairs = {}, [], set(), []
+        done, begun, seen = {}, [], set()
         for vintage in self.project.vintages:
             for block in self.project.windows:
-                first = self._labeled(vintage, block)
+                first = self.project.labeled(vintage, block)
                 if first is None or not first.done:
                     continue
                 done[vintage, block] = first.finished_utc or ""
-                second = self._labeled(vintage, block, repeat=True)
+                second = self.project.labeled(vintage, block, repeat=True)
                 if second is None:
                     continue
                 seen.add((vintage, block))
-                if second.done:
-                    pairs.append((first, second))
-                else:
+                if not second.done:
                     begun.append((vintage, block))
+        pairs = [pair for v in self.project.vintages for pair in self.project.repeat_pairs(v)]
         return begun + repeats_due(done, seen, self.config), repeat_report(pairs, self.config.min_visible_m)
 
     def _group(self, g: GroupProgress) -> dict[str, Any]:
         p, f = g.posterior, g.forecast
         return {"vintage": g.vintage, "width_class": g.width_class, "done": g.done, "windows": len(g.counts),
-                "rows": dict(zip(STATES, p.rows, strict=True)),
-                "rates": {s: {"mean": p.mean[i], "low": p.low[i], "high": p.high[i]} for i, s in enumerate(STATES)},
+                "rows": p.rows_by_state(), "rates": p.rates_by_state(),
                 "half_width": p.half_width, "unsure": g.unsure, "map_errors": g.map_errors,
                 "too_many_unsure": g.unsure_share > self.config.precision.unsure_warn_share,
                 "forecast": None if f is None else asdict(f)}  # fmt: skip
@@ -164,6 +173,7 @@ class LabelingApp:
                 with self._lock:
                     self._download["done"] += 1
         except Exception as exc:  # shown on the page; tiles already written are kept
+            logger.exception("download failed")
             error = f"{type(exc).__name__}: {exc}"
         with self._lock:
             self.store.record_unavailable(self.project.unavailable())
@@ -180,7 +190,7 @@ class LabelingApp:
         if vintage not in self.project.imagery or block not in self.project.windows:
             raise RequestError(404, f"no labeling window {vintage} {block}")
 
-    def _imagery(self, vintage: str, block: Block):
+    def _imagery(self, vintage: str, block: Block) -> WindowTiles:
         return self.project.imagery[vintage].window(self.project.windows[block].site)
 
     def window(self, vintage: str, block: Block, repeat: bool = False) -> dict[str, Any]:
@@ -202,7 +212,7 @@ class LabelingApp:
             }  # fmt: skip
 
     def _check_repeat(self, vintage: str, block: Block, repeat: bool) -> None:
-        first = self._labeled(vintage, block)
+        first = self.project.labeled(vintage, block)
         if repeat and (first is None or not first.done):
             raise RequestError(409, "only a finished window can be labeled a second time")
 
@@ -258,25 +268,23 @@ class LabelingApp:
             "polygons": label.polygons,
             "rows": [self._row(state, labels[state.key], by_id[state.key], found.frame) for state in rows],
             "junctions": [self._measured(state, found.frame) | {
-                "note": there[state.key].note, "counted": not state.in_earlier_window} for state in junctions],
+                "note": there[state.key].note, "counted": not_counted_because(state, self.config) is None} for state in junctions],
         }  # fmt: skip
 
     @staticmethod
-    def _measured(state: RowState, frame) -> dict[str, Any]:
+    def _measured(state: RowState, frame: LocalFrame) -> dict[str, Any]:
         return {"id": state.key, "share": state.share, "state": state.state, "unsure": state.unsure,
                 "map_error": state.map_error,
                 "outline": mapping(shapes.to_wgs84(state.outline, frame))}  # fmt: skip
 
-    def _row(self, state: RowState, label, row, frame) -> dict[str, Any]:
+    def _row(self, state: RowState, label: RowLabel, row: WindowRow, frame: LocalFrame) -> dict[str, Any]:
         handle = None
         if state.visible_m > 0.0:
             at, left = shift_handle(row, label.shift_m)
             point = frame.to_wgs84(*at)
             handle = {"lon": point.lon, "lat": point.lat, "left": list(left)}
         name = width_class(row.recorded_width_m, self.config.width_class_edges_m)
-        why = ("counted in the neighbouring window" if state.in_earlier_window
-               else "too little of it in view" if state.visible_m < self.config.min_visible_m
-               else "no recorded width" if name is None else None)  # fmt: skip
+        why = not_counted_because(state, self.config)
         return self._measured(state, frame) | {
             "name": label.name, "width_m": label.width_m, "width_class": name, "visible_m": state.visible_m,
             "centerline": mapping(shapes.to_wgs84(row.centerline, frame)), "handle": handle, "note": label.note,
@@ -331,11 +339,11 @@ def _apply(label: WindowLabel, edit: dict[str, Any]) -> None:
             junction.unsure, junction.note = bool(new["unsure"]), str(new["note"])
 
 
-def _feature(geometry, **properties: Any) -> dict[str, Any]:
+def _feature(geometry: BaseGeometry, **properties: Any) -> dict[str, Any]:
     return {"type": "Feature", "geometry": mapping(geometry), "properties": properties}
 
 
-def _collection(features) -> dict[str, Any]:
+def _collection(features: Iterable[dict[str, Any]]) -> dict[str, Any]:
     return {"type": "FeatureCollection", "features": list(features)}
 
 
@@ -344,7 +352,8 @@ def page_options(app: LabelingApp) -> dict[str, Any]:
     precision = app.config.precision
     return {"vintages": list(app.project.vintages), "width_classes": list(WIDTH_CLASSES), "states": list(STATES),
             "mismatches": list(MISMATCHES), "map_errors": list(MAP_ERRORS),
-            "movable": list(MOVABLE), "real_width_range_m": list(REAL_WIDTH_RANGE_M), "target_half_width": precision.target_half_width, "ci": precision.ci,
+            "movable": list(MOVABLE), "real_width_range_m": list(REAL_WIDTH_RANGE_M),
+            "target_half_width": precision.target_half_width, "ci": precision.ci,
             "width_class_edges_m": list(app.config.width_class_edges_m),
             "unsure_warn_share": precision.unsure_warn_share}  # fmt: skip
 
@@ -355,8 +364,8 @@ def make_server(app: LabelingApp, page: str, host: str, port: int) -> ThreadingH
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, *args: Any) -> None:
-            pass
+        def log_request(self, *args: Any) -> None:
+            """Say nothing about ordinary requests; errors are logged where they are caught."""
 
         def _send(self, status: int, body: bytes, kind: str, cache: str = "no-store") -> None:
             self.send_response(status)
@@ -375,7 +384,7 @@ def make_server(app: LabelingApp, page: str, host: str, port: int) -> ThreadingH
                 result, status = {"error": f"bad request: {type(exc).__name__}: {exc}"}, 400
             except Exception as exc:
                 result, status = {"error": f"{type(exc).__name__}: {exc}"}, 500
-                self.log_error("%s", exc)
+                logger.exception("request %s failed", self.path)
             if isinstance(result, bytes):
                 self._send(status, result, "image/jpeg", "private, max-age=3600")
             else:
@@ -387,7 +396,7 @@ def make_server(app: LabelingApp, page: str, host: str, port: int) -> ThreadingH
             if url.path == "/":
                 return self._send(200, page.encode(), "text/html; charset=utf-8")
             routes: dict[str, Callable[[], Any]] = {
-                "/api/overview": app.overview, "/api/streets": app.streets, "/api/download": app.download_status,
+                "/api/overview": app.overview, "/api/streets": lambda: app.streets, "/api/download": app.download_status,
                 "/api/window": lambda: app.window(*_window_of(query), repeat=query.get("repeat") == "1"),
                 "/api/image": lambda: app.image(*_window_of(query)),
             }  # fmt: skip

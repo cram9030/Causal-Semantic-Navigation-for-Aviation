@@ -23,6 +23,7 @@ HERE = Path(__file__).parent
 def labeled(tmp_path):
     project = LabelingProject.load(write_project(tmp_path))
     label = label_window(project, "v2026", share=0.5, mismatch={"35621": "wrong width"})
+    label.rows[1].recorded_width_m = None
     label.rows[0].note = "</script><b>tree</b>"
     project.store.save(label)
     return project
@@ -39,6 +40,7 @@ def test_layer_shows_states_and_escapes_notes(labeled):
     assert (layers["windows"], len(layers["polygons"])) == (1, 1)
     info = {f["properties"]["info"]: f["properties"]["color"] for f in layers["outlines"]}
     assert any("&lt;b&gt;tree" in text for text in info)
+    assert sum("not counted: no recorded width" in text for text in info) == 1
     assert next(c for t, c in info.items() if "road 35621," in t) == LEFT_OUT_COLOR
     assert next(c for t, c in info.items() if "road 35507," in t) == OCCLUSION_STATE_COLORS["clear"]
 

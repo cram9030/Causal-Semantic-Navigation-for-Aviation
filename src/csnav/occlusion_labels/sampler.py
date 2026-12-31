@@ -8,6 +8,7 @@ image or a model output: only the hash order and the widths CSJ records.
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -17,15 +18,13 @@ from statistics import median
 import numpy as np
 
 from csnav.data.street_topology import StreetRules
-from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, OcclusionLabelConfig, width_class
-from csnav.occlusion_labels.rows import StreetIndex, junction_circle, junction_ids, repeated_items, window_rows
+from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, Block, OcclusionLabelConfig, width_class
+from csnav.occlusion_labels.rows import StreetIndex, junction_ids, repeated_items, window_rows
 from csnav.occlusion_labels.statistics import Agreement, Forecast, RateModel, RatePosterior, agreement, forecast, stopping_point
 from csnav.occlusion_labels.storage import LabeledWindow, RowState
 from csnav.segmentation.config import SplitConfig
 from csnav.segmentation.splits import stable_fraction
 from csnav.segmentation.windows import WindowSite, earlier_neighbours, windows_in_aoi
-
-Block = tuple[int, int]
 
 #: The group name of a vintage's junctions, which have no width class and hold nothing up.
 INTERSECTIONS = "intersections"
@@ -49,8 +48,9 @@ class PlannedWindow:
 class GroupProgress:
     """One group's standing. ``counts`` is one ``(clear, partial, hidden)`` triple per window of its sample.
 
-    ``width_class`` is `INTERSECTIONS` for a vintage's junctions. ``unsure`` and ``map_errors`` rows are left out of ``counts``. ``forecast``
-    is ``None`` for a finished group and for junctions. ``blocks`` are the windows ``counts`` came from.
+    ``width_class`` is `INTERSECTIONS` for a vintage's junctions. ``unsure`` and
+    ``map_errors`` rows are left out of ``counts``. ``forecast`` is ``None`` for a
+    finished group and for junctions. ``blocks`` are the windows ``counts`` came from.
     """
 
     vintage: str
@@ -85,15 +85,31 @@ def plan_windows(config: OcclusionLabelConfig, split: SplitConfig, index: Street
         classes = Counter(width_class(r.recorded_width_m, config.width_class_edges_m) for r in found.rows
                           if r.visible_m >= config.min_visible_m and r.object_id not in repeated)  # fmt: skip
         classes.pop(None, None)
-        junctions = sum(found.window.contains(junction_circle(j)) and i not in repeated
+        junctions = sum(found.is_whole(j) and i not in repeated
                         for i, j in zip(junction_ids(found), found.junctions, strict=True))  # fmt: skip
         planned.append(PlannedWindow(site, classes, repeated, junctions))
     return planned
 
 
+def not_counted_because(state: RowState, config: OcclusionLabelConfig) -> str | None:
+    """Why a row or junction belongs to no group's sample, in words; ``None`` when it does.
+
+    Unsure ones and map errors do belong: they are left out of the rates, but counted.
+    """
+    if state.in_earlier_window:
+        return "counted in the neighbouring window"
+    if math.isnan(state.visible_m):  # a junction: it has no width class and is always in view as a whole
+        return None
+    if state.visible_m < config.min_visible_m:
+        return "too little of it in view"
+    if width_class(state.recorded_width_m, config.width_class_edges_m) is None:
+        return "no recorded width"
+    return None
+
+
 def countable(rows: Sequence[RowState], config: OcclusionLabelConfig, name: str) -> list[RowState]:
     """The rows of width class ``name`` that belong to the sample, unsure ones and map errors included."""
-    return [r for r in rows if r.visible_m >= config.min_visible_m and not r.in_earlier_window
+    return [r for r in rows if not_counted_because(r, config) is None
             and width_class(r.recorded_width_m, config.width_class_edges_m) == name]  # fmt: skip
 
 
@@ -128,7 +144,7 @@ class Sampler:
             label = self._done(vintage, window.site.block)
             if label is None:
                 break
-            rows = ([j for j in label.junctions if not j.in_earlier_window] if junctions
+            rows = ([j for j in label.junctions if not_counted_because(j, self.config) is None] if junctions
                     else countable(label.rows, self.config, name))  # fmt: skip
             tally = Counter(r.state for r in rows if not r.unsure and not r.map_error)
             counts.append(tuple(tally[s] for s in STATES))
@@ -148,9 +164,9 @@ class Sampler:
                 self._forecasts[key, upcoming] = forecast(self.model, counts, upcoming)
             ahead = self._forecasts[key, upcoming]
         used = counts[:stop]
-        return GroupProgress(vintage, name, tuple(used), self.model.posterior(used), stop is not None,
-                             sum(unsure[:stop]), sum(missing[:stop]), ahead,
-                             tuple(w.site.block for w in queue[: len(used)]))  # fmt: skip
+        return GroupProgress(vintage=vintage, width_class=name, counts=tuple(used), posterior=self.model.posterior(used),
+                             done=stop is not None, unsure=sum(unsure[:stop]), map_errors=sum(missing[:stop]),
+                             forecast=ahead, blocks=tuple(w.site.block for w in queue[: len(used)]))  # fmt: skip
 
     def progress(self, unavailable: dict[str, Collection[Block]] | None = None) -> list[GroupProgress]:
         """All groups, by vintage and width class."""

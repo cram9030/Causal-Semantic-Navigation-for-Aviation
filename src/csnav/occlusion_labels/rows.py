@@ -26,10 +26,6 @@ from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
 from csnav.segmentation.windows import Bounds, query_pad_degrees
 
-#: Junction centres are looked for this far (meters) outside the window: more than any disc's radius
-#: (half the widest road, under 40 m), so a disc that reaches in from outside is not missed.
-JUNCTION_REACH_M = 25.0
-
 
 @dataclass(frozen=True)
 class WindowRow:
@@ -71,7 +67,18 @@ class WindowRows:
     @property
     def whole_junctions(self) -> tuple[Junction, ...]:
         """The junctions whose circle lies wholly inside the window: the ones to label."""
-        return tuple(j for j in self.junctions if self.window.contains(junction_circle(j)))
+        return tuple(j for j in self.junctions if self.is_whole(j))
+
+    def is_whole(self, junction: Junction) -> bool:
+        """Whether a junction's circle lies wholly inside the window; one that is cut off is not labeled."""
+        return self.window.contains(junction_circle(junction))
+
+
+def window_region(bounds: Bounds) -> tuple[LocalFrame, Polygon]:
+    """The local ENU frame anchored at the centre of WGS84 ``bounds``, and the window in it (meters)."""
+    xmin, ymin, xmax, ymax = bounds
+    frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
+    return frame, shapes.to_enu(box(*bounds), frame)
 
 
 def junction_circle(junction: Junction) -> Polygon:
@@ -167,12 +174,11 @@ class StreetIndex:
 
 def window_rows(streets: Sequence[StreetSegment], bounds: Bounds, rules: StreetRules) -> WindowRows:
     """The CSJ rows and junctions in WGS84 ``bounds``, from the candidate ``streets`` (`StreetIndex.near`)."""
-    xmin, ymin, xmax, ymax = bounds
-    frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
-    window = shapes.to_enu(box(*bounds), frame)
+    frame, window = window_region(bounds)
     lines = [shapes.to_enu(segment_geometry(s), frame) for s in streets]
     ids = [str(s.object_id) for s in streets]
-    reach = window.buffer(JUNCTION_REACH_M)
+    # A disc can reach in from a junction outside: look as far out as the largest disc these streets can have.
+    reach = window.buffer(rules.junction_radius_m(rules.road_width_m(s.attributes) for s in streets))
     found = derive_junctions(lines, ids, [s.attributes for s in streets], rules, within=reach)
     junctions = tuple(j for j in found if junction_circle(j).intersects(window))
     circles = unary_union([junction_circle(j) for j in junctions])

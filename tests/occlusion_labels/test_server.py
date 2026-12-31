@@ -178,7 +178,7 @@ def test_download_only_on_request_and_skips_what_is_missing(app):
     assert app.window("v2016", block)["imagery"] == "missing"
 
 
-def test_http(app):
+def test_http(app, caplog):
     (block,) = app.project.windows
     server = make_server(app, "<html>page</html>", "127.0.0.1", 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -207,6 +207,9 @@ def test_http(app):
         assert call("/api/window", b"{}")[0] == 400
         assert call("/api/window?vintage=v2026&block=../../x")[0] == 400
         assert call("/etc/passwd")[0] == 404
+        app.overview = lambda: 1 / 0
+        assert call("/api/overview")[0] == 500
+        assert "ZeroDivisionError" in caplog.text, "an unexpected error is logged, not only sent to the page"
         assert len(json.loads(call("/api/streets")[1])["junctions"]["features"]) >= 4
     finally:
         server.shutdown()

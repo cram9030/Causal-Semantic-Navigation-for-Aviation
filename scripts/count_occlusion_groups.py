@@ -31,6 +31,7 @@ import json
 import sys
 import tempfile
 from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -40,17 +41,16 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.arcgis.catalog import ArcGISCatalog  # noqa: E402
-from csnav.data.arcgis.client import ArcGISTileClient  # noqa: E402
-from csnav.data.arcgis.models import Extent, ServiceRef  # noqa: E402
+from csnav.data.arcgis.models import Extent  # noqa: E402
 from csnav.data.arcgis.reproject import reproject_tile_to_4326  # noqa: E402
 from csnav.data.arcgis.streets import CSJStreetsClient, segments_from_geojson  # noqa: E402
 from csnav.data.arcgis.tiles import tile_bounds, web_mercator_tile_info  # noqa: E402
 from csnav.data.street_topology import StreetRules  # noqa: E402
 from csnav.occlusion_labels.config import WIDTH_CLASSES, OcclusionLabelConfig, width_class  # noqa: E402
 from csnav.occlusion_labels.rows import StreetIndex, lies_in_earlier_window, window_rows  # noqa: E402
-from csnav.segmentation.config import load_params  # noqa: E402
-from csnav.segmentation.windows import earlier_neighbours, query_pad_degrees, windows_in_aoi  # noqa: E402
+from csnav.occlusion_labels.tiles import is_blank, vintage_client  # noqa: E402
+from csnav.segmentation.config import SegmentationParams, load_params  # noqa: E402
+from csnav.segmentation.windows import WindowSite, earlier_neighbours, query_pad_degrees, windows_in_aoi  # noqa: E402
 
 FOOT_M = 0.3048
 #: "Windows to open" is reported for these numbers of windows per class.
@@ -88,7 +88,9 @@ def fetch_streets(cfg: OcclusionLabelConfig, streets: dict, output: Path) -> Non
     print(f"wrote {output}: {len(segments)} rows")
 
 
-def collect(sites, index: StreetIndex, rules: StreetRules, min_visible_m: float) -> tuple[list[list[dict]], list[int]]:
+def collect(
+    sites: Sequence[WindowSite], index: StreetIndex, rules: StreetRules, min_visible_m: float
+) -> tuple[list[list[dict]], list[int]]:
     """Per window, in sampling order: its counted rows, and its number of whole junctions."""
     windows, junctions = [], []
     earlier = earlier_neighbours(sites)
@@ -121,14 +123,14 @@ def tabulate(windows: list[list[dict]], edges: tuple[float, float]) -> dict:
     return {"edges_m": list(edges), "classes": classes, "windows_to_open": to_open}
 
 
-def probe(sites, seg, base_url: str, n: int) -> dict:
+def probe(sites: Sequence[WindowSite], seg: SegmentationParams, base_url: str, n: int) -> dict:
     """Centre tile of the first ``n`` windows in each hold-out vintage: is it there, and how big is it?"""
     level, half = seg.split.canonical_level, seg.split.block_tiles // 2
     info = web_mercator_tile_info(max_level=level)
     out = {}
     for vintage in seg.plan.holdout:
         name = Path(seg.vintages[vintage].imagery_dir).name
-        client = ArcGISTileClient(ArcGISCatalog(base_url).service_rest_url(ServiceRef("Imagery", name, "MapServer")))
+        client = vintage_client(base_url, name)
         status, sent, stored = Counter(), [], []
         with tempfile.TemporaryDirectory() as tmp:
             for site in sites[:n]:
@@ -141,7 +143,7 @@ def probe(sites, seg, base_url: str, n: int) -> dict:
                     status["missing"] += 1
                     continue
                 tile = reproject_tile_to_4326(data, tile_bounds(info, level, row, col))
-                if np.ptp(tile.data[:3], axis=(1, 2)).max() == 0:
+                if is_blank(tile):
                     status["blank"] += 1
                     continue
                 status["ok"] += 1

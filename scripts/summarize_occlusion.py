@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.occlusion_labels.config import OcclusionLabelConfig  # noqa: E402
 from csnav.occlusion_labels.project import LabelingProject, NotReadyError  # noqa: E402
+from csnav.occlusion_labels.storage import LabelStore  # noqa: E402
 from csnav.occlusion_labels.summary import empty_summary, summarize  # noqa: E402
 from csnav.viz.occlusion_layer import LAYER_FILE, occlusion_layer_script  # noqa: E402
 
@@ -33,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
     raw = yaml.safe_load(args.params.read_text(encoding="utf-8"))
     config = OcclusionLabelConfig.from_params(raw["occlusion_labels"])
-    if any((args.params.resolve().parent / config.labels_dir).glob("*/block_*.json")):
+    if not LabelStore(args.params.resolve().parent / config.labels_dir).is_empty():
         try:
             project = LabelingProject.load(args.params)
         except NotReadyError as exc:

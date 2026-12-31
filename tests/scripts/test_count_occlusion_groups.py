@@ -14,6 +14,8 @@ import responses
 import yaml
 from PIL import Image
 
+from tests.occlusion_labels.san_jose import AOI
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -26,7 +28,7 @@ STREETS = ROOT / "tests" / "fixtures" / "san_jose_imagery" / "streets.geojson"
 def params(tmp_path):
     raw = yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))
     # Just around the fixture's one window.
-    raw["occlusion_labels"]["aoi"] = {"min_lon": -121.8909, "min_lat": 37.3349, "max_lon": -121.8888, "max_lat": 37.3366}
+    raw["occlusion_labels"]["aoi"] = AOI
     path = tmp_path / "params.yaml"
     path.write_text(yaml.safe_dump(raw))
     return path

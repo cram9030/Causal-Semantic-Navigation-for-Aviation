@@ -9,19 +9,15 @@ from pathlib import Path
 
 import yaml
 
-from csnav.data.arcgis.catalog import ArcGISCatalog
 from csnav.data.arcgis.client import ArcGISTileClient
-from csnav.data.arcgis.models import ServiceRef
 from csnav.data.arcgis.streets import StreetSegment, segments_from_geojson
 from csnav.data.street_topology import StreetRules
-from csnav.occlusion_labels.config import OcclusionLabelConfig
+from csnav.occlusion_labels.config import Block, OcclusionLabelConfig
 from csnav.occlusion_labels.rows import StreetIndex, WindowRows, window_rows
 from csnav.occlusion_labels.sampler import PlannedWindow, Sampler, plan_windows
-from csnav.occlusion_labels.storage import LabelStore, WindowLabel, new_label, streets_fingerprint
-from csnav.occlusion_labels.tiles import LabelImagery
+from csnav.occlusion_labels.storage import LabeledWindow, LabelStore, WindowLabel, new_label, streets_fingerprint
+from csnav.occlusion_labels.tiles import LabelImagery, vintage_client
 from csnav.segmentation.config import SplitConfig, load_params
-
-Block = tuple[int, int]
 
 
 class NotReadyError(ValueError):
@@ -30,7 +26,11 @@ class NotReadyError(ValueError):
 
 @dataclass
 class LabelingProject:
-    """One project's labeling setup. ``imagery`` is keyed by hold-out vintage; ``base_url`` the ArcGIS services root."""
+    """One project's labeling setup.
+
+    ``imagery`` is keyed by hold-out vintage; ``base_url`` the ArcGIS services
+    root; ``streets_path`` the pinned street snapshot ``segments`` came from.
+    """
 
     config: OcclusionLabelConfig
     split: SplitConfig
@@ -59,9 +59,16 @@ class LabelingProject:
         for vintage in seg.plan.holdout:
             existing = root / seg.vintages[vintage].imagery_dir
             imagery[vintage] = LabelImagery(existing, root / config.imagery_dir / existing.name, seg.split.canonical_level)
-        return cls(config, seg.split, StreetRules.from_params(raw["ground_truth"]),
-                   segments_from_geojson(json.loads(streets.read_text(encoding="utf-8"))), imagery,
-                   LabelStore(root / config.labels_dir), raw["imagery"]["base_url"], streets)  # fmt: skip
+        return cls(
+            config=config,
+            split=seg.split,
+            rules=StreetRules.from_params(raw["ground_truth"]),
+            segments=segments_from_geojson(json.loads(streets.read_text(encoding="utf-8"))),
+            imagery=imagery,
+            store=LabelStore(root / config.labels_dir),
+            base_url=raw["imagery"]["base_url"],
+            streets_path=streets,
+        )
 
     @property
     def vintages(self) -> tuple[str, ...]:
@@ -80,8 +87,20 @@ class LabelingProject:
 
     def sampler(self) -> Sampler:
         """A sampler over the labels on disk."""
-        return Sampler(self.config, list(self.windows.values()), self.vintages,
-                       lambda v, b: self.store.labeled(v, b, self.config.state_cutoffs))  # fmt: skip
+        return Sampler(self.config, list(self.windows.values()), self.vintages, self.labeled)
+
+    def labeled(self, vintage: str, block: Block, repeat: bool = False) -> LabeledWindow | None:
+        """A saved label's states at the project's cut-offs, or ``None`` when there is no label."""
+        return self.store.labeled(vintage, block, self.config.state_cutoffs, repeat)
+
+    def repeat_pairs(self, vintage: str) -> list[tuple[LabeledWindow, LabeledWindow]]:
+        """First and second labeling of every window finished both times. At most `repeat_share` of the windows."""
+        pairs = []
+        for block in self.store.blocks(vintage, repeat=True):
+            first, second = self.labeled(vintage, block), self.labeled(vintage, block, repeat=True)
+            if block in self.windows and first is not None and first.done and second is not None and second.done:
+                pairs.append((first, second))
+        return pairs
 
     def unavailable(self) -> dict[str, set[Block]]:
         """Per vintage, the blocks known to lack usable imagery: recorded with the labels, or found on this machine."""
@@ -91,9 +110,8 @@ class LabelingProject:
                 for v, i in self.imagery.items()}  # fmt: skip
 
     def client(self, vintage: str) -> ArcGISTileClient:
-        """The tile service of a vintage (named like its imagery directory)."""
-        ref = ServiceRef("Imagery", self.imagery[vintage].existing_dir.name, "MapServer")
-        return ArcGISTileClient(ArcGISCatalog(self.base_url).service_rest_url(ref))
+        """The tile service of a vintage."""
+        return vintage_client(self.base_url, self.imagery[vintage].existing_dir)
 
     def rows(self, block: Block) -> WindowRows:
         """A window's rows and junctions from the pinned street snapshot (ENU meters)."""

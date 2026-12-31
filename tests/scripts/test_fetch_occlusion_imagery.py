@@ -14,6 +14,8 @@ import responses
 import yaml
 from PIL import Image
 
+from tests.occlusion_labels.san_jose import AOI
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -23,7 +25,7 @@ import fetch_occlusion_imagery as foi  # noqa: E402
 @responses.activate
 def test_estimate_then_fetch(tmp_path, capsys):
     raw = yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))
-    raw["occlusion_labels"]["aoi"] = {"min_lon": -121.8909, "min_lat": 37.3349, "max_lon": -121.8888, "max_lat": 37.3366}
+    raw["occlusion_labels"]["aoi"] = AOI
     raw["occlusion_labels"]["width_class_edges_m"] = None  # not chosen yet, whatever the repository uses
     params = tmp_path / "params.yaml"
     argv = ["--params", str(params), "--windows", "5"]

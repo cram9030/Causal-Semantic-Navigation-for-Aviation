@@ -16,10 +16,24 @@ from pathlib import Path
 import numpy as np
 import requests
 
+from csnav.data.arcgis.catalog import ArcGISCatalog
 from csnav.data.arcgis.client import ArcGISTileClient
-from csnav.data.arcgis.reproject import reproject_tile_to_4326
+from csnav.data.arcgis.models import ServiceRef
+from csnav.data.arcgis.reproject import ReprojectedTile, reproject_tile_to_4326
 from csnav.data.arcgis.tiles import tile_bounds, web_mercator_tile_info
+from csnav.occlusion_labels.config import Block
 from csnav.segmentation.windows import WindowSite
+
+
+def vintage_client(base_url: str, imagery_dir: str | Path) -> ArcGISTileClient:
+    """The tile service of a vintage, which is named like its imagery directory. ``base_url`` is the services root."""
+    ref = ServiceRef("Imagery", Path(imagery_dir).name, "MapServer")
+    return ArcGISTileClient(ArcGISCatalog(base_url).service_rest_url(ref))
+
+
+def is_blank(tile: ReprojectedTile) -> bool:
+    """Whether a tile is one flat color, which is how the server sends ground it has no imagery of."""
+    return bool(np.ptp(tile.data[:3], axis=(1, 2)).max() == 0)
 
 
 @dataclass(frozen=True)
@@ -65,7 +79,7 @@ class LabelImagery:
                     unfetched.append((row, col))
         return WindowTiles(tuple(paths), tuple(unfetched), absent)
 
-    def unavailable(self, sites: Iterable[WindowSite], min_coverage: float) -> set[tuple[int, int]]:
+    def unavailable(self, sites: Iterable[WindowSite], min_coverage: float) -> set[Block]:
         """Blocks already known to have too little imagery, from the ``.missing`` markers alone."""
         if not self.own_dir.is_dir():
             return set()
@@ -91,7 +105,7 @@ class LabelImagery:
                 if exc.response is None or exc.response.status_code != 404:
                     raise
                 tile = None
-            if tile is None or np.ptp(tile.data[:3], axis=(1, 2)).max() == 0:
+            if tile is None or is_blank(tile):
                 path.with_name(path.name + ".missing").touch()
                 continue
             part = path.with_name(path.name + ".part")

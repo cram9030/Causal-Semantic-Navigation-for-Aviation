@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shapely.geometry import LineString, MultiLineString, Polygon, box
+from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 from shapely.validation import make_valid
@@ -25,7 +25,7 @@ from shapely.validation import make_valid
 from csnav.data.street_topology import Junction
 from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
-from csnav.occlusion_labels.config import state_of
+from csnav.occlusion_labels.config import Block, state_of
 from csnav.occlusion_labels.rows import (
     WindowRow,
     WindowRows,
@@ -33,6 +33,7 @@ from csnav.occlusion_labels.rows import (
     junction_circle,
     junction_ids,
     row_outline,
+    window_region,
 )
 from csnav.segmentation.windows import Bounds, WindowSite
 
@@ -125,6 +126,7 @@ class LabeledWindow:
 
     @property
     def done(self) -> bool:
+        """Whether the window was marked finished; only then does it count."""
         return self.status == "done"
 
 
@@ -136,7 +138,7 @@ class WindowLabel:
     """
 
     vintage: str
-    block: tuple[int, int]
+    block: Block
     bounds: Bounds
     rows: list[RowLabel]
     junctions: list[JunctionLabel]
@@ -148,6 +150,11 @@ class WindowLabel:
 
     def __post_init__(self) -> None:
         self.validate()
+
+    @property
+    def done(self) -> bool:
+        """Whether the window was marked finished; only then does it count."""
+        return self.status == "done"
 
     def validate(self) -> None:
         """Raise ``ValueError`` on a field the tool could not have meant."""
@@ -168,10 +175,12 @@ class WindowLabel:
             raise ValueError("a polygon needs at least 3 points")
 
     def to_dict(self) -> dict[str, Any]:
+        """The label as JSON-ready values, with the schema version."""
         return {"schema_version": SCHEMA_VERSION, **asdict(self), "block": list(self.block), "bounds": list(self.bounds)}
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> WindowLabel:
+        """Read `to_dict`'s output back; an unknown schema version raises ``ValueError``."""
         raw = dict(raw)
         version = raw.pop("schema_version", None)
         if version != SCHEMA_VERSION:
@@ -183,9 +192,7 @@ class WindowLabel:
 
     def geometry(self) -> WindowRows:
         """The window's rows and junctions in local ENU meters, rebuilt from this file alone."""
-        xmin, ymin, xmax, ymax = self.bounds
-        frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
-        window = shapes.to_enu(box(*self.bounds), frame)
+        frame, window = window_region(self.bounds)
         junctions = []
         for j in self.junctions:
             at = frame.to_enu(j.center[1], j.center[0])
@@ -213,17 +220,21 @@ class WindowLabel:
             if outline.area <= 0.0:
                 continue
             share = covered_share(outline, covering)
-            rows.append(RowState(label.object_id, share, state_of(share, cutoffs), label.unsure,
-                                 label.map_error, label.in_earlier_window, label.recorded_width_m,
-                                 row.visible_m, outline))  # fmt: skip
+            rows.append(_state(label.object_id, label, share, cutoffs, label.recorded_width_m, row.visible_m, outline))
         junctions = []
         for label, junction in zip(self.junctions, found.junctions, strict=True):
-            circle = junction_circle(junction)
-            if found.window.contains(circle):
+            if found.is_whole(junction):
+                circle = junction_circle(junction)
                 share = covered_share(circle, covering)
-                junctions.append(RowState(label.junction_id, share, state_of(share, cutoffs), label.unsure, label.map_error,
-                                          label.in_earlier_window, None, float("nan"), circle))  # fmt: skip
+                junctions.append(_state(label.junction_id, label, share, cutoffs, None, float("nan"), circle))
         return rows, junctions
+
+
+def _state(key: str, label: RowLabel | JunctionLabel, share: float, cutoffs: tuple[float, float],
+           recorded_width_m: float | None, visible_m: float, outline: BaseGeometry) -> RowState:  # fmt: skip
+    return RowState(key=key, share=share, state=state_of(share, cutoffs), unsure=label.unsure, map_error=label.map_error,
+                    in_earlier_window=label.in_earlier_window, recorded_width_m=recorded_width_m,
+                    visible_m=visible_m, outline=outline)  # fmt: skip
 
 
 def streets_fingerprint(found: WindowRows) -> str:
@@ -265,7 +276,7 @@ def _replace(path: Path, content: Any) -> None:
         fh.write("\n")
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(part, path)
+    part.replace(path)
 
 
 class LabelStore:
@@ -279,20 +290,22 @@ class LabelStore:
         self.root = Path(root)
         self._measured: dict[tuple, tuple[tuple[int, int], LabeledWindow]] = {}
 
-    def path(self, vintage: str, block: tuple[int, int], repeat: bool = False) -> Path:
+    def path(self, vintage: str, block: Block, repeat: bool = False) -> Path:
+        """Where a window's label is, or would be."""
         base = self.root / "repeats" if repeat else self.root
         return base / vintage / f"block_{block[0]}_{block[1]}.json"
 
-    def load(self, vintage: str, block: tuple[int, int], repeat: bool = False) -> WindowLabel | None:
+    def load(self, vintage: str, block: Block, repeat: bool = False) -> WindowLabel | None:
+        """A saved label, or ``None`` when there is none."""
         path = self.path(vintage, block, repeat)
         return WindowLabel.from_dict(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
 
-    def version(self, vintage: str, block: tuple[int, int], repeat: bool = False) -> str:
+    def version(self, vintage: str, block: Block, repeat: bool = False) -> str:
         """Hash of the saved file, ``""`` when there is none: tells whether someone else has saved since."""
         path = self.path(vintage, block, repeat)
         return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
 
-    def labeled(self, vintage: str, block: tuple[int, int], cutoffs: tuple[float, float],
+    def labeled(self, vintage: str, block: Block, cutoffs: tuple[float, float],
                 repeat: bool = False) -> LabeledWindow | None:  # fmt: skip
         """A label's states, measured once per saved version of its file; ``None`` when there is no label."""
         path, key = self.path(vintage, block, repeat), (vintage, block, cutoffs, repeat)
@@ -307,7 +320,11 @@ class LabelStore:
             self._measured[key] = (stamp, LabeledWindow(label.status, label.finished_utc, tuple(rows), tuple(junctions)))
         return self._measured[key][1]
 
-    def blocks(self, vintage: str, repeat: bool = False) -> list[tuple[int, int]]:
+    def is_empty(self) -> bool:
+        """Whether no window has been labeled yet, in any vintage."""
+        return next(self.root.glob("*/block_*.json"), None) is None
+
+    def blocks(self, vintage: str, repeat: bool = False) -> list[Block]:
         """The blocks with a label in a vintage, by file name."""
         directory = self.path(vintage, (0, 0), repeat).parent
         return [tuple(int(v) for v in p.stem.split("_")[1:]) for p in sorted(directory.glob("block_*.json"))]  # type: ignore[misc]
@@ -319,13 +336,13 @@ class LabelStore:
         _replace(path, label.to_dict())
         return path
 
-    def unavailable(self) -> dict[str, set[tuple[int, int]]]:
+    def unavailable(self) -> dict[str, set[Block]]:
         """Per vintage, the blocks recorded as having no usable imagery."""
         path = self.root / "unavailable.json"
         raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         return {vintage: {tuple(b) for b in blocks} for vintage, blocks in raw.items()}
 
-    def record_unavailable(self, blocks: Mapping[str, Collection[tuple[int, int]]]) -> None:
+    def record_unavailable(self, blocks: Mapping[str, Collection[Block]]) -> None:
         """Add blocks to that record. It is kept with the labels because which windows were skipped decides the sample."""
         known = self.unavailable()
         merged = {v: known.get(v, set()) | set(blocks.get(v, ())) for v in {*known, *blocks}}

@@ -446,11 +446,13 @@ occlusion_labels:
     max_lat: 37.36
   # Pinned street snapshot for that AOI, never refreshed in place.
   streets: data/occlusion_labels/streets.geojson
+  # The next two and min_window_coverage have the same values as causal_model.calibration but are
+  # settings of their own: changing one here changes the sample the saved labels were drawn from.
   window_margin_cells: 1        # ring around the test block, <= segmentation.split.buffer_tiles
-  seed: 0                       # order of the windows; the same hash as the calibration windows
+  seed: 0                       # order of the windows, by the same hash as the calibration windows
   min_visible_m: 10.0           # centerline in the window, outside junction circles, for a row to count
   # Narrow | medium | wide boundaries on the recorded curb-to-curb width (meters).
-  # null until chosen from scripts/count_occlusion_groups.py's output.
+  # Chosen before labeling started: changing them moves rows between groups.
   width_class_edges_m: [12.5, 18.5]
   # Covered share of the outline: below the first = clear, from the second = hidden, between = partial.
   # Polygons are stored, so changing these needs no relabeling.
