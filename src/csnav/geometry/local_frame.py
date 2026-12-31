@@ -61,6 +61,18 @@ class LocalFrame:
             f" +lat_0={origin_lat} +lon_0={origin_lon} +h_0={origin_height}"
         )
 
+    @classmethod
+    def centered_on(cls, bounds: tuple[float, float, float, float]) -> LocalFrame:
+        """The ENU frame (meters) of a tile or window: origin at the midpoint of its WGS84 box, at height 0.
+
+        ``bounds`` is ``(xmin, ymin, xmax, ymax)`` = (min lon, min lat, max lon,
+        max lat) in decimal degrees. Labels and everything compared with them
+        must share this origin, so don't write the midpoint out elsewhere
+        (`docs/INTEGRATION_PLAN.md` §7.0).
+        """
+        xmin, ymin, xmax, ymax = bounds
+        return cls(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
+
     def to_enu(self, lat: float, lon: float, height: float = 0.0) -> Point:
         """Convert a WGS84 point (degrees, +meters height) to this frame's local ENU meters."""
         east, north, up = self._transformer.transform(lon, lat, height)

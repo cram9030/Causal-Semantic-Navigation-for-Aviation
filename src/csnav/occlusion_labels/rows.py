@@ -76,8 +76,7 @@ class WindowRows:
 
 def window_region(bounds: Bounds) -> tuple[LocalFrame, Polygon]:
     """The local ENU frame anchored at the centre of WGS84 ``bounds``, and the window in it (meters)."""
-    xmin, ymin, xmax, ymax = bounds
-    frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
+    frame = LocalFrame.centered_on(bounds)
     return frame, shapes.to_enu(box(*bounds), frame)
 
 
