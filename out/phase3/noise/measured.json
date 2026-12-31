@@ -48,6 +48,7 @@
       ]
     },
     "junction_follows_rows": 0.2444,
+    "row_follows_street": 0.5128,
     "fp_road_per_m2": 0.0001086,
     "fp_junction_per_m2": 1.522e-05
   },
@@ -69,6 +70,7 @@
     "junction_outcomes.partial": 16,
     "junction_outcomes.hidden": 0,
     "junction_follows_rows": 125,
+    "row_follows_street": 163,
     "fp_road_per_m2": 360,
     "fp_junction_per_m2": 50
   }

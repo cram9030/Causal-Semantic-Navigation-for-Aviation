@@ -19,7 +19,7 @@ from csnav.causal_model.association import (
     detection_middle,
     is_clean,
 )
-from csnav.causal_model.config import Mechanisms, SolverConfig
+from csnav.causal_model.config import ROW_STATES, Mechanisms, SolverConfig
 from csnav.causal_model.filter_loop import FilterStep
 from csnav.causal_model.localization import StateBelief, position_enu, true_ground
 from csnav.geometry.polyline import axial_difference_deg, line_foot
@@ -47,7 +47,12 @@ def _state(belief: StateBelief, evidence: SliceEvidence) -> dict[str, float]:
 
 
 def _states(o: RowOcclusion) -> dict[str, float]:
-    return {"clear": o.clear, "partial": o.partial, "hidden": o.hidden, "in_view": o.in_view}
+    """By `ROW_STATES`, then P(in view)."""
+    return {name: getattr(o, name) for name in ROW_STATES} | {"in_view": o.in_view}
+
+
+def _named(probabilities: np.ndarray, suffix: str = "") -> dict[str, float]:
+    return {name + suffix: float(p) for name, p in zip(ROW_STATES, probabilities, strict=True)}
 
 
 def _junctions(step: FilterStep) -> dict[int, dict[str, Any]]:
@@ -64,7 +69,7 @@ def _junctions(step: FilterStep) -> dict[int, dict[str, Any]]:
         values: dict[str, Any] = {
             "inter": {"rows": known.segment_ids, "covered_by_other_discs_share": known.covered_share},
             "center": {"distance_from_predicted_m": known.distance_m}, "legs": {"recorded": known.legs},
-            "radius": {"recorded_m": known.radius_m}, "occ_j_hat": _states(state),
+            "radius": {"recorded_m": known.radius_m}, "occ_j_hat": {k: v for k, v in _states(state).items() if k != "absent"},
             "presence_j": {"status": "detected" if j in shown_by else "not detected", "probability_detected": min(detected[j], 1.0)},
         }  # fmt: skip
         if j in shown_by:
@@ -111,10 +116,10 @@ def _influence(solution: SliceSolution, touches: dict[int, list[int]]) -> dict[s
 
 
 def trace_slice(step: FilterStep, mechanisms: Mechanisms, config: SolverConfig, max_hypotheses: int = 10) -> dict[str, Any]:
-    """The slice as ``{"mode", "nodes", "rows", "junctions", "detections", "influence", "hypotheses"}``.
+    """The slice as ``{"mode", "nodes", "streets", "rows", "junctions", "detections", "influence", "hypotheses"}``.
 
     ``nodes``: node id -> values, for nodes with one copy per slice. ``rows``:
-    CSJ ``OBJECTID`` -> node id -> values, and ``junctions``: candidate
+    CSJ ``OBJECTID`` -> node id -> values, ``streets``: street -> the same, and ``junctions``: candidate
     intersection -> node id -> values, for those that may be in view.
     ``detections``: road detections with P(CSJ row), partial ones included.
     ``influence``: what the partial detections did to the probabilities.
@@ -182,17 +187,17 @@ def trace_slice(step: FilterStep, mechanisms: Mechanisms, config: SolverConfig, 
         if occlusion.in_view < 0.01 and not shown:
             continue
         pieces = {i: p for i in solution.pieces if (p := detections[i]["row_probability"].get(row, 0.0)) >= 0.01}
-        before = step.occlusion_prior.get(row, mech.occlusion_rates(k.width_m))
         values: dict[str, Any] = {
-            "segment": {"objectid": row, "street": k.landmark.name, "intersections": [j for j, v in junctions.items() if row in v["inter"]["rows"]]},
+            "segment": {"objectid": row, "street": k.landmark.name, "street_id": k.street, "intersections": [j for j, v in junctions.items() if row in v["inter"]["rows"]]},
             "loc": {"distance_from_predicted_m": k.distance_m}, "FoC": {"recorded_m": k.width_m},
             "bearing": {"recorded_deg": k.bearing_deg},
-            "occ_hat": _states(occlusion) | dict(zip(("clear_before", "partial_before", "hidden_before"), before, strict=True)),
+            "occ_hat": _states(occlusion) | _named(step.streets_before.row(row), "_before")
+            | {f"{name}_alone": getattr(solution.occlusion_alone[row], name) for name in ROW_STATES},
             "presence": {"status": "detected" if shown else "in pieces" if sum(pieces.values()) >= 0.5 else "not detected",
                          "probability_detected": min(probability[row], 1.0), "detections": shown, "pieces": pieces},
         }  # fmt: skip
-        if previous is not None and row in previous.occlusion:
-            values["occ_hat_prev"] = dict(zip(("clear", "partial", "hidden"), previous.occlusion[row], strict=True))
+        if previous is not None and row in previous.streets.rows:
+            values["occ_hat_prev"] = _named(previous.streets.row(row))
         if shown:
             det, m = roads[shown[0]], middle[shown[0]]
             predicted = line_foot(k.parts_enu, m)
@@ -203,6 +208,16 @@ def trace_slice(step: FilterStep, mechanisms: Mechanisms, config: SolverConfig, 
                                      "error_deg": axial_difference_deg(det.bearing_deg, predicted.bearing_deg)}  # fmt: skip
         rows_out[row] = values
 
+    streets: dict[str, dict[str, Any]] = {}
+    for row, values in rows_out.items():
+        g = values["segment"]["street_id"]
+        if g not in streets:
+            streets[g] = {"street": {"name": values["segment"]["street"], "rows": []},
+                          "street_hat": _named(solution.streets.streets[g]) | _named(step.streets_before.streets[g], "_before")}  # fmt: skip
+            if previous is not None and g in previous.streets.streets:
+                streets[g]["street_hat_prev"] = _named(previous.streets.streets[g])
+        streets[g]["street"]["rows"].append(row)
+
     by_disc = best.junctions
     touches = {i: [by_disc[q] for q in r.intersection_ids if q in by_disc] for i, r in roads.items()}
     hypotheses = [
@@ -210,5 +225,5 @@ def trace_slice(step: FilterStep, mechanisms: Mechanisms, config: SolverConfig, 
          "east_m": h.belief.mean[0], "north_m": h.belief.mean[1]}
         for h in solution.hypotheses[:max_hypotheses]
     ]  # fmt: skip
-    return _clean({"mode": solution.mode, "nodes": nodes, "rows": rows_out, "junctions": junctions, "detections": detections,
+    return _clean({"mode": solution.mode, "nodes": nodes, "streets": streets, "rows": rows_out, "junctions": junctions, "detections": detections,
                    "influence": _influence(solution, touches), "hypotheses": hypotheses})  # fmt: skip

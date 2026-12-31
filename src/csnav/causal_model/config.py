@@ -14,8 +14,12 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 #: The hidden occlusion states of a CSJ row, in the order every table uses.
 OCCLUSION_STATES = ("clear", "partial", "hidden")
+#: The hidden states of a CSJ row and of a street: occluded that much, or not there as the map says.
+ROW_STATES = (*OCCLUSION_STATES, "absent")
 #: What the segmenter shows of a row in view: a clean detection along it, along part of it, or none.
 OUTCOMES = ("whole", "stretch", "none")
 #: What it shows of an intersection in view: the whole disc, a part of it (so its center is off), or nothing.
@@ -24,6 +28,7 @@ JUNCTION_OUTCOMES = ("whole", "part", "none")
 NOISE_VALUES = (
     "outcomes", "piece_rate", "localization_sigma_m", "bearing_sigma_deg", "piece_sigma_m", "center_sigma_m",
     "center_part_sigma_m", "width_rel_sigma", "legs_exact", "junction_outcomes", "junction_follows_rows",
+    "row_follows_street",
     "fp_road_per_m2", "fp_junction_per_m2",
 )  # fmt: skip
 
@@ -165,6 +170,12 @@ class Mechanisms:
     pieces a row in that state breaks into. The 3 % of ``clear`` rows with
     outcome ``none`` is label noise: a visible road the network missed.
 
+    A row may also not be there as mapped (state ``absent``, probability
+    ``absent_rate`` whatever its width); then nothing is detected of it. The
+    rows of one street resemble each other: with probability
+    ``row_follows_street`` a row is in the state of its street
+    (`csnav.causal_model.streets`), else in one drawn for itself.
+
     An intersection has the same three states. With probability
     ``junction_follows_rows`` it is covered like one of the rows meeting
     there, else it is clear; a disc that others overlap on the map by more
@@ -186,6 +197,8 @@ class Mechanisms:
 
     occlusion_prior: tuple[OcclusionClass, ...] = field(default_factory=_default_occlusion_prior)
     occlusion_change_per_s: float = 0.1
+    absent_rate: float = 0.01
+    row_follows_street: float = 0.5
     junction_follows_rows: float = 0.25
     state_cutoffs: tuple[float, float] = (0.15, 0.75)
     outcomes: dict[str, tuple[float, float, float]] = field(default_factory=_default_outcomes)
@@ -217,7 +230,7 @@ class Mechanisms:
             for state, row in getattr(self, name).items():
                 if len(row) != len(OUTCOMES) or min(row) <= 0.0 or not math.isclose(sum(row), 1.0, abs_tol=1e-9):
                     raise ValueError(f"{name}[{state!r}] must be {len(OUTCOMES)} positive probabilities summing to 1")
-        for name in ("occlusion_change_per_s", "junction_follows_rows"):
+        for name in ("occlusion_change_per_s", "junction_follows_rows", "row_follows_street", "absent_rate"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ValueError(f"{name} is a probability, got {getattr(self, name)}")
         if not 0.0 < self.state_cutoffs[0] < self.state_cutoffs[1] < 1.0:
@@ -237,16 +250,28 @@ class Mechanisms:
                 return c.rates
         return self.occlusion_prior[-1].rates
 
-    def occlusion_transition(self, width_m: float, dt_s: float) -> tuple[tuple[float, ...], ...]:
-        """P(state now | state ``dt_s`` seconds ago) of a row of width ``width_m`` (meters): one line per earlier state.
+    def row_rates(self, width_m: float) -> tuple[float, ...]:
+        """P(state) of a CSJ row of recorded width ``width_m`` (meters) with nothing else known, in `ROW_STATES` order."""
+        return (*((1.0 - self.absent_rate) * p for p in self.occlusion_rates(width_m)), self.absent_rate)
 
-        The state stays with probability ``(1 - occlusion_change_per_s) ** dt_s``
-        and is otherwise drawn from the width's prior, which this leaves unchanged.
+    def row_given_street(self, width_m: float) -> np.ndarray:
+        """``(4, 4)``: P(state of a row of width ``width_m`` (meters) | state of its street), one line per street state."""
+        follow = self.row_follows_street
+        return follow * np.eye(len(ROW_STATES)) + (1.0 - follow) * np.array(self.row_rates(width_m))
+
+    def row_later(self, table: np.ndarray, width_m: float, dt_s: float) -> np.ndarray:
+        """``table``, P(row's state | street's state) ``(4, 4)``, ``dt_s`` seconds later.
+
+        The row's occlusion stays with probability ``(1 - occlusion_change_per_s)
+        ** dt_s`` and is otherwise drawn afresh given its street, which leaves
+        `row_given_street` unchanged. Whether the row is there does not change.
         """
         if dt_s < 0.0:
             raise ValueError(f"dt_s must be >= 0 seconds, got {dt_s}")
-        stay, prior = (1.0 - self.occlusion_change_per_s) ** dt_s, self.occlusion_rates(width_m)
-        return tuple(tuple(stay * (a == b) + (1.0 - stay) * p for b, p in enumerate(prior)) for a in range(len(prior)))
+        stay, fresh = (1.0 - self.occlusion_change_per_s) ** dt_s, self.row_given_street(width_m)[:, :-1]
+        there, out = table[:, :-1], table.copy()
+        out[:, :-1] = stay * there + (1.0 - stay) * there.sum(axis=1, keepdims=True) * fresh / fresh.sum(axis=1, keepdims=True)
+        return out
 
     def overlap_state(self, covered_share: float) -> int:
         """The least covered state (index into `OCCLUSION_STATES`) of a disc with ``covered_share`` under other discs."""

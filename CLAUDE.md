@@ -51,7 +51,7 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
    next.
 6. **DoWhy-GCM fits mechanisms within a slice; it does not chain slices itself.** The
    slice-to-slice filter loop (`causal_model/filter_loop.py`) is custom code that feeds the
-   previous posterior (position, and each row's occlusion) in as evidence and reads the new one
+   previous posterior (position, and the state of each street and row) in as evidence and reads the new one
    back out. Don't try to make
    GCM hold the whole flight's DAG at once. Within a slice (N1 Predict, N2 Possible roads,
    N3 Features, N4 Match, N5 Posterior) only N4, landmark identity, is fitted; N5 computes the MAP
@@ -96,7 +96,7 @@ src/csnav/
                         data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
   sim/                  offline only: simulated tracks, camera frames, segmentation sources
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
-  causal_model/         N4 CSJ IDs and hidden occlusion, N5 position; solved jointly or in two stages
+  causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position; solved jointly or in two stages
                         (params.yaml causal_model.solver). filter_loop.py chains slices;
                         noise values come in named sets (noise_sets). (planned) DoWhy-GCM fits, integrity
   viz/                  folium maps, Plotly figures, review pages

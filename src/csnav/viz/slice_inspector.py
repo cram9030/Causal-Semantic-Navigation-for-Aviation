@@ -3,7 +3,7 @@
 One self-contained page. The top half shows the error distribution over every
 solved slice; each dot is a slice, and clicking it opens that slice below:
 the camera frame with its detections, where the slice sits in the chain, how
-its CSJ rows are connected through intersections, the slice's causal diagram
+its CSJ rows are connected through streets and intersections, the slice's causal diagram
 with every node's value and probability tables, what the partial detections
 changed, and the competing sets of IDs. Runs with different noise sets can be
 compared.
@@ -44,14 +44,15 @@ MAX_NOISE_SETS = 3
 LAYOUT: dict[str, tuple[float, float]] = {
     "noise_x": (0, 0), "xprev": (0, 1), "attitude": (0, 2), "prev": (0, 3),
     "x": (1, 0.5), "FoV": (2, 1), "pred": (1, 3), "hat_FoV": (2, 3), "noise_L": (3, 0), "Image": (3, 1), "Label": (4, 1),
-    "occ_prev": (0, 4.7), "noise_O": (0, 5.7), "segment": (0, 7.7), "occ": (1, 4.7), "occ_hat_prev": (1, 5.7), "occ_hat": (2, 5.7),
-    "presence": (4, 5.0),
-    "loc": (2, 6.8), "FoC": (2, 7.8), "bearing": (2, 8.8), "noise_loc": (3, 6.4), "noise_FoC": (3, 7.4), "noise_bearing": (3, 8.4),
-    "loc_hat": (4, 6.8), "FoC_hat": (4, 7.8), "bearing_hat": (4, 8.8),
-    "inter": (0, 11.8), "occ_j": (1, 10.6), "occ_j_hat": (2, 10.6), "presence_j": (4, 10.6),
-    "center": (2, 11.8), "legs": (2, 12.8), "radius": (2, 13.8), "noise_center": (3, 11.4), "noise_legs": (3, 12.4), "noise_radius": (3, 13.4),
-    "center_hat": (4, 11.8), "legs_hat": (4, 12.8), "radius_hat": (4, 13.8),
-    "upd": (5, 7.3),
+    "street": (0, 4.7), "street_state": (1, 4.7), "street_hat_prev": (1, 5.7), "street_hat": (2, 5.7),
+    "occ_prev": (0, 7.2), "noise_O": (0, 8.2), "segment": (0, 10.2), "occ": (1, 7.2), "occ_hat_prev": (1, 8.2), "occ_hat": (2, 8.2),
+    "presence": (4, 7.5),
+    "loc": (2, 9.3), "FoC": (2, 10.3), "bearing": (2, 11.3), "noise_loc": (3, 8.9), "noise_FoC": (3, 9.9), "noise_bearing": (3, 10.9),
+    "loc_hat": (4, 9.3), "FoC_hat": (4, 10.3), "bearing_hat": (4, 11.3),
+    "inter": (0, 14.3), "occ_j": (1, 13.1), "occ_j_hat": (2, 13.1), "presence_j": (4, 13.1),
+    "center": (2, 14.3), "legs": (2, 15.3), "radius": (2, 16.3), "noise_center": (3, 13.9), "noise_legs": (3, 14.9), "noise_radius": (3, 15.9),
+    "center_hat": (4, 14.3), "legs_hat": (4, 15.3), "radius_hat": (4, 16.3),
+    "upd": (5, 8.8),
 }  # fmt: skip
 
 

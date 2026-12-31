@@ -19,6 +19,7 @@ from csnav.causal_model.slice_dag_spec import (
     NodeSpec,
     SliceDAGSpec,
 )
+from csnav.causal_model.streets import StreetBelief
 from csnav.causal_model.tables import mechanism_tables, within_table
 from csnav.causal_model.trace import trace_slice
 from tests.causal_model.scenes import make_scene
@@ -41,14 +42,15 @@ def test_mermaid_has_every_edge():
     assert drawn | through_hub == set(SLICE_DAG.edges)
     for i, (causes, estimates) in enumerate(HUBS):
         assert f"  {' & '.join(causes)} --> meas{i}\n  meas{i} --> {' & '.join(estimates)}\n" in text
-    assert text.count("subgraph") == 2 and "x̂<sub>t|t-1</sub>" in text
+    assert text.count("subgraph") == 3 and "x̂<sub>t|t-1</sub>" in text
 
 
 def test_every_cause_matters_to_the_state_or_the_ids():
     graph = SLICE_DAG.to_networkx()
     assert nx.is_directed_acyclic_graph(graph)
     assert nx.descendants(graph, "prev") >= {"pred", "upd"}
-    # One row's occlusion reaches the other rows' identity, and it does so through an intersection.
+    # What is seen of one row reaches the others: through their street, and through an intersection.
+    assert ("street", "segment") in graph.edges and {"occ_hat", "presence", "upd"} <= nx.descendants(graph, "street_hat")
     apart = graph.copy()
     apart.remove_nodes_from([n for n, d in graph.nodes(data=True) if d["plate"] == "junction"])
     assert "presence" in nx.descendants(graph, "occ_j_hat") and ("presence_j", "presence") in graph.edges
@@ -71,14 +73,19 @@ def test_trace_files_every_value_under_a_node(grid_streets, grid_manifest, mode)
     scene = make_scene(grid_streets, grid_manifest, np.random.default_rng(3), broken_share=0.5)
     mechanisms, config = Mechanisms(), SolverConfig(mode=mode)
     solution = solve_slice(scene.evidence, mechanisms, config)
-    step = FilterStep(None, scene.evidence, solution, posterior_state(scene.evidence, solution, 0.0, mechanisms, {}))
+    step = FilterStep(None, scene.evidence, solution, posterior_state(scene.evidence, solution, 0.0),
+                      StreetBelief.before_frame(scene.evidence.candidates.roads, mechanisms))
     trace = json.loads(json.dumps(trace_slice(step, mechanisms, config), allow_nan=False))
-    per_row, per_junction = ({n.id for n in SLICE_DAG.nodes.values() if n.plate == plate} for plate in ("row", "junction"))
+    per_row, per_junction, per_street = ({n.id for n in SLICE_DAG.nodes.values() if n.plate == plate} for plate in ("row", "junction", "street"))
     assert set(trace["nodes"]) <= set(SLICE_DAG.nodes)
     assert trace["junctions"] and all(set(values) <= per_junction for values in trace["junctions"].values())
     for row, values in trace["rows"].items():  # rows and intersections point at each other
         for j in values["segment"]["intersections"]:
             assert row in trace["junctions"][str(j)]["inter"]["rows"]
+    for g, values in trace["streets"].items():
+        assert set(values) <= per_street
+        assert all(trace["rows"][row]["segment"]["street_id"] == g for row in values["street"]["rows"])
+    assert sum(len(v["street"]["rows"]) for v in trace["streets"].values()) == len(trace["rows"])
     for d, partial in trace["influence"]["detections"].items():
         assert trace["detections"][d]["clean"] is False
         assert partial["false_probability"] + sum(partial["rows"].values()) == pytest.approx(1.0, abs=0.01)
@@ -107,9 +114,9 @@ def test_tables_are_the_mechanisms():
             np.testing.assert_allclose(numbers.sum(axis=0), 1.0)
             assert len(table["bands"]) == len(numbers) - 1
             assert np.sum(numbers[:2, 0]) == pytest.approx(0.683, abs=0.02)  # two half-sigma bands
-    for table in [*tables["occ"], *tables["occ_j"], *tables["noise_legs"]]:
+    for table in [*tables["street_state"], *tables["occ"], *tables["occ_j"], *tables["noise_legs"]]:
         np.testing.assert_allclose([sum(row[1:]) for row in table["rows"]], 1.0)
-    assert [row[1:4] for row in tables["noise_L"][0]["rows"]] == [list(mech.outcomes[s]) for s in OCCLUSION_STATES]
+    assert [row[1:4] for row in tables["noise_L"][0]["rows"][:3]] == [list(mech.outcomes[s]) for s in OCCLUSION_STATES]
 
 
 def test_within_table():

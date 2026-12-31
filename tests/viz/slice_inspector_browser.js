@@ -33,6 +33,27 @@ const { chromium } = require("playwright");
   await page.locator("#node tr.click", { hasText: other }).first().click();
   assert((await page.textContent("#dagfor")).includes(`k = ${other}`));
   assert.equal(await page.locator("#influence tbody tr").count(), Object.keys(trace.influence.detections).length);
+  // The lists open any slice, street, row and intersection; an intersection stays open from slice to slice.
+  const traceOf = (s) => s.runs[data.runs[0]].trace, rowsAt = (t, n) => t.junctions[n].inter.rows.join("+"), first_ = traceOf(first);
+  const [k1, k2] = Object.keys(first_.junctions).map((n) => [n, Object.keys(trace.junctions).find((m) => rowsAt(trace, m) === rowsAt(first_, n))]).find(([, m]) => m) || [];
+  assert(k2, "no intersection is in both slices");
+  await page.selectOption("#pick-slice", "0");
+  assert.equal(await page.textContent("#which"), at(first));
+  await page.selectOption("#pick-junction", k1);
+  assert((await page.textContent("#dagfor")).includes(`intersection j = ${k1} (`));
+  await page.selectOption("#pick-slice", "1");
+  assert.equal(await page.inputValue("#pick-junction"), k2);
+  for (const [id, values] of [["#pick-junction", Object.keys(trace.junctions)], ["#pick-row", Object.keys(trace.rows)], ["#pick-street", Object.keys(trace.streets)]]) {
+    assert.deepEqual((await page.locator(`${id} option`).evaluateAll((o) => o.map((e) => e.value))).sort(), [...values].sort());
+    for (const value of values.slice(0, 3)) { await page.selectOption(id, value); assert.equal(await page.inputValue(id), value); }
+  }
+  // Every row not detected is listed with what its street adds, and a street's node lists its rows.
+  const missed = Object.values(trace.rows).filter((r) => r.presence.status !== "detected" && r.occ_hat.in_view >= 0.5).length;
+  assert.equal(await page.locator("#streets tbody tr").count(), missed);
+  const [street, { street: { rows: blocks } }] = Object.entries(trace.streets).sort((a, b) => b[1].street.rows.length - a[1].street.rows.length)[0];
+  await page.selectOption("#pick-street", street);
+  await click("street_hat");
+  for (const row of blocks) assert((await panel()).includes(row));
   await click("prev");
   const came = data.slices[1].runs[data.runs[0]].trace.nodes.prev;
   assert((await page.innerText("#node")).includes(came.lat_deg.toFixed(6)));

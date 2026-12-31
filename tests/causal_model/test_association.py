@@ -13,11 +13,11 @@ import pytest
 import yaml
 from scipy.stats import norm
 
-from csnav.causal_model import association
 from csnav.causal_model.association import is_clean, solve_slice
 from csnav.causal_model.config import (
     NOISE_VALUES,
     OCCLUSION_STATES,
+    ROW_STATES,
     CleanRule,
     Mechanisms,
     SolverConfig,
@@ -31,6 +31,7 @@ from csnav.causal_model.localization import (
     position_enu,
     prior_belief,
 )
+from csnav.causal_model.streets import Factor, RowStates, StreetBelief
 from csnav.geometry.camera import Attitude
 from csnav.occlusion_labels.config import width_class
 from csnav.scene_graph.expected import ExpectedFeatures, ExpectedIntersection
@@ -76,10 +77,15 @@ def _crossing(a: str, b: str) -> np.ndarray:
     return np.array(p) + along * _unit(u)
 
 
-def _toy_evidence(pieces: bool = True, junctions: bool = False) -> SliceEvidence:
+# Rows by street, for the tests that share one: O is on the street of A1, A2 on that of X.
+SHARED = {"A1": 1, "O": 1, "A2": 2, "X": 2, "A3": 3}
+
+
+def _toy_evidence(pieces: bool = True, junctions: bool = False, street_of: dict[str, int] | None = None) -> SliceEvidence:
     """The worked example of docs/phase3_n4_design.md §4.1: height known, rows longer than the footprint.
 
     ``junctions`` adds `JUNCTIONS`, two of them detected: A1-X with its center 3.5 m off, and O-X, which piece 3 touches.
+    ``street_of`` puts rows on a common street; by default each has its own.
     """
     hat = prediction(waypoint(0.0, 0.0, 260.0))
     cov = hat.covariance_enu.copy()
@@ -87,8 +93,9 @@ def _toy_evidence(pieces: bool = True, junctions: bool = False) -> SliceEvidence
     pose = SlicePose.from_prediction(replace(hat, covariance_enu=cov), CAM, Attitude(0, 0, 0), GROUND_M)
     roads = []
     for name, (at, bearing, width) in ROWS.items():
+        attributes = {"STREETMASTERID": street_of[name]} if street_of else {}
         ends = pose.to_wgs84(np.array([np.array(at) + s * 400.0 * _unit(bearing) for s in (-1, 1)]))
-        roads.append(ExpectedFeatures.for_road(ManifestLandmark(name, (tuple(map(tuple, ends)),), 0.0, width, name), pose))
+        roads.append(ExpectedFeatures.for_road(ManifestLandmark(name, (tuple(map(tuple, ends)),), 0.0, width, name, attributes), pose))
 
     def seen(name, along, off, bearing_error=0.0):
         at, bearing, _ = ROWS[name]
@@ -114,17 +121,32 @@ def _toy_evidence(pieces: bool = True, junctions: bool = False) -> SliceEvidence
     return SliceEvidence(hat, pose, cands, MetricObservation(pose, tuple(dets), found, None))
 
 
+def _state_prior(mech: Mechanisms, street_of: dict[str, int] | None) -> dict[tuple[str, ...], float]:
+    """P(state of every row), summed over the states of their streets: the definition, written out."""
+    own = {r: np.array([*(p * (1 - mech.absent_rate) for p in mech.occlusion_rates(w)), mech.absent_rate]) for r, (_, _, w) in ROWS.items()}
+    street_of, out = street_of or {r: r for r in ROWS}, {}
+    for combo in product(range(4), repeat=len(ROWS)):
+        p = 1.0
+        for g in set(street_of.values()):
+            members = [(r, o) for r, o in zip(ROWS, combo) if street_of[r] == g]
+            of_street = np.mean([own[r] for r, _ in members], axis=0)
+            p *= sum(of_street[s] * math.prod(mech.row_follows_street * (s == o) + (1 - mech.row_follows_street) * own[r][o] for r, o in members)
+                     for s in range(4))  # fmt: skip
+        out[tuple(ROW_STATES[o] for o in combo)] = p
+    return out
+
+
 def _shown_of_junction(mech: Mechanisms, rows, share: float, state_of: dict[str, str]) -> np.ndarray:
     """P(whole, part, none) of an intersection given its rows' states: the definition, written out."""
     states = ("clear", "partial", "hidden")
     least = sum(share >= c for c in mech.state_cutoffs)
     copies = [("clear", 1.0 - mech.junction_follows_rows)] + [(state_of[r], mech.junction_follows_rows / len(rows)) for r in rows]
-    return sum(p * np.array(mech.junction_outcomes[states[max(states.index(s), least)]]) for s, p in copies)
+    return sum(p * np.array(mech.junction_outcomes[states[max(ROW_STATES.index(s), least) if s != "absent" else 2]]) for s, p in copies)
 
 
-def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict, dict]:
+def _brute_force(evidence: SliceEvidence, mech: Mechanisms, street_of: dict[str, int] | None = None) -> tuple[dict, dict, dict]:
     """P(IDs), P(occlusion state of O) and P(piece 3 comes from each row), by summing the model over a grid of true
-    positions and every occlusion state. IDs are the row of each road detection, then the junction of each disc.
+    positions and every state of the rows and streets. IDs are the row of each road detection, then the junction of each disc.
 
     Written from the model's definition, sharing no code with the solver.
     """
@@ -151,8 +173,8 @@ def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict,
     dets = evidence.observation.roads
     middle = {d.instance_id: d.polyline_enu[4] for d in dets}
     uniform = 1.0 / 180.0 / (mech.width_range_m[1] - mech.width_range_m[0])
-    states = ("clear", "partial", "hidden")
     weights, by_state, of_piece = {}, {}, {}
+    state_prior = _state_prior(mech, street_of)
     found, known = evidence.observation.intersections, evidence.candidates.intersections
     inside = [np.minimum.reduce([c.position_enu[0] - e - x0, x1 - c.position_enu[0] + e,
                                  c.position_enu[1] - n - y0, y1 - c.position_enu[1] + n]) > mech.min_visible_m for c in known]  # fmt: skip
@@ -195,14 +217,17 @@ def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict,
         base = base[keep]
         near = {(d.instance_id, k): norm.pdf(across[k](middle[d.instance_id]), 0, mech.piece_sigma_m)[keep]
                 / np.maximum(length[k][keep], 1.0) for d in dets for k in names}  # fmt: skip
-        for combo in product(states, repeat=len(names)):
-            w, rate = base.copy(), {}
+        for combo, before in state_prior.items():
+            w, rate = base * before, {}
             for name, state in zip(names, combo):
                 seen = length[name][keep] >= mech.min_visible_m
-                outcome = mech.outcomes[state][1 if name in taken else 2]
-                p = outcome * math.exp(-mech.piece_rate[state])
-                w *= mech.occlusion_rates(ROWS[name][2])[states.index(state)] * np.where(seen, p, 1e-9 if name in taken else 1.0)
-                rate[name] = np.where(seen, mech.piece_rate[state], 0.0)
+                if state == "absent":
+                    p, pieces = 1e-9 if name in taken else 1.0, 0.0
+                else:
+                    pieces = mech.piece_rate[state]
+                    p = mech.outcomes[state][1 if name in taken else 2] * math.exp(-pieces)
+                w *= np.where(seen, p, 1e-9 if name in taken else 1.0)
+                rate[name] = np.where(seen, pieces, 0.0)
             for b, c in enumerate(known):
                 shown = _shown_of_junction(mech, c.segment_ids, c.covered_share, dict(zip(names, combo)))
                 if b in disc_ids:
@@ -228,11 +253,12 @@ def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict,
     return tuple({k: v / total for k, v in table.items()} for table in (weights, by_state, of_piece))
 
 
+@pytest.mark.parametrize("streets", [None, SHARED], ids=["own streets", "shared streets"])
 @pytest.mark.parametrize("junctions", [False, True])
 @pytest.mark.parametrize("pieces", [True, False])
-def test_joint_solution_is_the_models_posterior(pieces, junctions):
-    evidence = _toy_evidence(pieces, junctions)
-    ids, occlusion, of_piece = _brute_force(evidence, MECH)
+def test_joint_solution_is_the_models_posterior(pieces, junctions, streets):
+    evidence = _toy_evidence(pieces, junctions, streets)
+    ids, occlusion, of_piece = _brute_force(evidence, MECH, streets)
     solution = solve_slice(evidence, MECH, SolverConfig())
     solved = {}
     for h in solution.hypotheses:
@@ -278,25 +304,69 @@ def test_occlusion_reaches_other_rows_through_their_intersection():
     assert clear[0.9][0] > 1.5 * clear[0.9][1]
 
 
-def test_evidence_passes_from_row_to_row_along_a_chain_of_intersections():
-    """Rows 0-1 and 1-2 each share an intersection and row 2 has a piece. Every row's state must equal the exact sum."""
+def _belief(rng, streets: tuple[int, ...]) -> StreetBelief:
+    names = [str(k) for k in range(len(streets))]
+    return StreetBelief({str(g): rng.dirichlet(np.ones(4)) for g in sorted(set(streets))},
+                        {k: rng.dirichlet(np.ones(4), size=4) for k in names}, dict(zip(names, map(str, streets))))  # fmt: skip
+
+
+def test_evidence_passes_from_row_to_row_along_streets_and_intersections():
+    """Rows 0-1 share an intersection, 1-2 a street, 2-3 an intersection, and 3 has a piece. Every state must be the exact sum."""
     rng = np.random.default_rng(4)
-    prior = rng.dirichlet(np.ones(3), size=(2, 3))  # (positions, rows, states)
-    links = [((0, 1), rng.uniform(0.1, 1.0, (2, 2, 3)) ** 4), ((1, 2), rng.uniform(0.1, 1.0, (2, 2, 3)) ** 4), ((2,), rng.uniform(0.5, 9.0, (2, 1, 3)))]
-    factors = [association._Factor(np.array(rows), np.full(2, 0.05), gain) for rows, gain in links]
-    exact, total = np.zeros((2, 3, 3)), np.zeros(2)
-    for states in product(range(3), repeat=3):
-        p = np.prod([prior[:, k, s] for k, s in enumerate(states)], axis=0)
-        for rows, gain in links:
-            p = p * (0.05 + sum(gain[:, i, states[k]] for i, k in enumerate(rows)))
-        total += p
-        for k, s in enumerate(states):
-            exact[:, k, s] += p
-    log_p, first, messages = association._absorb(prior, factors)
-    settled, _ = association._settle(first, factors, messages)
-    np.testing.assert_allclose(np.exp(log_p), total)
-    np.testing.assert_allclose(settled, exact / total[:, None, None])
-    assert np.abs(first[:, 0] - settled[:, 0]).max() > 0.001  # one pass alone would leave row 0 without the piece
+    streets, seen = (0, 1, 1, 2), rng.uniform(0.1, 1.0, (2, 4, 4))  # (positions, rows, states)
+    belief = _belief(rng, streets)
+    links = [((0, 1), rng.uniform(0.1, 1.0, (2, 2, 4)) ** 4), ((2, 3), rng.uniform(0.1, 1.0, (2, 2, 4)) ** 4), ((3,), rng.uniform(0.5, 9.0, (2, 1, 4)))]
+    factors = [Factor(np.array(rows), np.full(2, 0.05), gain) for rows, gain in links]
+    exact, joint, total, alone = np.zeros((2, 4, 4)), np.zeros((2, 4, 4, 4)), np.zeros(2), np.zeros(2)
+    for of_street in product(range(4), repeat=3):
+        for states in product(range(4), repeat=4):
+            p = math.prod(belief.streets[str(g)][s] for g, s in enumerate(of_street))
+            p = p * math.prod(belief.rows[str(k)][of_street[g], states[k]] * seen[:, k, states[k]] for k, g in enumerate(streets))
+            alone += p
+            for rows, gain in links:
+                p = p * (0.05 + sum(gain[:, i, states[k]] for i, k in enumerate(rows)))
+            total += p
+            for k, s in enumerate(states):
+                exact[:, k, s] += p
+                joint[:, k, of_street[streets[k]], s] += p
+    solved = RowStates(seen, belief, list("0123"))
+    np.testing.assert_allclose(np.exp(solved.log_p), alone)
+    log_p, messages = solved.absorb(factors)
+    np.testing.assert_allclose(np.exp(solved.log_p + log_p), total)
+    first = solved.prob.copy()
+    solved.settle(factors, messages, sweeps=2)
+    np.testing.assert_allclose(solved.prob, exact / total[:, None, None])
+    assert np.abs(first[:, 2] - solved.prob[:, 2]).max() > 0.001  # one pass alone would leave row 2 without the piece
+    weights = np.array([0.3, 0.7])
+    after = np.einsum("q,qkso->kso", weights / total, joint)
+    np.testing.assert_allclose(solved.joint(weights), after)
+    # What is handed to the next slice says the same about every row and street.
+    handed = StreetBelief.from_joint(dict(zip("0123", solved.joint(weights))), belief)
+    for k in range(4):
+        np.testing.assert_allclose(handed.row(str(k)), after[k].sum(axis=0), atol=1e-9)
+        np.testing.assert_allclose(handed.streets[str(streets[k])], after[k].sum(axis=1), atol=1e-9)
+
+
+@pytest.mark.parametrize("street_of", [SHARED, None])
+def test_seeing_a_row_raises_the_confidence_in_an_unseen_row_of_its_street(street_of):
+    """O was not detected. A1 is on its street and, in the best set of IDs, was: O is then more likely there."""
+    evidence = _toy_evidence(pieces=False, street_of=street_of)
+    solution = solve_slice(evidence, MECH, SolverConfig())
+    best, o = solution.best, list(ROWS).index("O")
+    assert best.roads == {1: ("A1",), 2: ("X",)}
+    absent, alone = best.occlusion[o, 3], best.occlusion_alone[o, 3]
+    if street_of is None:
+        assert absent == pytest.approx(alone)
+        return
+    assert absent < 0.85 * alone
+    unseen = next(h for h in solution.hypotheses if h.roads.get(1) in (("A2",), ("A3",)))
+    assert unseen.occlusion[o, 3] > unseen.occlusion_alone[o, 3]  # not seeing A1 either says the opposite
+    # A row that comes into view later starts from what is known of its street.
+    roads = evidence.candidates.roads
+    fewer = solve_slice(replace(evidence, candidates=replace(evidence.candidates, roads=roads[:o])), MECH, SolverConfig())
+    known = StreetBelief.from_joint(dict(zip(ROWS, fewer.best.row_joint)), fewer.streets)
+    assert fewer.best.roads == best.roads and "O" not in known.rows
+    assert StreetBelief.before_frame(roads, MECH, known, 1.0).row("O")[3] < 0.85 * MECH.absent_rate
 
 
 @pytest.mark.parametrize("cut", [False, True])
@@ -312,15 +382,21 @@ def test_a_disc_seen_in_part_hardly_moves_the_state(cut):
 
 
 def test_occlusion_carries_over_and_fades():
-    now = np.array(MECH.occlusion_transition(10.0, 1.0))
-    prior = np.array(MECH.occlusion_rates(10.0))
-    np.testing.assert_allclose(now.sum(axis=1), 1.0)
-    np.testing.assert_allclose(prior @ now, prior)  # nothing known before: the prior stays
-    np.testing.assert_allclose(now @ now, MECH.occlusion_transition(10.0, 2.0))  # two short steps are one long one
-    np.testing.assert_allclose(MECH.occlusion_transition(10.0, 0.0), np.eye(3))
-    np.testing.assert_allclose(replace(MECH, occlusion_change_per_s=1.0).occlusion_transition(10.0, 1.0), [prior] * 3)
-    known = solve_slice(_toy_evidence(pieces=False), MECH, SolverConfig(), {"O": (0.01, 0.01, 0.98)})
-    assert known.occlusion["O"].hidden > 0.95 > solve_slice(_toy_evidence(pieces=False), MECH, SolverConfig()).occlusion["O"].hidden
+    start = MECH.row_given_street(10.0)
+    np.testing.assert_allclose(start.sum(axis=1), 1.0)
+    np.testing.assert_allclose(MECH.row_later(start, 10.0, 1.0), start)  # nothing known before: the prior stays
+    known = np.random.default_rng(0).dirichlet(np.ones(4), size=4)
+    np.testing.assert_allclose(MECH.row_later(known, 10.0, 0.0), known)
+    later = MECH.row_later(known, 10.0, 1.0)
+    np.testing.assert_allclose(MECH.row_later(later, 10.0, 1.0), MECH.row_later(known, 10.0, 2.0))  # two short steps are one long one
+    np.testing.assert_allclose(later[:, 3], known[:, 3])  # a road does not come or go
+    fresh = replace(MECH, occlusion_change_per_s=1.0).row_later(known, 10.0, 1.0)
+    np.testing.assert_allclose(fresh[:, :3] / fresh[:, :3].sum(axis=1, keepdims=True), start[:, :3] / start[:, :3].sum(axis=1, keepdims=True))
+    evidence = _toy_evidence(pieces=False)
+    roads = evidence.candidates.roads
+    before = StreetBelief.before_frame(roads, MECH)
+    hidden = replace(before, rows=before.rows | {"O": np.tile([0.01, 0.01, 0.97, 0.01], (4, 1))})
+    assert solve_slice(evidence, MECH, SolverConfig(), hidden).occlusion["O"].hidden > 0.9 > solve_slice(evidence, MECH, SolverConfig()).occlusion["O"].hidden
 
 
 def test_an_occluded_road_settles_the_ids_and_never_moves_the_state():
@@ -355,7 +431,7 @@ def test_probabilities_and_terms_add_up(mode):
         best = solution.best
         assert h.probability / best.probability == pytest.approx(math.exp(h.log_weight - best.log_weight))
     for row in solution.occlusion.values():
-        assert row.clear + row.partial + row.hidden == pytest.approx(1.0)
+        assert row.clear + row.partial + row.hidden + row.absent == pytest.approx(1.0)
     assert sum(solution.row_probability(1).values()) <= 1.0 + 1e-9
 
 

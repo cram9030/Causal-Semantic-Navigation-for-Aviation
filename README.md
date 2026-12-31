@@ -356,8 +356,8 @@ including its "Status" section for the run order on a GPU machine.
 Each camera frame is one time slice. The model below says how the true position,
 the mapped roads and what hides them cause what the segmenter shows; solving it
 gives the CSJ rows in view, how occluded each one is, and the updated position.
-Each box has one copy of its nodes per CSJ row or per intersection; rows reach each
-other through the intersections where they meet. The formulas are in
+Each box has one copy of its nodes per street, per CSJ row or per intersection; rows reach
+each other through the street they are part of and the intersections where they meet. The formulas are in
 [`docs/phase3_n4_math.md`](docs/phase3_n4_math.md).
 
 <!-- slice-dag -->
@@ -375,6 +375,12 @@ flowchart TD
   Label(["D<sub>t</sub><br>Label"])
   hat_FoV(["F̂<sub>t</sub><br>FoV Estimate"])
   upd(["x̂<sub>t|t</sub><br>Updated State"])
+  subgraph plate_street["for each street g"]
+  street("g<br>Street")
+  street_state("V<sub>g</sub><br>Street Condition")
+  street_hat_prev(["V̂<sub>g,t-1</sub><br>Street State"])
+  street_hat(["V̂<sub>g,t</sub><br>Street State"])
+  end
   subgraph plate_row["for each CSJ row k"]
   segment("k<br>CSJ Row")
   occ_prev("O<sub>k,t-1</sub><br>Row Occlusion")
@@ -416,6 +422,12 @@ flowchart TD
   FoV --> Image
   segment --> Image
   inter --> Image
+  street --> segment
+  street --> street_state
+  street_state --> occ
+  street_hat_prev --> street_hat
+  street --> street_hat
+  street_hat --> occ_hat
   occ_prev --> occ
   noise_O --> occ
   segment --> occ
@@ -479,7 +491,7 @@ flowchart TD
   classDef state fill:#dff0d8,stroke:#3c763d,color:#000
   class prev,pred,upd state
   classDef hidden fill:#fff3cd,stroke:#997404,color:#000
-  class x,occ,occ_j hidden
+  class x,street_state,occ,occ_j hidden
 ```
 
 The diagram is generated from `csnav.causal_model.slice_dag_spec`. To see it filled
@@ -491,8 +503,9 @@ uv run dvc repro solve_slices   # then open out/phase3/slices/inspector.html
 
 The page shows the distribution of the position error before and after the update,
 for each set of noise values. The slices form a chain, each starting from the previous
-answer, and the page lets you follow it from slice to slice. Click any slice to see its frame, the slices around it, how its rows are
-connected through intersections, and its causal diagram with every node's value. Clicking a node
+answer, and the page lets you follow it from slice to slice. Pick a slice, street, CSJ row or
+intersection from the lists above the frame to see the frame, the slices around it, how its rows are
+connected through streets and intersections, and its causal diagram with every node's value. Clicking a node
 shows its conditional probability tables. Below are what each partial detection changed and the
 competing sets of CSJ rows.
 `causal_model.solve_slices` in `params.yaml` picks the slices and how much

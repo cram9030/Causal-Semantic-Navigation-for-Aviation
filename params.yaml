@@ -403,6 +403,8 @@ causal_model:
     # as it was in the previous slice). PLACEHOLDER: nothing measured here says how long an occlusion
     # lasts from a moving aircraft, so this is an expert value for every noise set. 1 = no memory.
     occlusion_change_per_s: 0.1
+    # P(a CSJ row is not there as mapped). From the hand labels: 4 of 559 rows were marked "not there".
+    absent_rate: 0.01
     # Covered share from which a disc under other discs on the map counts as partial, hidden: the
     # labels' cut-offs (occlusion_labels.state_cutoffs; a test keeps them equal).
     state_cutoffs: [0.15, 0.75]
@@ -436,6 +438,7 @@ causal_model:
         partial: [0.15, 0.35, 0.50]
         hidden: [0.01, 0.04, 0.95]
       junction_follows_rows: 0.25  # P(covered like one of its rows, picked at random; else clear)
+      row_follows_street: 0.5   # P(a row is in the state of its street, e.g. tree-lined; else its own)
       fp_road_per_m2: 5.0e-5
       fp_junction_per_m2: 1.0e-5
     # Written by fit_noise from the segmenter's errors on the hand-labeled windows.

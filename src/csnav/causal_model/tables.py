@@ -19,7 +19,7 @@ import numpy as np
 from scipy.stats import norm
 
 from csnav.causal_model.association import LEG_CHOICES
-from csnav.causal_model.config import OCCLUSION_STATES, Mechanisms
+from csnav.causal_model.config import OCCLUSION_STATES, ROW_STATES, Mechanisms
 
 _BANDS = (0.5, 1.0, 1.5, 2.0, 3.0, 5.0)  # in units of the smallest standard deviation
 _LEGS = range(1, LEG_CHOICES + 1)  # counts a detection can report
@@ -51,16 +51,20 @@ def mechanism_tables(mech: Mechanisms) -> dict[str, list[dict[str, Any]]]:
         name = f"{low:g} m and wider" if c.below_m is None else f"under {c.below_m:g} m" if low == 0.0 else f"{low:g} to {c.below_m:g} m"
         classes.append((name, c, low))
         low = c.below_m or low
-    prior = {"title": "P(row's state), nothing known before", "head": ["Recorded width", *states],
-             "rows": [[name, *c.rates] for name, c, _ in classes]}  # fmt: skip
-    change = [
-        {"title": f"P(state one second later | state now), width {name}", "head": ["Now", *states],
-         "rows": [[s, *line] for s, line in zip(states, mech.occlusion_transition(low, 1.0))]}
+    row_states = [*ROW_STATES[:-1], "not there"]
+    prior = {"title": "P(row's state), nothing known", "head": ["Recorded width", *row_states],
+             "rows": [[name, *mech.row_rates(low)] for name, _, low in classes]}  # fmt: skip
+    given_street = [
+        {"title": f"P(row's state | its street's condition), width {name}", "head": ["Street is", *row_states],
+         "rows": [[s, *map(float, line)] for s, line in zip(row_states, mech.row_given_street(low), strict=True)]}
         for name, _, low in classes
     ]  # fmt: skip
+    c = mech.occlusion_change_per_s
+    change = {"title": "P(the row's occlusion is drawn afresh). Whether the row is there never changes", "head": ["Within", "probability"],
+              "rows": [[f"{t} s", 1.0 - (1.0 - c) ** t] for t in (1, 2, 5, 10)]}  # fmt: skip
     rows_seen = {"title": "P(what is detected of a row | its state)",
                  "head": ["Row's state", "whole", "clean stretch", "no clean detection", "partial detections, mean number"],
-                 "rows": [[s, *mech.outcomes[s], f"{mech.piece_rate[s]:g}"] for s in states]}  # fmt: skip
+                 "rows": [*([s, *mech.outcomes[s], f"{mech.piece_rate[s]:g}"] for s in states), ["not there", 0.0, 0.0, 1.0, "0"]]}  # fmt: skip
     discs_seen = {"title": "P(what is detected of an intersection | its state)", "head": ["Intersection's state", "whole", "in part", "nothing"],
                   "rows": [[s, *mech.junction_outcomes[s]] for s in states]}  # fmt: skip
     clutter = {"title": "False detections", "head": ["Kind", "mean number per km²"],
@@ -72,8 +76,9 @@ def mechanism_tables(mech: Mechanisms) -> dict[str, list[dict[str, Any]]]:
             "rows": [[str(true), *(mech.legs_exact if n == true else (1.0 - mech.legs_exact) / (len(_LEGS) - 1) for n in _LEGS)]
                      for true in _LEGS[2:]]}  # fmt: skip
     return {
-        "noise_O": change,
-        "occ": [prior, *change],
+        "street_state": [prior | {"title": "P(street's condition), nothing known: the mean over its rows of"}],
+        "noise_O": [change],
+        "occ": [prior, *given_street],
         "occ_j": [{"title": "P(intersection's state | its rows), no other disc over it", "head": ["Its rows are", *states], "rows": copies}],
         "noise_L": [rows_seen, discs_seen, clutter],
         "Label": [rows_seen, discs_seen, clutter],

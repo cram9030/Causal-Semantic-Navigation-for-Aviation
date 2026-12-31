@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from csnav.data.street_topology import merge_key
 from csnav.geometry.polyline import aligned_offset, line_foot
 from csnav.scene_graph.slice_pose import SlicePose
 from csnav.trajectory.manifest import ManifestIntersection, ManifestLandmark
@@ -60,6 +61,12 @@ class ExpectedRoad:
     def segment_id(self) -> str:
         """The manifest segment id."""
         return self.landmark.segment_id
+
+    @property
+    def street(self) -> str:
+        """The street this row is part of: its CSJ ``STREETMASTERID``, else its name, else the row alone."""
+        key = merge_key(self.landmark.attributes)
+        return str(key[0]) if key is not None else self.landmark.name or f"row {self.segment_id}"
 
     def offset_along(self, reference_normal_enu: np.ndarray) -> float:
         """``offset_m`` with its sign taken along ``reference_normal_enu``, meters."""

@@ -10,7 +10,7 @@ under `causal_model:` in `params.yaml`: `mechanisms` (shared) and `noise_sets` (
 
 - [1. Notation](#1-notation)
 - [2. N1: prediction](#2-n1-prediction)
-- [3. Occlusion carried from the previous slice](#3-occlusion-carried-from-the-previous-slice)
+- [3. Streets and rows before the frame](#3-streets-and-rows-before-the-frame)
 - [4. What a set of IDs is](#4-what-a-set-of-ids-is)
 - [5. Position from the matched detections](#5-position-from-the-matched-detections)
 - [6. Rows: what is seen given the state](#6-rows-what-is-seen-given-the-state)
@@ -33,7 +33,9 @@ Frame: slice ENU, meters, origin on the ground below the predicted position.
 | $`\delta = (e, n, s)`$ | true position minus prediction: east and north (m), and $`s = h/\hat h - 1`$, the relative error of the height above ground |
 | $`T_\delta(p) = (1+s)\,p + (e,n)`$ | where a ground point projected to $`p`$ through the prediction really is (flat ground) |
 | $`\theta`$ | a set of IDs: which detections show which rows and intersections |
-| $`O_k, O_j`$ | hidden state of a row or intersection: clear, partial or hidden |
+| $`g`$, $`g(k)`$ | street, and the street of row $`k`$: its `STREETMASTERID`, else its name (`ExpectedRoad.street`) |
+| $`S_g, O_k`$ | hidden state of a street and of a row: clear, partial, hidden, or absent (not there as mapped) |
+| $`O_j`$ | hidden state of an intersection: clear, partial or hidden |
 | $`V_k(\delta)`$ | meters of row $`k`$ inside the camera footprint if the error is $`\delta`$, summed over points every 4 m |
 | $`L_d, W_d, \beta_d, m_d`$ | a detection's length, median width, bearing, and the point halfway along its centerline |
 | $`W_k, \beta_k`$ | a row's recorded `FOCWIDTH` and bearing |
@@ -68,24 +70,41 @@ The covariance is the tube's in every slice; $`P_{t-1|t-1}`$ is not carried forw
 §8, item 1). In $`\delta`$, the prior is $`\mathcal N(0, \Sigma)`$ with
 $`\Sigma = \mathrm{diag}(\sigma_{lat}^2, \sigma_{lat}^2, (\sigma_v/\hat h)^2)`$.
 
-## 3. Occlusion carried from the previous slice
+## 3. Streets and rows before the frame
 
-`Mechanisms.occlusion_transition`, `FilterLoop.occlusion_now`. With $`c`$ =
-`occlusion_change_per_s` and $`\pi(W_k)`$ the state probabilities for the row's width
-(`occlusion_prior`), a row's state stays as it was with probability $`(1-c)^{\Delta t}`$ and is
-otherwise drawn again:
+`causal_model/streets.py` `StreetBelief`, `Mechanisms.row_rates`, `row_given_street`, `row_later`.
+
+**A row on its own.** With $`a`$ = `absent_rate` and $`\pi(W_k)`$ the hand-labeled rates for the
+row's width (`occlusion_prior`):
 
 ```math
-P(O_{k,t}=b \mid O_{k,t-1}=a) = (1-c)^{\Delta t}\,\mathbf 1[a=b] + \big(1-(1-c)^{\Delta t}\big)\,\pi_b(W_k)
-```
-```math
-\pi_{k,t}(b) = \sum_a \hat O_{k,t-1}(a)\;P(O_{k,t}=b \mid O_{k,t-1}=a)
+\pi^+_k = \big((1-a)\,\pi_{clear},\ (1-a)\,\pi_{partial},\ (1-a)\,\pi_{hidden},\ a\big)
 ```
 
-$`\pi_{k,t}`$ is the row's prior in this slice. A row that was not a candidate before starts from
-$`\pi(W_k)`$. $`c = 0`$ freezes the state, $`c = 1`$ forgets it. What is handed on is
-$`\hat O_{k,t} = v_k\,P(O_k\mid\text{evidence}) + (1-v_k)\,\pi_{k,t}`$, with $`v_k`$ the
-probability that the row was in view.
+**A row given its street.** With probability $`\gamma`$ = `row_follows_street` the row is in the
+state of its street, else in one drawn for itself:
+
+```math
+P(O_k = o \mid S_{g(k)} = s) = \gamma\,\mathbf 1[o=s] + (1-\gamma)\,\pi^+_k(o)
+```
+
+A street not known from an earlier slice starts from the mean of $`\pi^+_k`$ over its candidate
+rows. A street with one row changes nothing for that row. Given their streets, rows are
+independent, so everything one row says about another of its street goes through $`S_g`$.
+
+**From slice to slice.** What is handed on is $`P(S_g)`$ and the table $`P(O_k\mid S_{g(k)})`$, both
+after the frame. The street's condition does not change. With $`c`$ = `occlusion_change_per_s`, a
+row's occlusion stays as it was with probability $`(1-c)^{\Delta t}`$ and is otherwise drawn again
+given its street. Whether the row is there never changes. For $`o \ne`$ absent:
+
+```math
+P_t(o\mid s) = (1-c)^{\Delta t}\,P_{t-1}(o\mid s) + \big(1-(1-c)^{\Delta t}\big)\,\big(1-P_{t-1}(absent\mid s)\big)\,
+\frac{P(O_k=o\mid S=s)}{\sum_{o'\ne absent}P(O_k=o'\mid S=s)}
+```
+
+$`c = 0`$ freezes the occlusion, $`c = 1`$ forgets it. A row that was not a candidate before starts
+from $`P(O_k\mid S_{g(k)})`$, so it already profits from what earlier slices found of its street.
+The row's prior in this slice is $`\pi_{k,t}(o) = \sum_s P(S_{g(k)}=s)\,P_t(o\mid s)`$.
 
 ## 4. What a set of IDs is
 
@@ -178,11 +197,26 @@ include it cover $`c_k`$ meters of it.
 The probabilities are the noise set's `outcomes`. Each is multiplied by $`e^{-r_o}`$, with
 $`r_o`$ = `piece_rate[o]`: the part of the Poisson probability of the pieces that does not depend
 on where they are (§8). Out of view, the factor is 1 with no match and $`10^{-9}`$ with one.
-Call the result $`\ell_k(o; \delta_g)`$. The state's probability before anything else is seen is
+Nothing is ever detected of an absent row: "none" has probability 1, the others $`10^{-9}`$.
+Call the result $`\ell_k(o; \delta_g)`$.
+
+**The street** (`RowStates`). Each row says $`m_k(s) = \sum_o \ell_k(o)\,P_t(o\mid s)`$ about its
+street. Together, for a street $`g`$ with rows $`K_g`$:
 
 ```math
-P_k(o) = \frac{\ell_k(o)\,\pi_{k,t}(o)}{Z_k},\qquad Z_k(\delta_g) = \sum_o \ell_k(o)\,\pi_{k,t}(o)
+Z_g(\delta) = \sum_s P(S_g=s)\prod_{k\in K_g} m_k(s),\qquad
+P(S_g = s) \leftarrow \frac{P(S_g=s)\prod_{k\in K_g} m_k(s)}{Z_g}
 ```
+
+A row's state takes in its own evidence and what the *other* rows say about the street:
+
+```math
+P_k(o) \propto \ell_k(o)\sum_s P_t(o\mid s)\;P(S_g=s)\prod_{k'\in K_g,\,k'\ne k} m_{k'}(s)
+```
+
+So a detected row rules out that its street is absent, which lowers $`P(absent)`$ of every other row of
+the street, at most by the factor $`1-\gamma`$ before the frame's own evidence on that row. Rows that
+are all missed raise each other's $`P(absent)`$.
 
 A matched detection also has to lie at its rows, anywhere along their visible length:
 
@@ -197,7 +231,7 @@ center can be trusted follows from the state of the rows that meet there.
 
 **State given the rows** (`_junction_model`). With probability $`\alpha`$ =
 `junction_follows_rows` the disc is covered like one of its $`n_j`$ rows, picked at random;
-otherwise it is clear. Then it is raised to at least $`o^{map}_j`$, the state for the share of its
+otherwise it is clear. An absent row covers it like a hidden one. Then it is raised to at least $`o^{map}_j`$, the state for the share of its
 disc that other discs cover *on the map* (`state_cutoffs`: 15 % makes it partial, 75 % hidden):
 
 ```math
@@ -252,7 +286,7 @@ that are not clean are dropped and $`r_o = 0`$.
 ## 9. Putting it together
 
 At each $`\delta_g`$, start from $`P_k(o)`$ (§6) and take in the factors one at a time
-(`_absorb`): first every intersection, then the pool, clean detections first. For a factor
+(`RowStates.absorb`): first every intersection, then the pool, clean detections first. For a factor
 $`f = b + \sum_k g_k(O_k)`$ over rows with current probabilities $`P_k`$:
 
 ```math
@@ -260,15 +294,18 @@ E_k = \sum_o P_k(o)\,g_k(o),\qquad Z_f = b + \sum_k E_k,\qquad
 P_k(o) \leftarrow P_k(o)\,\underbrace{\frac{Z_f - E_k + g_k(o)}{Z_f}}_{\text{message } \mu_{f\to k}(o)}
 ```
 
-The rows' states are then settled (`_settle`): twice over all factors, each message is worked out
+After each factor the streets of its rows are worked out again (§6), so the next factor sees the
+effect on the other rows of those streets.
+
+The rows' states are then settled (`RowStates.settle`): twice over all factors, each message is worked out
 again from everything else known about its rows. That passes what a piece said about one row on to
-the rows that meet it at an intersection. It changes the reported states, not $`Z_f`$.
+the rows that meet it at an intersection, and to the rest of its street. It changes the reported states, not $`Z_f`$.
 
 The probability of a set of IDs is
 
 ```math
 P(\theta\mid\text{evidence}) \propto \underbrace{\prod p(z)}_{\S5}\ \prod_{d\ \text{matched}} F_d\,T(d)\ \prod_{q}\text{legs or false}\ \cdot
-\sum_g w_g \prod_{d\ \text{matched}} M_d \prod_k Z_k \prod_j Z_j \prod_{d\ \text{in pool}} U Z_d
+\sum_g w_g \prod_{d\ \text{matched}} M_d \prod_{\text{streets}} Z_g \prod_j Z_j \prod_{d\ \text{in pool}} U Z_d
 ```
 
 The page shows its logarithm split into the terms of `Hypothesis.terms`, which add up:
@@ -277,7 +314,7 @@ The page shows its logarithm split into the terms of `Hypothesis.terms`, which a
 |---|---|
 | position, width | $`\ln p(z)`$ of the best variant |
 | bearing | $`\ln F_d`$ |
-| rows seen or missed | $`M_d`$ and $`Z_k`$ |
+| rows seen or missed | $`M_d`$ and the streets' $`Z_g`$ |
 | intersections | $`Z_j`$, legs, false junctions, $`T`$ of the matches, the other variants |
 | clean but unmatched | clean detections in the pool |
 | partial detections | the other detections in the pool |
@@ -289,7 +326,7 @@ $`\hat x_{t|t}`$, and its probability is $`P_{CA}`$.
 
 **P(this row \| detection).** For a matched detection, the matched rows. For one in the pool, its
 probability is shared out by what each row contributes to its density, with its own message taken
-out of the rows' states first (`_without`):
+out of the rows' states first (`RowStates.without`):
 
 ```math
 P(d \text{ is a piece of } k \mid \theta) = \Big\langle \frac{E_k}{Z_d}\Big\rangle,\qquad
@@ -306,7 +343,8 @@ $`d`$ out multiplies each set's weight by $`e^{-\text{support}_d}`$ and normaliz
 (`SliceSolution.without`). Taking out all of them drops the term "partial detections".
 
 **Row state.** $`P_k(o)`$ after all factors, averaged over the grid and the sets where the row is in
-view. **Intersection state.** The first formula of §7 applied to the rows' states without the
+view. **The row alone** (`occlusion_alone`) is the same with $`P(S_g=s)`$ as it was before the frame in
+place of what the street's other rows say. **Street state.** $`P(S_g)`$ after all factors. **Intersection state.** The first formula of §7 applied to the rows' states without the
 intersection's own message, times $`P(x_j\mid O_j)`$, normalized.
 
 **Whole or in part.** The posterior share of the variants in which the disc was seen whole.
@@ -342,12 +380,16 @@ of meters wide.
 ## 13. Approximations
 
 - **Flat ground, known attitude.**
-- **Rows are independent between factors** (§9). Exact as long as the rows, intersections and pieces
-  form no loop, for instance a city block with all four intersections in view. A brute-force sum over positions, states and piece origins agrees within 0.01 on the IDs and 0.02
+- **No loops** (§9). The solution is exact as long as the streets, rows, intersections and pieces form
+  no loop. A city block with all four intersections in view is one. A brute-force sum over positions,
+  the states of rows and streets, and piece origins agrees within 0.01 on the IDs and 0.02
   on the states and piece origins (`tests/causal_model/test_association.py`).
 - **The search can miss a set.** Probabilities are relative to the sets that were kept.
 - **A piece's width and bearing are ignored** (§8).
 - **A network that misses a road in one frame probably misses it in the next.** The carried state
   (§3) reads that as occlusion, because label noise is taken as independent between slices.
-- **Only occlusion of rows is carried**, not of intersections: theirs follows from the rows.
+- **Only streets and rows are carried**, not intersections: their state follows from the rows.
+- **What rows share is put down to their street.** Frames of one season or place have more in common
+  than that, so `row_follows_street` is measured somewhat too high (design note §4.4).
+- **A road missed again and again looks absent**, as it looks occluded.
 - **Detection scores, disc radius, and where along a road its width changes are not used.**

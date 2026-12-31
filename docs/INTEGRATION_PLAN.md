@@ -218,6 +218,7 @@ src/csnav/
 ├── causal_model/
 │   ├── config.py              # SolverConfig (joint or two_stage, occlusion handling), Mechanisms, noise sets
 │   ├── association.py         # N4: CSJ IDs and hidden occlusion per row; solve_slice
+│   ├── streets.py             # hidden states of streets and their rows, within a slice and between slices
 │   ├── localization.py        # N5 stand-in: a one-slice Kalman update (factor graph planned, §8)
 │   ├── slice_dag_spec.py      # SLICE_DAG: the slice's causal diagram, the source of every drawing of it
 │   ├── trace.py               # one solved slice written onto SLICE_DAG
@@ -523,7 +524,8 @@ gets a row.
 | When a detection's CSJ rows count as right | `sim/slice_scoring.py` `rows_right` | `solve_slices`, solver tests |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
-| How a row's occlusion changes between slices; the state of a disc that others overlap | `causal_model/config.py` `Mechanisms.occlusion_transition`, `overlap_state` | filter loop, solver, `fit_noise`, probability tables |
+| Which street a CSJ row is part of | `scene_graph/expected.py` `ExpectedRoad.street` | solver, filter loop, trace |
+| A row's state given its street, and how it changes between slices; the state of a disc that others overlap | `causal_model/config.py` `Mechanisms.row_given_street`, `row_later`, `overlap_state` | `StreetBelief`, solver, probability tables |
 | Share of a disc under other discs | `geometry/discs.py` `disc_covered_shares` | N2 candidates |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
 
@@ -1047,8 +1049,11 @@ class Mechanisms {
   +Dict junction_outcomes
   +float junction_follows_rows
   +float occlusion_change_per_s
+  +float absent_rate
+  +float row_follows_street
   +occlusion_rates(width_m)
-  +occlusion_transition(width_m, dt_s)
+  +row_given_street(width_m) Array
+  +row_later(table, width_m, dt_s) Array
   +overlap_state(covered_share)
 }
 class OcclusionClass {
@@ -1059,8 +1064,22 @@ class OcclusionClass {
 }
 class association {
   <<module>>
-  +solve_slice(evidence, mechanisms, config, occlusion_prior) SliceSolution
+  +solve_slice(evidence, mechanisms, config, streets) SliceSolution
   +is_clean(road, config) bool
+}
+class StreetBelief {
+  +Dict streets
+  +Dict rows
+  +Dict street_of
+  +row(segment_id) Array
+  +before_frame(roads, mechanisms, previous, dt_s) StreetBelief
+}
+class RowStates {
+  +Array prob
+  +Array street
+  +absorb(factors) log p and messages
+  +settle(factors, messages, sweeps) messages
+  +joint(weights) Array
 }
 class localization {
   <<module>>
@@ -1071,6 +1090,8 @@ class localization {
 class SliceSolution {
   +Tuple~Hypothesis~ hypotheses
   +Dict~RowOcclusion~ occlusion
+  +Dict~RowOcclusion~ occlusion_alone
+  +StreetBelief streets
   +Tuple~RowOcclusion~ junction_occlusion
   +StateBelief state
   +row_probability(instance_id) Dict
@@ -1090,7 +1111,7 @@ class PosteriorState {
   +Waypoint waypoint
   +Array covariance_enu
   +float p_correct_association
-  +Dict occlusion
+  +StreetBelief streets
   +integrity planned
 }
 class FilterStep {
@@ -1098,7 +1119,7 @@ class FilterStep {
   +SliceEvidence evidence
   +SliceSolution solution
   +PosteriorState posterior
-  +Dict occlusion_prior
+  +StreetBelief streets_before
 }
 class FilterLoop {
   +predict(previous, time_s) Prediction
@@ -1167,7 +1188,10 @@ noise_fit ..> Mechanisms : a value per noise field
 noise_fit ..> CleanRule : what counts as clean (owner)
 tables ..> Mechanisms : as tables
 SliceInspector ..> tables : on a click
-FilterLoop ..> Mechanisms : occlusion_transition (owner)
+FilterLoop ..> StreetBelief : between slices (owner)
+association ..> RowStates : streets and rows within a slice
+StreetBelief ..> Mechanisms : row_given_street, row_later (owner)
+StreetBelief ..> Candidates : ExpectedRoad.street (owner)
 MetricsComparator ..> FilterLoop : consumes
 MetricsComparator ..> SlamBaseline : consumes
 ```

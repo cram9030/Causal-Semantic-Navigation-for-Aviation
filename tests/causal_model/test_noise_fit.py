@@ -10,7 +10,11 @@ import pytest
 import yaml
 
 from csnav.causal_model.config import NOISE_VALUES, CleanRule
-from csnav.causal_model.noise_fit import fit_center_noise, fit_noise
+from csnav.causal_model.noise_fit import (
+    fit_center_noise,
+    fit_noise,
+    fit_street_share,
+)
 from tests.scripts.test_visualize_slices import _script
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +29,7 @@ def _road(i, status="scored", **changes):
 
 def _row(segment, i, covered, state="clear", **changes):
     line = {"key": "w", "source": "pred", "segment_id": segment, "instance_id": str(i), "covered_m": covered, "in_window_m": "50",
-            "state": state, "unsure": "False", "map_error": "False", "left_out": ""}  # fmt: skip
+            "state": state, "unsure": "False", "map_error": "False", "left_out": "", "name": "Elm St" if segment in "ab" else "Oak St"}  # fmt: skip
     return line | changes
 
 
@@ -55,7 +59,19 @@ def test_values_worked_out_by_hand():
     assert shown[2] == pytest.approx((1 + 4 / 12) / 4) and sum(shown) == pytest.approx(1.0)  # 2 found, 1 missed
     assert values["junction_outcomes"]["hidden"][2] == pytest.approx(4 / 12)  # none labeled: the overall rate
     assert values["junction_follows_rows"] == pytest.approx(0.5 / 2.5)  # one of the two rows is covered, the disc never
+    # Elm St's two rows agree, Oak St's do not; two of all four at random agree with 1 - 2 x 3/4 x 1/4 = 0.625.
+    assert values["row_follows_street"] == 0.0 and counts["row_follows_street"] == 2
     assert (values["fp_road_per_m2"], values["fp_junction_per_m2"]) == (0.0015, 0.0015)
+
+
+def test_street_share_is_recovered():
+    rng, share, rates = np.random.default_rng(0), 0.6, [0.5, 0.4, 0.1]
+    rows = []
+    for g in range(4000):
+        street = rng.choice(3, p=rates)
+        rows += [("w", str(g), str(street if rng.random() < share else rng.choice(3, p=rates))) for _ in range(3)]
+    assert fit_street_share(rows)[0] == pytest.approx(share, abs=0.03)
+    assert fit_street_share(iter([("w", "a", "clear"), ("v", "a", "partial")])) == (0.0, 0)  # not the same window
 
 
 def test_center_noise_separates_whole_discs_from_partly_seen_ones():

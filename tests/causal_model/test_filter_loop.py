@@ -48,7 +48,7 @@ def flight(tmp_path_factory):
 
 def _answer(step):
     w = step.posterior.waypoint
-    return w.lat, w.lon, w.height, step.solution.best.roads, step.posterior.occlusion
+    return w.lat, w.lon, w.height, step.solution.best.roads, {r: tuple(step.posterior.streets.row(r)) for r in step.posterior.streets.rows}
 
 
 def test_the_chain_follows_the_aircraft(flight):
@@ -84,18 +84,23 @@ def test_a_slice_depends_on_the_past_only_through_the_state_before_it(flight):
     assert _answer(alone) == _answer(steps[3])
 
 
-def test_occlusion_is_handed_on_and_can_be_forgotten(flight):
-    """A row keeps what the slice before found of it, faded by the time between; with no memory each starts from the prior."""
+def test_streets_and_rows_are_handed_on_and_occlusion_can_be_forgotten(flight):
+    """A row keeps what the slice before found of it, faded by the time between, and a street what was found of its rows."""
     loop, start, frames, _ = flight
     first, second = list(loop.run(start, frames[:2]))
-    assert first.occlusion_prior == {} and second.occlusion_prior
-    for row, now in second.occlusion_prior.items():
-        width = next(k.width_m for k in second.evidence.candidates.roads if k.segment_id == row)
-        change = np.array(loop.mechanisms.occlusion_transition(width, frames[1].time_s - frames[0].time_s))
-        assert now == pytest.approx(np.array(first.posterior.occlusion[row]) @ change)
-        assert sum(second.posterior.occlusion[row]) == pytest.approx(1.0)
-    forgetful = FilterLoop(loop.builder, loop.manifests, loop.trajectory, replace(loop.mechanisms, occlusion_change_per_s=1.0), loop.config)
+    dt, handed, before = frames[1].time_s - frames[0].time_s, first.posterior.streets, second.streets_before
+    roads = {k.segment_id: k for k in second.evidence.candidates.roads}
+    assert set(before.rows) == set(roads) and set(before.rows) & set(handed.rows)
+    for row, table in before.rows.items():
+        width = roads[row].width_m
+        known = handed.rows.get(row)
+        assert table == pytest.approx(loop.mechanisms.row_given_street(width) if known is None else loop.mechanisms.row_later(known, width, dt))
+        assert second.posterior.streets.row(row).sum() == pytest.approx(1.0)
+    for street, p in before.streets.items():
+        assert street not in handed.streets or p == pytest.approx(handed.streets[street])
+    forgetful = FilterLoop(loop.builder, loop.manifests, loop.trajectory, replace(loop.mechanisms, occlusion_change_per_s=1.0, row_follows_street=0.0),
+                           loop.config)  # fmt: skip
     _, again = list(forgetful.run(start, frames[:2]))
-    for row, now in again.occlusion_prior.items():
-        width = next(k.width_m for k in again.evidence.candidates.roads if k.segment_id == row)
-        assert now == pytest.approx(loop.mechanisms.occlusion_rates(width))
+    for row in again.streets_before.rows:  # only whether the road is there is remembered
+        now = again.streets_before.row(row)[:3]
+        assert now / now.sum() == pytest.approx(loop.mechanisms.occlusion_rates(roads[row].width_m))

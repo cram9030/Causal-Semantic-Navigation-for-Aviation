@@ -36,17 +36,18 @@
     return v.toFixed(a >= 100 ? 0 : a >= 10 ? 1 : a >= 0.1 || a === 0 ? 2 : 3);
   };
   const pct = (v) => (v == null ? "n/a" : v > 0.995 && v < 1 ? ">99%" : v > 0 && v < 0.005 ? "<1%" : Math.round(100 * v) + "%");
-  const key = (k) => k.replace(/_m$/, " (m)").replace(/_s$/, " (s)").replace(/_deg$/, " (°)").replace(/_per_m2$/, " per m²").replace(/_/g, " ");
-  const isShare = (k) => /^(clear|partial|hidden|in_view|probability|count_right|change_p)|_probability|_share|relative|missed/.test(k);
+  const key = (k) => k.replace(/^absent/, "not there").replace(/_m$/, " (m)").replace(/_s$/, " (s)").replace(/_deg$/, " (°)").replace(/_per_m2$/, " per m²").replace(/_/g, " ");
+  const share = (v) => (100 * v).toFixed(1) + "%";
+  const isShare = (k) => /^(clear|partial|hidden|absent|in_view|probability|count_right|change_p)|_probability|_share|relative|missed/.test(k);
   const show = (k, v) => (/^(lat|lon)_deg$/.test(k) ? v.toFixed(6) : isShare(k) && typeof v === "number" ? (/relative/.test(k) ? (v > 0 ? "+" : "") + (100 * v).toFixed(1) + "%" : pct(v)) : num(v));
   const view = (s, run) => s.runs[run || `${S.noise}/${S.mode}`];
   const title = (s) => `Track ${s.track}, slice t = ${s.index}`;
   // Symbols are written "x̂_{t|t-1}". Subscripts get the numbers of the open slice, row and intersection.
   // The slice before is the one this one was started from, which is not t - 1 if slices were skipped.
   const before = (t) => { const i = D.slices.findIndex((s) => s.track === cur().track && s.index === t), p = D.slices[i - 1]; return D.chained && p && p.track === cur().track ? p.index : t - 1; };
-  const filled = (sub, t) => sub.replace(/t-1/g, String(before(t))).replace(/\bt\b/g, String(t)).replace(/\bk\b/g, S.row ?? "k").replace(/\bj\b/g, S.junction ?? "j");
+  const filled = (sub, t) => sub.replace(/t-1/g, String(before(t))).replace(/\bt\b/g, String(t)).replace(/\bg\b/g, streetId() ?? "g").replace(/\bk\b/g, S.row ?? "k").replace(/\bj\b/g, S.junction ?? "j");
   function parts(symbol, t = cur().index) {
-    if (symbol === "k" || symbol === "j") return [[`${symbol} = ${(symbol === "k" ? S.row : S.junction) ?? "none"}`, ""]];
+    if (/^[gkj]$/.test(symbol)) return [[`${symbol} = ${{ g: streetId(), k: S.row, j: S.junction }[symbol] ?? "none"}`, ""]];
     const m = symbol.match(/^(.*?)_\{(.*)\}$/);
     return m ? [[m[1], filled(m[2], t)]] : [[symbol, ""]];
   }
@@ -152,6 +153,11 @@
   }
 
   const cur = () => D.slices[S.slice], trace = () => view(cur()).trace;
+  const streetId = () => ((trace().rows[S.row] || {}).segment || {}).street_id;
+  const streetName = (g) => (trace().streets[g] || { street: {} }).street.name || `street ${g}`;
+  // An intersection by the streets that cross there. Its number j is only a place in this slice's list.
+  const crossing = (j) => [...new Set(trace().junctions[j].inter.rows.map((r) => (trace().rows[r] ? trace().rows[r].segment.street || r : null)).filter(Boolean))].join(" × ") || "rows " + trace().junctions[j].inter.rows.join(", ");
+  const meeting = (j) => trace().junctions[j].inter.rows.join("+");
   // The slice before or after the open one in the same track, as a position in D.slices; -1 at the ends.
   const neighbor = (step) => { const i = S.slice + step; return D.slices[i] && D.slices[i].track === cur().track ? i : -1; };
   function detState(id) {
@@ -192,18 +198,19 @@
     if (!at.includes(S.junction)) S.junction = at.find((j) => trace().junctions[j].presence_j.status === "detected") ?? at[0] ?? null;
     slice();
   }
+  function pickStreet(g) { const rows = trace().streets[g].street.rows; pickRow(rows.find((r) => trace().rows[r].presence.status === "detected") ?? rows[0]); }
   function pickJunction(j) { S.junction = String(j); const rows = trace().junctions[j].inter.rows.filter((r) => trace().rows[r]); if (!rows.includes(S.row) && rows.length) S.row = rows[0]; slice(); }
 
   function rowsTable() {
     const t = trace(), order = { detected: 0, "in pieces": 1, "not detected": 2 };
     const rows = Object.entries(t.rows).sort((a, b) => order[a[1].presence.status] - order[b[1].presence.status] || b[1].occ_hat.in_view - a[1].occ_hat.in_view).map(([id, r]) =>
-      el("tr", { class: "click" + (id === S.row ? " on" : ""), ...press(() => pickRow(id)) }, td(id), td(r.segment.street || ""), td(r.presence.status), td([...r.presence.detections, ...Object.entries(r.presence.pieces).map(([d, p]) => `${d} (${pct(p)})`)].join(", ") || "none"), td(pct(r.occ_hat.clear), "num"), td(pct(r.occ_hat.partial), "num"), td(pct(r.occ_hat.hidden), "num"), td(pct(r.occ_hat.in_view), "num"), td(cur().hidden[id] == null ? "" : pct(cur().hidden[id]), "num")));
-    $("rows").replaceChildren(table([["CSJ row"], ["Street"], ["Object Presence"], ["Detections"], ["Clear", "num"], ["Partial", "num"], ["Hidden", "num"], ["In view", "num"], ["Truth: covered", "num"]], rows));
+      el("tr", { class: "click" + (id === S.row ? " on" : ""), ...press(() => pickRow(id)) }, td(id), td(r.segment.street || ""), td(r.presence.status), td([...r.presence.detections, ...Object.entries(r.presence.pieces).map(([d, p]) => `${d} (${pct(p)})`)].join(", ") || "none"), td(pct(r.occ_hat.clear), "num"), td(pct(r.occ_hat.partial), "num"), td(pct(r.occ_hat.hidden), "num"), td(pct(r.occ_hat.absent), "num"), td(pct(r.occ_hat.in_view), "num"), td(cur().hidden[id] == null ? "" : pct(cur().hidden[id]), "num")));
+    $("rows").replaceChildren(table([["CSJ row"], ["Street"], ["Object Presence"], ["Detections"], ["Clear", "num"], ["Partial", "num"], ["Hidden", "num"], ["Not there", "num"], ["In view", "num"], ["Truth: covered", "num"]], rows));
   }
 
   function nodeValues(id) {
     const t = trace(), spec = D.dag.nodes.find((n) => n.id === id), truth = view(cur()).truth, covered = cur().hidden[S.row], own = {};
-    const known = (spec.plate === "row" ? (t.rows[S.row] || {})[id] : spec.plate === "junction" ? (t.junctions[S.junction] || {})[id] : null) || t.nodes[id];
+    const known = (spec.plate === "row" ? (t.rows[S.row] || {})[id] : spec.plate === "junction" ? (t.junctions[S.junction] || {})[id] : spec.plate === "street" ? (t.streets[streetId()] || {})[id] : null) || t.nodes[id];
     const errors = (e) => Object.assign(own, { error_along_m: e.along_m, error_cross_m: e.cross_m, error_height_m: e.height_m });
     if (id === "x") Object.assign(own, truth.x);
     if (id === "occ" && covered != null) own.surface_covered_share = covered;
@@ -213,11 +220,11 @@
     if (id === "presence") for (const d of (known && known.detections) || []) own[`detection ${d} covers`] = Object.keys(truth.rows[d] || {});
     return [known || {}, own];
   }
-  const top = (k) => { const m = ["clear", "partial", "hidden"].sort((a, b) => k[b] - k[a])[0]; return `${m} ${pct(k[m])}`; };
+  const top = (k) => { const m = ["clear", "partial", "hidden", "absent"].sort((a, b) => (k[b] || 0) - (k[a] || 0))[0]; return `${m === "absent" ? "not there" : m} ${pct(k[m])}`; };
   const BRIEF = { prev: (k, o) => (o.error_along_m == null ? "from the slice before" : `error ${num(Math.hypot(o.error_along_m, o.error_cross_m))} m`), noise_x: (k) => `±${num(k.sigma_lateral_m)} m (1σ)`, pred: (k) => `±${num(k.sigma_lateral_m)} m (1σ)`, upd: () => `error ${num(view(cur()).scores.updated.horizontal_m)} m`, x: (k, o) => `${num(Math.hypot(o.east_m, o.north_m))} m from predicted`,
     noise_O: (k) => (k.seconds_since_previous == null ? "no slice before" : `changed: ${pct(k.change_probability)}`),
     presence: (k) => (k.status === "in pieces" ? `in pieces: ${num(Object.keys(k.pieces))}` : k.status), presence_j: (k) => (k.status === "detected" ? `${k.probability_seen_whole >= 0.5 ? "whole" : "in part"} (${k.detection})` : k.status),
-    occ_hat: top, occ_hat_prev: top, occ_j_hat: top, occ: (k, o) => `covered ${pct(o.surface_covered_share)}`,
+    occ_hat: top, occ_hat_prev: top, street_hat: top, street_hat_prev: top, street: (k) => k.name || `${k.rows.length} rows`, occ_j_hat: top, occ: (k, o) => `covered ${pct(o.surface_covered_share)}`,
     segment: (k) => k.street || "", inter: (k) => `${k.rows.length} rows meet`, loc_hat: (k) => `off by ${num(Math.abs(k.off_centerline_after_update_m))} m`, center_hat: (k) => `off by ${num(k.off_center_after_update_m)} m`, hat_FoV: (k) => `${k.candidate_rows} rows`, Label: (k) => `${k.road_detections} roads, ${k.junction_detections} junctions`,
     noise_center: (k) => `±${num(k.sigma_whole_m)} or ±${num(k.sigma_part_m)} m`, loc: (k) => `${num(k.distance_from_predicted_m)} m away`, center: (k) => `${num(k.distance_from_predicted_m)} m away` };
   function brief(id) {
@@ -251,20 +258,24 @@
   }
 
   function graph() {
-    const t = trace(), W = 1000, BW = 215, RH = 27, X = [8, 392, 777], order = { detected: 0, "in pieces": 1, "not detected": 2 };
-    const rows = Object.entries(t.rows).filter(([id, r]) => r.occ_hat.in_view >= 0.5 || r.presence.status !== "not detected" || id === S.row).sort((a, b) => order[a[1].presence.status] - order[b[1].presence.status] || (a[1].segment.street || "").localeCompare(b[1].segment.street || "")).map(([id]) => id);
-    const at = new Map(rows.map((id, i) => [id, i])), mean = (ids) => { const p = ids.filter((r) => at.has(r)).map((r) => at.get(r)); return p.length ? p.reduce((a, b) => a + b, 0) / p.length : 1e3; };
+    const t = trace(), W = 1000, BW = 235, RH = 27, X = [8, 382, 757], order = { detected: 0, "in pieces": 1, "not detected": 2 };
+    const rows = Object.entries(t.rows).filter(([id, r]) => r.occ_hat.in_view >= 0.5 || r.presence.status !== "not detected" || id === S.row).sort((a, b) => order[a[1].presence.status] - order[b[1].presence.status]).map(([id]) => id);
+    // Rows under their street; the streets of detected rows come first. A street's name takes a line of its own.
+    const groups = [...new Set(rows.map((id) => t.rows[id].segment.street_id))].map((g) => [g, rows.filter((id) => t.rows[id].segment.street_id === g)]), lines = groups.flatMap(([g, ids]) => [[g, null], ...ids.map((id) => [g, id])]);
+    const at = new Map(lines.map(([, id], i) => [id, i]).filter(([id]) => id)), mean = (ids) => { const p = ids.filter((r) => at.has(r)).map((r) => at.get(r)); return p.length ? p.reduce((a, b) => a + b, 0) / p.length : 1e3; };
     const dets = Object.entries(t.detections).filter(([, d]) => d.status !== "no centerline").map(([id, d]) => [id, mean(d.rows.length ? d.rows : [best(d)]), d]).sort((a, b) => a[1] - b[1]);
     const joins = Object.entries(t.junctions).filter(([, j]) => j.occ_j_hat.in_view >= 0.5 && j.inter.rows.some((r) => at.has(r))).map(([id, j]) => [id, mean(j.inter.rows), j]).sort((a, b) => a[1] - b[1]);
-    const count = Math.max(rows.length, dets.length, joins.length), H = 16 + count * RH, y = (i, n) => 8 + (i + 0.5) * ((H - 16) / n), g = [], mine = new Set(t.rows[S.row] ? t.rows[S.row].segment.intersections.map(String) : []);
+    const count = Math.max(lines.length, dets.length, joins.length), H = 16 + count * RH, y = (i, n) => 8 + (i + 0.5) * ((H - 16) / n), g = [], mine = new Set(t.rows[S.row] ? t.rows[S.row].segment.intersections.map(String) : []);
     const near = new Set(joins.filter(([id]) => mine.has(id)).flatMap(([, , j]) => j.inter.rows)), link = (xa, ya, xb, yb, attrs) => g.push(svg("path", { d: `M${xa},${ya}C${(xa + xb) / 2},${ya} ${(xa + xb) / 2},${yb} ${xb},${yb}`, ...attrs }));
-    dets.forEach(([, , d], i) => { for (const [r, p] of Object.entries(d.row_probability)) if (at.has(r) && p >= 0.02) link(X[0] + BW, y(i, dets.length), X[1], y(at.get(r), rows.length), { fill: "none", stroke: d.status === "matched" ? "var(--s1)" : "var(--s3)", "stroke-width": 1 + 4 * Math.min(p, 1), "stroke-dasharray": d.status === "matched" ? null : "6 4", opacity: r === S.row ? 1 : 0.55, ...tip(`P(row ${r}) = ${pct(p)}`) }); });
-    joins.forEach(([id, , j], i) => { for (const r of j.inter.rows) if (at.has(r)) link(X[1] + BW, y(at.get(r), rows.length), X[2], y(i, joins.length), { class: "link", stroke: mine.has(id) ? "var(--s2)" : null, style: mine.has(id) ? "stroke:var(--s2)" : null, "stroke-width": mine.has(id) ? 2.2 : 1.2 }); });
-    const box = (x, yy, text, cls, label, f, hint) => g.push(svg("g", { class: "gnode" + cls, "aria-label": label, ...press(f), ...tip(hint) }, svg("rect", { x, y: yy - 11, width: BW, height: 22, rx: 5 }), svg("text", { x: x + 7, y: yy + 4 }, text.length > 36 ? text.slice(0, 35) + "…" : text)));
+    dets.forEach(([, , d], i) => { for (const [r, p] of Object.entries(d.row_probability)) if (at.has(r) && p >= 0.02) link(X[0] + BW, y(i, dets.length), X[1], y(at.get(r), lines.length), { fill: "none", stroke: d.status === "matched" ? "var(--s1)" : "var(--s3)", "stroke-width": 1 + 4 * Math.min(p, 1), "stroke-dasharray": d.status === "matched" ? null : "6 4", opacity: r === S.row ? 1 : 0.55, ...tip(`P(row ${r}) = ${pct(p)}`) }); });
+    joins.forEach(([id, , j], i) => { for (const r of j.inter.rows) if (at.has(r)) link(X[1] + BW, y(at.get(r), lines.length), X[2], y(i, joins.length), { class: "link", stroke: mine.has(id) ? "var(--s2)" : null, style: mine.has(id) ? "stroke:var(--s2)" : null, "stroke-width": mine.has(id) ? 2.2 : 1.2 }); });
+    const box = (x, yy, text, cls, label, f, hint) => g.push(svg("g", { class: "gnode" + cls, "aria-label": label, ...press(f), ...tip(hint) }, svg("rect", { x, y: yy - 11, width: BW, height: 22, rx: 5 }), svg("text", { x: x + 7, y: yy + 4 }, text.length > 40 ? text.slice(0, 39) + "…" : text)));
     dets.forEach(([id, , d], i) => box(X[0], y(i, dets.length), `detection ${id}: ${d.status === "matched" ? d.rows.join("+") : likely(d)}`, "", `graph detection ${id}`, () => { const r = d.rows[0] || best(d); if (r) pickRow(r); }, `Detection ${id}, ${d.status}\n${likely(d)}`));
-    rows.forEach((id, i) => { const r = t.rows[id]; box(X[1], y(i, rows.length), `k = ${id} ${r.presence.status}, ${top(r.occ_hat)}`, id === S.row ? " on" : near.has(id) ? " near" : "", `graph row ${id}`, () => pickRow(id), `CSJ row ${id} ${r.segment.street || ""}\n${r.presence.status}\nclear ${pct(r.occ_hat.clear)}, partial ${pct(r.occ_hat.partial)}, hidden ${pct(r.occ_hat.hidden)}`); });
-    joins.forEach(([id, , j], i) => box(X[2], y(i, joins.length), `j = ${id} ${BRIEF.presence_j(j.presence_j)}, ${top(j.occ_j_hat)}`, id === S.junction ? " on" : "", `graph intersection ${id}`, () => pickJunction(id), `Intersection ${id}\nrows ${j.inter.rows.join(", ")}\n${j.presence_j.status}${j.inter.covered_by_other_discs_share > 0 ? `\n${pct(j.inter.covered_by_other_discs_share)} under other discs on the map` : ""}`));
-    $("graph").replaceChildren(svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Detections, rows and intersections" }, ...g));
+    lines.forEach(([gId, id], i) => {
+      if (!id) { const h = t.streets[gId]; g.push(svg("text", { class: "street", x: X[1], y: y(i, lines.length) + 7 }, `${streetName(gId)}: ${top(h.street_hat)}`)); return; }
+      const r = t.rows[id]; box(X[1], y(i, lines.length), `k = ${id} ${r.presence.status}, ${top(r.occ_hat)}`, id === S.row ? " on" : near.has(id) ? " near" : "", `graph row ${id}`, () => pickRow(id), `CSJ row ${id} ${r.segment.street || ""}\n${r.presence.status}\nclear ${pct(r.occ_hat.clear)}, partial ${pct(r.occ_hat.partial)}, hidden ${pct(r.occ_hat.hidden)}, not there ${pct(r.occ_hat.absent)}`); });
+    joins.forEach(([id, , j], i) => box(X[2], y(i, joins.length), `j = ${id} ${BRIEF.presence_j(j.presence_j)}, ${top(j.occ_j_hat)}`, id === S.junction ? " on" : "", `graph intersection ${id}`, () => pickJunction(id), `Intersection ${id}, ${crossing(id)}\nrows ${j.inter.rows.join(", ")}\n${j.presence_j.status}${j.inter.covered_by_other_discs_share > 0 ? `\n${pct(j.inter.covered_by_other_discs_share)} under other discs on the map` : ""}`));
+    $("graph").replaceChildren(svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Detections, rows by street, and intersections" }, ...g));
     legend("legend-graph", [["var(--s1)", "matched detection, sets position", "key"], ["var(--s3)", "partial detection, probabilities only", "key dash"], ["var(--s2)", "intersections of the picked row", "key"], ["var(--s1)", "rows that meet it there", "box"]]);
   }
 
@@ -272,7 +283,7 @@
   function dag() {
     const at = Object.fromEntries(D.dag.nodes.map((n) => [n.id, [20 + n.x * CX, 12 + n.y * CY]])), g = [svg("defs", {}, ...[1, 2].map((k) => svg("marker", { id: "arrow" + k, viewBox: "0 0 8 8", refX: 8, refY: 4, markerWidth: 5, markerHeight: 5, orient: "auto-start-reverse" }, svg("path", { d: "M0,0L8,4L0,8z", fill: `var(--s${k})` }))))];
     for (const [plate, name] of Object.entries(D.dag.plates)) {
-      const ys = D.dag.nodes.filter((n) => n.plate === plate).map((n) => at[n.id][1]), xs = D.dag.nodes.filter((n) => n.plate === plate).map((n) => at[n.id][0]), pick = plate === "row" ? S.row : S.junction;
+      const ys = D.dag.nodes.filter((n) => n.plate === plate).map((n) => at[n.id][1]), xs = D.dag.nodes.filter((n) => n.plate === plate).map((n) => at[n.id][0]), pick = plate === "row" ? S.row : plate === "street" ? streetId() : S.junction;
       g.push(svg("rect", { class: "plate", x: Math.min(...xs) - 10, y: Math.min(...ys) - 24, width: Math.max(...xs) - Math.min(...xs) + BW + 20, height: Math.max(...ys) - Math.min(...ys) + BH + 34, rx: 10 }), svg("text", { x: Math.max(...xs) + BW, y: Math.min(...ys) - 8, "text-anchor": "end" }, `${name}; shown: ${pick ?? "none"}`));
     }
     const edges = D.dag.edges.map(([a, b]) => [a, b, b === S.node ? 1 : a === S.node ? 2 : 0]).sort((p, q) => p[2] - q[2]);
@@ -290,7 +301,7 @@
     const wide = Math.max(...D.dag.nodes.map((n) => n.x)), tall = Math.max(...D.dag.nodes.map((n) => n.y));
     $("dag").replaceChildren(svg("svg", { viewBox: `0 0 ${40 + wide * CX + BW} ${36 + tall * CY + BH}` }, ...g));
     const r = trace().rows[S.row];
-    $("dagfor").textContent = `for slice t = ${cur().index}` + (r ? `, CSJ row k = ${S.row}${r.segment.street ? " (" + r.segment.street + ")" : ""}` : "") + (S.junction != null ? `, intersection j = ${S.junction}` : "");
+    $("dagfor").textContent = `for slice t = ${cur().index}` + (r ? `, CSJ row k = ${S.row}${r.segment.street ? " (" + r.segment.street + ")" : ""}` : "") + (S.junction != null ? `, intersection j = ${S.junction} (${crossing(S.junction)})` : "");
     legend("legend-dag", [["var(--surface)", "world", "box"], ["var(--hidden)", "hidden, solved for", "box"], ["var(--noise)", "noise", "box"], ["var(--computed)", "computed", "box"], ["var(--state)", "state estimate", "box"], ["var(--s1)", "causes of the picked node", "key"], ["var(--s2)", "what it causes", "key"]]);
   }
 
@@ -303,10 +314,15 @@
     }
     return el("div", {}, el("div", { class: "cap" }, name + "." + note), table(head.map((h, i) => [h, i ? "num" : ""]), rows.map((r, i) => el("tr", { class: (i === mark ? "on" : "") + (go ? " click" : ""), ...(go ? press(() => go(i)) : {}) }, ...r.map((c, k) => td(typeof c === "number" ? (c > 0 && c < 0.001 ? "<0.1%" : c < 0.1 ? (100 * c).toFixed(1) + "%" : pct(c)) : String(c), k ? "num" : ""))))));
   }
-  const three = (o, s = "") => ["clear", "partial", "hidden"].map((k) => o[k + s]);
+  const three = (o, s = "") => ["clear", "partial", "hidden"].map((k) => o[k + s]), four = (o, s = "") => [...three(o, s), o["absent" + s]];
   function solved(id, known) {
-    const t = trace(), head = ["", "clear", "partial", "hidden"], out = [];
-    if (id === "occ_hat" && known.clear != null) out.push(probabilities({ title: "P(row's state)", head, rows: [["before this frame", ...three(known, "_before")], ["with this frame", ...three(known)]] }, 1));
+    const t = trace(), head = ["", "clear", "partial", "hidden"], head4 = [...head, "not there"], out = [];
+    if (id === "occ_hat" && known.clear != null) out.push(probabilities({ title: "P(row's state)", head: head4, rows: [["before this frame", ...four(known, "_before")], ["with this frame, the row alone", ...four(known, "_alone")], ["with this frame and its street", ...four(known)]] }, 2));
+    if (id === "street_hat" && known.clear != null) out.push(probabilities({ title: "P(street's condition)", head: head4, rows: [["before this frame", ...four(known, "_before")], ["with this frame", ...four(known)]] }, 1));
+    if (["street", "street_hat"].includes(id) && t.streets[streetId()]) {
+      const rows = t.streets[streetId()].street.rows;
+      out.push(probabilities({ title: "The street's rows. Click one to open it", head: ["CSJ row", ...head4.slice(1), "presence"], rows: rows.map((r) => [r, ...four(t.rows[r].occ_hat), t.rows[r].presence.status]) }, rows.indexOf(S.row), (i) => pickRow(rows[i])));
+    }
     if (id === "occ_j_hat" && known.clear != null) out.push(probabilities({ title: "P(intersection's state | everything measured)", head, rows: [["with this frame", ...three(known)]] }));
     if ((id === "occ_j_hat" || id === "inter" || id === "presence_j") && t.junctions[S.junction]) {
       const rows = t.junctions[S.junction].inter.rows.filter((r) => t.rows[r]);
@@ -317,6 +333,8 @@
       out.push(probabilities({ title: "P(detection shows this row)", head: ["Detection", "probability", "as"], rows: rows.map(([d, v]) => [d, v.row_probability[S.row], v.status === "matched" ? "match" : "piece"]) }));
       if (effect) out.push(probabilities({ title: "P(a clean detection shows this row), and what it would be without the partial detections", head: ["", "probability"], rows: [["with everything", effect.now], ["without any partial detection", effect.without_any], ...Object.entries(effect.without).filter(([, p]) => Math.abs(p - effect.now) >= 0.005).map(([d, p]) => [`without detection ${d}`, p])] }, 0));
       const links = (t.rows[S.row] ? t.rows[S.row].segment.intersections : []).flatMap((j) => t.junctions[j].inter.rows.filter((r) => r !== S.row && t.rows[r]).map((r) => [j, r]));
+      const same = ((t.streets[streetId()] || { street: { rows: [] } }).street.rows).filter((r) => r !== S.row);
+      if (same.length) out.push(probabilities({ title: "Other rows of its street. Click one to open it", head: ["CSJ row", "presence", "row state"], rows: same.map((r) => [r, t.rows[r].presence.status, top(t.rows[r].occ_hat)]) }, -1, (i) => pickRow(same[i])));
       if (links.length) out.push(probabilities({ title: "Rows connected to this one through an intersection. Click one to open it", head: ["Through", "CSJ row", "presence", "row state"], rows: links.map(([j, r]) => [`intersection ${j}`, r, t.rows[r].presence.status, top(t.rows[r].occ_hat)]) }, -1, (i) => pickRow(links[i][1])));
     }
     return out;
@@ -328,18 +346,24 @@
     const list = (o) => el("table", {}, el("tbody", {}, ...Object.entries(o).map(([k, v]) => el("tr", {}, td(key(k)), td(show(k, plain(v)), "num")))));
     const links = (ids) => (ids.length ? ids.map((id) => el("button", { type: "button", onclick: () => { S.node = id; dag(); node(); } }, ...(label(id).symbol ? [...symHtml(label(id).symbol), " "] : []), label(id).label)) : ["none"]);
     const kids = [el("h4", {}, ...(n.symbol ? [...symHtml(n.symbol), " "] : []), n.label), el("div", { class: "hint" }, n.mechanism)];
-    const step = n.id === "prev" || n.id === "pred" || n.id === "occ_hat_prev" ? -1 : n.id === "upd" ? 1 : 0, to = step ? neighbor(step) : -1;
-    if (D.chained && to >= 0) kids.push(el("button", { type: "button", id: "chain", onclick: () => { S.node = n.id === "occ_hat_prev" ? "occ_hat" : step < 0 ? "upd" : "prev"; open(to); } }, step < 0 ? `Open slice t = ${D.slices[to].index}, where this was computed` : `Open slice t = ${D.slices[to].index}, which starts from this state`));
+    const step = n.id === "prev" || n.id === "pred" || n.id === "occ_hat_prev" || n.id === "street_hat_prev" ? -1 : n.id === "upd" ? 1 : 0, to = step ? neighbor(step) : -1;
+    if (D.chained && to >= 0) kids.push(el("button", { type: "button", id: "chain", onclick: () => { S.node = n.id === "occ_hat_prev" ? "occ_hat" : n.id === "street_hat_prev" ? "street_hat" : step < 0 ? "upd" : "prev"; open(to); } }, step < 0 ? `Open slice t = ${D.slices[to].index}, where this was computed` : `Open slice t = ${D.slices[to].index}, which starts from this state`));
     if (n.id === "prev" && !Object.keys(known).length) kids.push(el("div", {}, D.chained ? "The first slice starts on the trajectory, not from an earlier answer." : "Slices were solved separately, from the simulator's stored prediction."));
     const cpt = [...solved(n.id, known), ...((view(cur()).tables[n.id] || D.tables[S.noise][n.id] || []).map((t) => probabilities(t)))];
     if (cpt.length) kids.push(el("h5", {}, "Conditional probabilities"), ...cpt);
-    const which = n.plate === "row" && S.row ? `Value, CSJ row ${S.row}` : n.plate === "junction" && S.junction != null ? `Value, intersection ${S.junction}` : "Value";
+    const which = n.plate === "street" && S.row ? `Value, ${streetName(streetId())}` : n.plate === "row" && S.row ? `Value, CSJ row ${S.row}` : n.plate === "junction" && S.junction != null ? `Value, intersection ${S.junction}` : "Value";
     if (Object.keys(known).length) kids.push(el("h5", {}, which), list(known));
     if (Object.keys(own).length) kids.push(el("h5", {}, "Truth (simulator)"), list(own));
     if (!Object.keys(known).length && !Object.keys(own).length) kids.push(el("h5", {}, "Value"), n.plate === "slice" ? "Not observed." : "Nothing for this one in this slice.");
     if (!cpt.length) kids.push(el("h5", {}, "Conditional probabilities"), n.id === "noise_radius" ? "None: radius is not used as evidence." : "None: given its causes, this follows without chance.");
     kids.push(el("h5", {}, "Causes"), ...links(D.dag.edges.filter((e) => e[1] === n.id).map((e) => e[0])), el("h5", {}, "What it causes"), ...links(D.dag.edges.filter((e) => e[0] === n.id).map((e) => e[1])));
     $("node").replaceChildren(...kids);
+  }
+
+  function streets() {
+    const t = trace(), rows = Object.entries(t.rows).filter(([, r]) => r.presence.status !== "detected" && r.occ_hat.in_view >= 0.5).map(([id, r]) => [id, r, t.streets[r.segment.street_id].street.rows.filter((o) => t.rows[o].presence.status === "detected")]).sort((a, b) => b[2].length - a[2].length || a[1].occ_hat.absent - b[1].occ_hat.absent);
+    $("streets").replaceChildren(rows.length ? table([["CSJ row"], ["Street"], ["Object Presence"], ["Detected rows of its street"], ["It is there: alone", "num"], ["with its street", "num"], ["Clear: alone", "num"], ["with its street", "num"]], rows.map(([id, { occ_hat: o, segment, presence }, seen]) =>
+      el("tr", { class: "click" + (id === S.row ? " on" : ""), ...press(() => { S.node = "occ_hat"; pickRow(id); }) }, td(id), td(segment.street || ""), td(presence.status), td(seen.join(", ") || "none"), td(share(1 - o.absent_alone), "num"), td(share(1 - o.absent), "num"), td(share(o.clear_alone), "num"), td(share(o.clear), "num")))) : "Every row in view was detected.");
   }
 
   function influence() {
@@ -375,17 +399,33 @@
     $("values").replaceChildren(table([["Noise value"], ...NOISE.map((k) => [k, "num"])], rows));
   }
 
+  function choose(id, options, value, f) {
+    const box = $(id);
+    box.replaceChildren(...options); box.value = value ?? ""; box.disabled = !options.length;
+    box.onchange = () => f(box.value);
+  }
+  const option = (value, text) => el("option", { value }, text);
+  function pickers() {
+    const t = trace(), order = { detected: 0, "in pieces": 1, "not detected": 2 }, tracks = [...new Set(picked().map(([s]) => s.track))];
+    choose("pick-slice", tracks.map((n) => el("optgroup", { label: `Track ${n}` }, ...picked().filter(([s]) => s.track === n).map(([s, i]) => option(i, `track ${n}, t = ${s.index} (error ${num(view(s).scores.updated.horizontal_m)} m)`)))), S.slice, (i) => open(+i));
+    choose("pick-street", Object.keys(t.streets).sort((a, b) => streetName(a).localeCompare(streetName(b))).map((g) => option(g, `${streetName(g)} (${t.streets[g].street.rows.length} rows)`)), streetId(), pickStreet);
+    choose("pick-row", Object.entries(t.rows).sort((a, b) => order[a[1].presence.status] - order[b[1].presence.status]).map(([id, r]) => option(id, `${id} ${r.segment.street || ""} (${r.presence.status})`)), S.row, pickRow);
+    choose("pick-junction", Object.entries(t.junctions).sort((a, b) => order[a[1].presence_j.status] - order[b[1].presence_j.status]).map(([j, v]) => option(j, `${j}: ${crossing(j)} (${v.presence_j.status})`)), S.junction, pickJunction);
+  }
+
   function slice() {
     const t = trace();
-    if (!t.junctions[S.junction]) S.junction = null;
+    // The same intersection has another number in another slice: find it again by the rows that meet there.
+    if (S.junction == null || !t.junctions[S.junction] || S.at !== S.slice) S.junction = S.meeting ? (Object.keys(t.junctions).find((j) => meeting(j) === S.meeting) ?? null) : null;
     if (!t.rows[S.row]) S.row = Object.keys(t.rows).sort((a, b) => ("detected" === t.rows[b].presence.status) - ("detected" === t.rows[a].presence.status))[0] || null;
     if (S.junction == null && S.row) { const at = t.rows[S.row].segment.intersections; S.junction = String(at.find((j) => t.junctions[j].presence_j.status === "detected") ?? at[0] ?? Object.keys(t.junctions)[0] ?? ""); if (!S.junction) S.junction = null; }
+    S.at = S.slice; S.meeting = S.junction == null ? null : meeting(S.junction);
     const s = cur(), q = view(s).scores.updated, order = picked().map(([, i]) => i), k = order.indexOf(S.slice);
     $("which").textContent = title(s);
     $("facts").textContent = `Error ${num(q.horizontal_m)} m, predicted ${num(view(s).scores.prediction.horizontal_m)} m. ${q.ids_given ? `CSJ rows right for ${q.ids_right} of ${q.ids_given} detections; solver claims ${pct(q.p_ca)}` : "No detection was clean enough to match, so the prediction was not corrected by a road"}.`;
     $("back").disabled = k <= 0; $("next").disabled = k < 0 || k === order.length - 1;
     $("back").onclick = () => open(order[k - 1]); $("next").onclick = () => open(order[k + 1]);
-    frame(); rowsTable(); chainView(); graph(); dag(); node(); influence(); sets(); detections();
+    pickers(); frame(); rowsTable(); chainView(); graph(); streets(); dag(); node(); influence(); sets(); detections();
     history.replaceState(null, "", `#t${s.track}s${s.index}`);
   }
   function overview() { tiles(); dots(); cdf(); flight(); allTable(); }

@@ -6,12 +6,12 @@ note (`to_mermaid`; a test fails if they differ), the slice trace
 (`csnav.causal_model.trace` files each value under its node) and the slice
 inspector (`csnav.viz.slice_inspector`).
 
-A node stands for one copy per slice, per CSJ row ``k`` or per intersection
-``j`` (its ``plate``). Rows reach each other only through the intersections
-where they meet and through the position they share.
+A node stands for one copy per slice, per street ``g``, per CSJ row ``k`` or per
+intersection ``j`` (its ``plate``). Rows reach each other through the street
+they are part of, the intersections where they meet and the position they share.
 
 Symbols are written with ``_{...}`` for a subscript. In it, ``t`` is the slice,
-``k`` the row and ``j`` the intersection; the inspector puts the actual ones in.
+``g`` the street, ``k`` the row and ``j`` the intersection; the inspector puts the actual ones in.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import networkx as nx
 #: ``noise``: a random cause. ``computed``: worked out by the software. ``state``: the position estimate.
 KINDS = ("world", "hidden", "noise", "computed", "state")
 #: What a node has one copy of, and how the drawings call it.
-PLATES = {"slice": "", "row": "for each CSJ row k", "junction": "for each intersection j"}
+PLATES = {"slice": "", "street": "for each street g", "row": "for each CSJ row k", "junction": "for each intersection j"}
 
 
 @dataclass(frozen=True)
@@ -60,13 +60,19 @@ _NODES = (
     NodeSpec("Label", "D_{t}", "Label", "computed", "slice", "The segmenter's masks: the detections."),
     NodeSpec("hat_FoV", "F̂_{t}", "FoV Estimate", "computed", "slice",
              "N2. The footprint seen from the predicted state, widened by the tube."),
+    NodeSpec("street", "g", "Street", "world", "street", "A named street. Its CSJ rows are its blocks."),
+    NodeSpec("street_state", "V_{g}", "Street Condition", "hidden", "street",
+             "What the street's rows have in common: mostly clear, partly covered or hidden, or not there as mapped. Solved for."),
+    NodeSpec("street_hat_prev", "V̂_{g,t-1}", "Street State", "computed", "street", "What the previous slice knew of the street."),
+    NodeSpec("street_hat", "V̂_{g,t}", "Street State", "computed", "street",
+             "P(each condition), from every row of the street in view. A row seen here raises the confidence in the street's other rows."),
     NodeSpec("segment", "k", "CSJ Row", "world", "row", "One row of the pinned manifest: the landmark."),
     NodeSpec("occ_prev", "O_{k,t-1}", "Row Occlusion", "world", "row", "How much of the row was hidden in the previous slice."),
     NodeSpec("noise_O", "c_{k,t}", "Occlusion Change", "noise", "row",
-             "Whether the row's occlusion changed since the previous slice. If it did, it is drawn from the rates for the row's width."),
-    NodeSpec("occ", "O_{k,t}", "Row Occlusion", "hidden", "row", "How much of the row is hidden: clear, partial or hidden. Solved for."),
+             "Whether the row's occlusion changed since the previous slice. If it did, it is drawn afresh, given its street and its width."),
+    NodeSpec("occ", "O_{k,t}", "Row Occlusion", "hidden", "row", "The row is clear, partly covered or hidden, or not there as mapped. Often the same as its street. Solved for."),
     NodeSpec("occ_hat_prev", "Ô_{k,t-1}", "Row State", "computed", "row", "What the previous slice found of the row's occlusion."),
-    NodeSpec("occ_hat", "Ô_{k,t}", "Row State", "computed", "row", "P(clear), P(partial), P(hidden) of a row in view, given everything measured."),
+    NodeSpec("occ_hat", "Ô_{k,t}", "Row State", "computed", "row", "P(clear), P(partial), P(hidden), P(not there) of a row in view, given everything measured."),
     NodeSpec("presence", "κ_{k,t}", "Object Presence", "computed", "row",
              "N4. Which detections show this row, whole or in pieces: the landmark's identity."),
     NodeSpec("loc", "C_{k}", "Centerline", "world", "row", "The row's recorded centerline."),
@@ -78,7 +84,7 @@ _NODES = (
     NodeSpec("loc_hat", "Ĉ_{k,t}", "Centerline Estimate", "computed", "row", "The detection's centerline, projected through the predicted state."),
     NodeSpec("FoC_hat", "Ŵ_{k,t}", "FoC Estimate", "computed", "row", "The detection's width in meters."),
     NodeSpec("bearing_hat", "β̂_{k,t}", "Bearing Estimate", "computed", "row", "The detection's direction. Informs identity, not position."),
-    NodeSpec("inter", "j", "Intersection", "world", "junction", "Where CSJ rows meet, from the manifest. This is what connects rows to each other."),
+    NodeSpec("inter", "j", "Intersection", "world", "junction", "Where CSJ rows meet, from the manifest. This connects rows of different streets."),
     NodeSpec("occ_j", "O_{j,t}", "Intersection Occlusion", "hidden", "junction",
              "How much of the disc is hidden. It is covered like one of its rows or clear, and at least as much as other discs overlap it on the map."),
     NodeSpec("occ_j_hat", "Ô_{j,t}", "Intersection State", "computed", "junction",
@@ -101,6 +107,8 @@ _NODES = (
 _EDGES = (
     ("prev", "pred"), ("xprev", "x"), ("noise_x", "x"),
     ("x", "FoV"), ("attitude", "FoV"), ("FoV", "Image"), ("segment", "Image"), ("inter", "Image"),
+    ("street", "segment"), ("street", "street_state"), ("street_state", "occ"),
+    ("street_hat_prev", "street_hat"), ("street", "street_hat"), ("street_hat", "occ_hat"),
     ("occ_prev", "occ"), ("noise_O", "occ"), ("segment", "occ"), ("occ", "Image"),
     ("segment", "inter"), ("occ", "occ_j"), ("inter", "occ_j"), ("occ_j", "Image"),
     ("Image", "Label"), ("noise_L", "Label"),

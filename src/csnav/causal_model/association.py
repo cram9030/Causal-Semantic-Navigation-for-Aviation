@@ -2,9 +2,9 @@
 
 The formulas are in `docs/phase3_n4_math.md`. The unknowns are Object Presence
 (which detection shows which CSJ rows or intersection), one occlusion state per
-row in view, and the true position. An intersection's state follows from those
-of the rows meeting there, which is how evidence about one row reaches the
-others. `solve_slice` returns their posterior in either
+row in view, and the true position. Evidence about one row reaches others in two
+ways: the rows of one street share its state (`csnav.causal_model.streets`), and
+an intersection's state follows from those of the rows meeting there. `solve_slice` returns their posterior in either
 `SolverConfig.mode`:
 
 * ``joint``: P(IDs | evidence) with one true position shared by every road;
@@ -23,14 +23,20 @@ Frame: slice ENU, meters. Nothing here knows the truth.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.stats import chi2, norm
 from shapely.geometry import LineString, Point
 
-from csnav.causal_model.config import OCCLUSION_STATES, OUTCOMES, Mechanisms, SolverConfig
+from csnav.causal_model.config import (
+    OCCLUSION_STATES,
+    OUTCOMES,
+    ROW_STATES,
+    Mechanisms,
+    SolverConfig,
+)
 from csnav.causal_model.localization import (
     Measurement,
     StateBelief,
@@ -40,6 +46,7 @@ from csnav.causal_model.localization import (
     true_ground,
     update,
 )
+from csnav.causal_model.streets import Factor, RowStates, StreetBelief
 from csnav.data.street_topology import merge_key, street_runs
 from csnav.geometry.centerline_match import line_middle
 from csnav.geometry.polyline import (
@@ -57,7 +64,7 @@ _SAMPLE_M = 4.0  # spacing of the points that measure a row's visible length, me
 LEG_CHOICES = 5  # leg counts a detection can report (1-5)
 _SNAP_M = 0.5  # row ends closer than this touch, meters
 _PART, _NONE = 1, 2  # places in JUNCTION_OUTCOMES (whole is 0)
-_SWEEPS = 2  # times evidence is passed on between rows that meet at an intersection
+_SWEEPS = 2  # times evidence is passed on between rows through intersections and pieces
 _MAX_VARIANTS = 8  # ways of seeing the matched discs whole or in part, kept per set of IDs
 _VARIANT_NATS = 7.0  # ... if at most this much less likely than the best one
 
@@ -70,8 +77,10 @@ class Hypothesis:
     id -> index into ``Candidates.intersections``. Detections absent from both
     are pieces or false positives. ``belief`` is the state given this set.
     ``terms`` are named natural-log terms that sum to ``log_weight``.
-    ``occlusion`` is P(state | this set) per row, `OCCLUSION_STATES` order, and
-    ``junction_occlusion`` per candidate intersection; ``whole`` is P(its disc
+    ``occlusion`` is P(state | this set) per row, `ROW_STATES` order,
+    ``occlusion_alone`` the same without what the rest of its street says, and
+    ``row_joint`` P(street's state, row's state) whether or not in view.
+    ``junction_occlusion`` is P(state), `OCCLUSION_STATES` order, per candidate intersection; ``whole`` is P(its disc
     was seen whole) per matched junction detection.
 
     ``pieces``: unmatched road detection -> P(it is a piece of the row) per CSJ
@@ -87,6 +96,8 @@ class Hypothesis:
     belief: StateBelief
     terms: dict[str, float]
     occlusion: np.ndarray = field(repr=False)
+    occlusion_alone: np.ndarray = field(repr=False)
+    row_joint: np.ndarray = field(repr=False)
     in_view: np.ndarray = field(repr=False)
     junction_occlusion: np.ndarray = field(repr=False)
     junction_in_view: np.ndarray = field(repr=False)
@@ -97,12 +108,16 @@ class Hypothesis:
 
 @dataclass(frozen=True)
 class RowOcclusion:
-    """The hidden state of a CSJ row or an intersection: P(clear), P(partial), P(hidden) if in view, and P(in view)."""
+    """The hidden state of a CSJ row or an intersection: P(each state) if in view, and P(in view).
+
+    ``absent``: the row is not there as mapped. Always 0 for an intersection.
+    """
 
     clear: float
     partial: float
     hidden: float
     in_view: float
+    absent: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -111,7 +126,9 @@ class SliceSolution:
 
     ``hypotheses`` are sorted, most probable first, and their probabilities sum
     to 1. ``occlusion`` has every candidate row and ``junction_occlusion`` every
-    candidate intersection, in their order. ``pieces`` are the detections the
+    candidate intersection, in their order; ``occlusion_alone`` is ``occlusion``
+    without what the other rows of the same street say. ``streets`` is what is
+    known about the streets and rows after this frame, for the next slice. ``pieces`` are the detections the
     best set left unmatched, ``unlocated`` those with no centerline, which
     carry no evidence.
     """
@@ -119,6 +136,8 @@ class SliceSolution:
     mode: str
     hypotheses: tuple[Hypothesis, ...]
     occlusion: dict[str, RowOcclusion]
+    occlusion_alone: dict[str, RowOcclusion]
+    streets: StreetBelief
     junction_occlusion: tuple[RowOcclusion, ...]
     pieces: tuple[int, ...]
     unlocated: tuple[int, ...]
@@ -237,7 +256,7 @@ class _Problem:
     """One slice's evidence arranged for the search and the scoring."""
 
     def __init__(
-        self, evidence: SliceEvidence, mech: Mechanisms, config: SolverConfig, occlusion_prior: Mapping[str, Sequence[float]]
+        self, evidence: SliceEvidence, mech: Mechanisms, config: SolverConfig, streets: StreetBelief
     ) -> None:
         self.mech, self.config = mech, config
         self.roads = evidence.candidates.roads
@@ -253,11 +272,12 @@ class _Problem:
         self.dets: list[MetricRoad] = sorted(located, key=lambda r: -r.length_m)
         self.obs_junctions: tuple[MetricIntersection, ...] = evidence.observation.intersections
         self.middles = np.array([detection_middle(r) for r in self.dets]).reshape(-1, 2)
-        self.rates = np.array([0.0 if config.occluded_roads == "ignore" else mech.piece_rate[o] for o in OCCLUSION_STATES])
-        self.state_prior = np.array(  # (rows, states)
-            [occlusion_prior.get(r.segment_id, mech.occlusion_rates(r.width_m)) for r in self.roads]
-        ).reshape(-1, 3)
-        self.outcomes = np.array([mech.outcomes[o] for o in OCCLUSION_STATES])  # (states, outcomes)
+        # By `ROW_STATES`; nothing is detected of a row that is not there.
+        rates = [0.0 if config.occluded_roads == "ignore" else mech.piece_rate[o] for o in OCCLUSION_STATES]
+        self.rates = np.array([*rates, 0.0])
+        self.outcomes = np.array([*(mech.outcomes[o] for o in OCCLUSION_STATES), (_FLOOR, _FLOOR, 1.0)])  # (states, outcomes)
+        self.streets = streets
+        self.state_prior = np.array([streets.row(r) for r in self.row_ids]).reshape(-1, len(ROW_STATES))
         # An unmatched road detection's bearing (deg) and width (m) are uniform.
         self.log_uniform = -math.log(180.0) - math.log(mech.width_range_m[1] - mech.width_range_m[0])
         self._junction_model()
@@ -270,7 +290,8 @@ class _Problem:
 
         With probability ``junction_follows_rows`` the disc is covered like one
         of its rows, picked at random; else it is clear. Discs that overlap on
-        the map raise the state to at least `Mechanisms.overlap_state`.
+        the map raise the state to at least `Mechanisms.overlap_state`. A row
+        that is not there covers its disc completely.
         """
         mech, table = self.mech, np.array([self.mech.junction_outcomes[o] for o in OCCLUSION_STATES])
         follow = mech.junction_follows_rows
@@ -278,12 +299,12 @@ class _Problem:
         self.junction_rows, self.junction_base, self.junction_gain = [], [], []
         self.junction_state = []  # (rows + 1, states, states): state of the disc if it copies that row, or none (last)
         for j in self.junctions:
-            floor = np.maximum(np.arange(3), mech.overlap_state(j.covered_share))
+            floor = np.maximum([0, 1, 2, 2], mech.overlap_state(j.covered_share))  # by `ROW_STATES`
             shown, state = table[floor], np.eye(3)[floor]  # by the state it copies
             known = [index[r] for r in j.segment_ids if r in index]
             share = follow / len(j.segment_ids)
             # A row outside the candidates cannot be solved for: it keeps the prior of an unknown width.
-            other = (1.0 - follow) * np.eye(3)[0] + share * (len(j.segment_ids) - len(known)) * np.array(mech.occlusion_rates(math.nan))
+            other = (1.0 - follow) * np.eye(4)[0] + share * (len(j.segment_ids) - len(known)) * np.array(mech.row_rates(math.nan))
             self.junction_rows.append(np.array(known, dtype=int))
             self.junction_base.append(other @ shown)
             self.junction_gain.append(np.tile(share * shown, (len(known), 1, 1)))
@@ -553,85 +574,23 @@ def _solve_state(p: _Problem, h: _Partial) -> tuple[list[_Variant], dict[int, _F
     return variants, fits
 
 
-@dataclass(frozen=True)
-class _Factor:
-    """An observation whose probability is linear in the hidden states of a few rows, at each position.
-
-    ``p(observation | states) = base + sum over rows k of gain[k, state of k]``:
-    a mixture over which row caused it. ``rows`` are candidate indices, ``base``
-    ``(Q,)`` and ``gain`` ``(Q, len(rows), states)``.
-    """
-
-    rows: np.ndarray
-    base: np.ndarray
-    gain: np.ndarray
-
-    def expected(self, prob: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """``(total (Q,), each row's part (Q, len(rows)))`` under the rows' state probabilities ``prob``."""
-        part = (prob * self.gain).sum(axis=2)
-        return self.base + part.sum(axis=1), part
-
-
-def _absorb(prob: np.ndarray, factors: list[_Factor]) -> tuple[np.ndarray, np.ndarray, list[np.ndarray]]:
-    """Takes in ``factors`` one at a time: ``(ln p of all of them (Q,), updated prob, each one's message)``.
-
-    ``prob`` ``(Q, rows, states)`` is each row's state distribution. The rows
-    are kept independent of each other, which is exact unless they share
-    several factors.
-    """
-    log_p, prob, messages = np.zeros(len(prob)), prob.copy(), []
-    for f in factors:
-        sub = prob[:, f.rows]
-        total, part = f.expected(sub)
-        message = ((total[:, None] - part)[..., None] + f.gain) / total[:, None, None]
-        prob[:, f.rows] = sub * message
-        log_p += np.log(total)
-        messages.append(message)
-    return log_p, prob, messages
-
-
-def _without(prob: np.ndarray, factor: _Factor, message: np.ndarray) -> np.ndarray:
-    """The state distributions of ``factor``'s rows with its own influence taken out again."""
-    sub = prob[:, factor.rows] / np.maximum(message, 1e-300)
-    return sub / np.maximum(sub.sum(axis=2, keepdims=True), 1e-300)
-
-
-def _settle(prob: np.ndarray, factors: list[_Factor], messages: list[np.ndarray]) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Passes what the later ``factors`` of `_absorb` said about a row back to the rows it shares earlier ones with.
-
-    Each factor's message is worked out again from everything else known about
-    its rows. Without this, a piece would change its own row's state but not
-    that of the rows meeting it at an intersection.
-    """
-    prob, messages = prob.copy(), list(messages)
-    for _ in range(_SWEEPS):
-        for i, f in enumerate(factors):
-            if len(f.rows):
-                others = _without(prob, f, messages[i])
-                total, part = f.expected(others)
-                messages[i] = ((total[:, None] - part)[..., None] + f.gain) / total[:, None, None]
-                sub = others * messages[i]
-                prob[:, f.rows] = sub / sub.sum(axis=2, keepdims=True)
-    return prob, messages
-
-
-def _junction_factors(p: _Problem, shown: np.ndarray, in_view: np.ndarray) -> list[_Factor]:
+def _junction_factors(p: _Problem, shown: np.ndarray, in_view: np.ndarray) -> list[Factor]:
     """One factor per candidate junction. ``shown`` ``(Q, junctions, outcomes)`` weighs what was seen of it."""
     out = []
     for j, (rows, base, gain) in enumerate(zip(p.junction_rows, p.junction_base, p.junction_gain)):
         seen = shown[:, j].copy()
         seen[:, _NONE] *= in_view[:, j]  # out of view, nothing is always what one sees
         unseen = shown[:, j, _NONE] * (1.0 - in_view[:, j])
-        out.append(_Factor(rows, unseen + seen @ base, np.einsum("qx,ksx->qks", seen, gain)))
+        out.append(Factor(rows, unseen + seen @ base, np.einsum("qx,ksx->qks", seen, gain)))
     return out
 
 
-def _junction_states(p: _Problem, shown: np.ndarray, factors: list[_Factor], prob: np.ndarray, messages: list, posterior: np.ndarray) -> np.ndarray:
+def _junction_states(p: _Problem, shown: np.ndarray, factors: list[Factor], rows: RowStates, messages: list, posterior: np.ndarray) -> np.ndarray:
     """``(junctions, states)``: P(state of each disc | everything measured), if it is in view."""
     table, out = np.array([p.mech.junction_outcomes[o] for o in OCCLUSION_STATES]), np.zeros((len(factors), 3))
     for j, (f, message) in enumerate(zip(factors, messages)):
         base, gain = p.junction_state[j]
-        before = base + np.einsum("qks,st->qt", _without(prob, f, message), gain)
+        before = base + np.einsum("qks,st->qt", rows.without(f, message), gain)
         state = before * (shown[:, j] @ table.T)
         out[j] = posterior @ (state / state.sum(axis=1, keepdims=True))
     return out
@@ -685,7 +644,6 @@ def _score(p: _Problem, h: _Partial, cache: dict) -> Hypothesis:
     like = np.where(count[None, :, None] == 0, out[:, 2], out[:, 1] ** np.maximum(count, 1)[None, :, None])
     like = np.where((whole & (count == 1))[..., None], out[:, 0], like) * np.exp(-p.rates)
     like = np.where(seen[..., None], like, np.where(count == 0, 1.0, _FLOOR)[None, :, None])
-    rows_joint = like * p.state_prior  # (Q, rows, states), not normalized
 
     # Intersections: what was shown of each one, as weights on JUNCTION_OUTCOMES.
     shown = np.zeros((len(nodes), len(p.junctions), len(OUTCOMES)))
@@ -710,46 +668,46 @@ def _score(p: _Problem, h: _Partial, cache: dict) -> Hypothesis:
         near[:, column] = near_of[i] * np.exp([_log_topology(p, p.dets[i], (k,), h.junctions) for k in range(len(p.roads))])
 
     if not joint:  # every factor averaged over the prediction separately
-        rows_joint = np.einsum("q,qks->ks", weights, rows_joint)[None]
+        like = np.einsum("q,qks->ks", weights, like)[None]
         near, in_view_of_junction = np.einsum("q,qdk->dk", weights, near)[None], (weights @ in_view_j)[None]
         match_factors, shown = [np.array([weights @ f]) for f in match_factors], shown[:1]
         log_grid = np.zeros(1)
     else:
         in_view_of_junction, log_grid = in_view_j, np.log(weights)
-    norms = rows_joint.sum(axis=2)
-    prob = rows_joint / norms[..., None]
+    states = RowStates(like, p.streets, p.row_ids)
     factors = _junction_factors(p, shown, in_view_of_junction)
     n_junctions = len(factors)
     for column in range(len(pool)):
         g = near[:, column]
         columns = np.flatnonzero(g.max(axis=0) * p.rates.max() > 1e-6 * mech.fp_road_per_m2) if p.roads else np.zeros(0, dtype=int)
-        factors.append(_Factor(columns, np.full(len(g), mech.fp_road_per_m2), g[:, columns, None] * p.rates))
+        factors.append(Factor(columns, np.full(len(g), mech.fp_road_per_m2), g[:, columns, None] * p.rates))
 
     def log_sum(values: np.ndarray) -> float:
         return float(values.max() + math.log(np.exp(values - values.max()).sum()))
 
     log_nodes, stages, messages = log_grid, [log_sum(log_grid)], []
-    log_nodes = log_nodes + sum((np.log(f) for f in match_factors), np.log(norms).sum(axis=1))
+    log_nodes = log_nodes + sum((np.log(f) for f in match_factors), states.log_p)
     stages.append(log_sum(log_nodes))
     for first, last in ((0, n_junctions), (n_junctions, n_junctions + n_clean), (n_junctions + n_clean, len(factors))):
-        log_p, prob, new = _absorb(prob, factors[first:last])
+        log_p, new = states.absorb(factors[first:last])
         messages += new
         log_nodes = log_nodes + log_p
         stages.append(log_sum(log_nodes))
     posterior = np.exp(log_nodes - log_sum(log_nodes))
-    prob, messages = _settle(prob, factors, messages)
+    messages = states.settle(factors, messages, _SWEEPS)
 
     pieces, support = {}, {}
     for column, i in enumerate(pool):
         f, message = factors[n_junctions + column], messages[n_junctions + column]
-        total, part = f.expected(_without(prob, f, message))
+        total, part = f.expected(states.without(f, message))
         det = p.dets[i].instance_id
         share = posterior @ (part / total[:, None])
         pieces[det] = {p.row_ids[k]: float(v) for k, v in zip(f.rows, share) if v > 1e-4}
         if not p.clean[det]:
             support[det] = -math.log(float(posterior @ (1.0 / total))) + p.log_uniform
-    junction_occlusion = _junction_states(p, shown, factors[:n_junctions], prob, messages[:n_junctions], posterior)
+    junction_occlusion = _junction_states(p, shown, factors[:n_junctions], states, messages[:n_junctions], posterior)
 
+    row_joint, prob, alone = states.joint(posterior), states.prob, states.alone()
     belief, whole_disc = variants[0].belief, {}
     if joint:
         share = np.bincount(variant_of, weights=posterior, minlength=len(variants))
@@ -761,7 +719,7 @@ def _score(p: _Problem, h: _Partial, cache: dict) -> Hypothesis:
             w = shown[0, j] * p.junction_prior[j]
             whole_disc[p.obs_junctions[q].instance_id] = float(w[0] / w.sum())
         posterior = weights
-        prob = np.repeat(prob, len(nodes), axis=0)
+        prob, alone = (np.repeat(x, len(nodes), axis=0) for x in (prob, alone))
     terms = {
         "position, width": log_position,
         "bearing": log_match,
@@ -772,7 +730,7 @@ def _score(p: _Problem, h: _Partial, cache: dict) -> Hypothesis:
         "partial detections": stages[4] - stages[3] + (len(pool) - n_clean) * p.log_uniform,
     }  # fmt: skip
     in_view = posterior @ seen
-    given_view = np.einsum("q,qks->ks", posterior, prob * seen[..., None]) / np.maximum(in_view, 1e-12)[:, None]
+    given_view, alone = (np.einsum("q,qks->ks", posterior, x * seen[..., None]) / np.maximum(in_view, 1e-12)[:, None] for x in (prob, alone))
     return Hypothesis(
         roads={
             p.dets[m.det].instance_id: tuple(p.row_ids[k] for k in p.runs[m.run].rows[m.first : m.last + 1])
@@ -784,6 +742,8 @@ def _score(p: _Problem, h: _Partial, cache: dict) -> Hypothesis:
         belief=belief,
         terms=terms,
         occlusion=given_view,
+        occlusion_alone=alone,
+        row_joint=row_joint,
         in_view=in_view,
         junction_occlusion=junction_occlusion,
         junction_in_view=np.array([1.0 if j in shown_as else v for j, v in enumerate(posterior @ in_view_j)]),
@@ -795,29 +755,31 @@ def _score(p: _Problem, h: _Partial, cache: dict) -> Hypothesis:
 
 def solve_slice(
     evidence: SliceEvidence, mechanisms: Mechanisms, config: SolverConfig,
-    occlusion_prior: Mapping[str, Sequence[float]] | None = None,
+    streets: StreetBelief | None = None,
 ) -> SliceSolution:  # fmt: skip
     """N4 and N5 for one slice (module docstring). ``evidence`` comes from `SliceBuilder.build`.
 
-    ``occlusion_prior``: CSJ row -> P(clear), P(partial), P(hidden) before this
-    frame, as carried from the previous slice (`FilterLoop`). Rows it does not
-    name start from their width's prior.
+    ``streets``: what is known about the candidates' streets and rows before
+    this frame (`FilterLoop.streets_now`); by default nothing but the priors.
     """
-    p = _Problem(evidence, mechanisms, config, occlusion_prior or {})
+    streets = streets or StreetBelief.before_frame(evidence.candidates.roads, mechanisms)
+    p = _Problem(evidence, mechanisms, config, streets)
     cache: dict = {}
     scored = sorted((_score(p, h, cache) for h in _search(p)), key=lambda h: -h.log_weight)
     weights = np.exp(np.array([h.log_weight for h in scored]) - scored[0].log_weight)
     weights /= weights.sum()
     final = tuple(replace(h, probability=float(w)) for h, w in zip(scored, weights))
 
-    def average(seen: str, states: str) -> list[RowOcclusion]:
+    def average(seen: str, states: str, names: tuple[str, ...] = ROW_STATES) -> list[RowOcclusion]:
         in_view = sum(h.probability * getattr(h, seen) for h in final)
         state = sum(h.probability * getattr(h, seen)[:, None] * getattr(h, states) for h in final)
         state = state / np.maximum(in_view, 1e-12)[:, None]
-        return [RowOcclusion(*map(float, s), float(v)) for s, v in zip(state, in_view)]
+        return [RowOcclusion(in_view=float(v), **dict(zip(names, map(float, s), strict=True))) for s, v in zip(state, in_view)]
 
     pieces = tuple(d.instance_id for d in p.dets if d.instance_id not in final[0].roads)
+    joint = sum(h.probability * h.row_joint for h in final)
     return SliceSolution(
         config.mode, final, dict(zip(p.row_ids, average("in_view", "occlusion"))),
-        tuple(average("junction_in_view", "junction_occlusion")), pieces, p.unlocated,
+        dict(zip(p.row_ids, average("in_view", "occlusion_alone"))), StreetBelief.from_joint(dict(zip(p.row_ids, joint)), streets),
+        tuple(average("junction_in_view", "junction_occlusion", OCCLUSION_STATES)), pieces, p.unlocated,
     )  # fmt: skip

@@ -1109,6 +1109,7 @@ stages:
       - src/csnav/causal_model/filter_loop.py
       - src/csnav/causal_model/localization.py
       - src/csnav/causal_model/slice_dag_spec.py
+      - src/csnav/causal_model/streets.py
       - src/csnav/causal_model/tables.py
       - src/csnav/causal_model/trace.py
       - src/csnav/data/arcgis/intersections.py

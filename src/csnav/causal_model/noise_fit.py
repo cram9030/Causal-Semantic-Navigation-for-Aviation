@@ -58,6 +58,25 @@ def fit_center_noise(east_m: Iterable[float], north_m: Iterable[float], steps: i
     return float(np.sqrt(narrow)), float(np.sqrt(wide)), whole
 
 
+def fit_street_share(rows: Iterable[tuple[str, str, str]]) -> tuple[float, int]:
+    """``(row_follows_street, pairs of rows it rests on)`` from ``rows``: ``(window, street, state)`` of each labeled CSJ row.
+
+    Two rows of a street are both in its state with probability ``share**2``;
+    otherwise they agree only by chance. So the share is the root of how much
+    more often pairs agree than two rows drawn at random from all of them do.
+    """
+    by_street: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    for window, street, state in rows:
+        by_street[window, street][state] += 1
+    overall = sum(by_street.values(), Counter())
+    chance = sum((n / overall.total()) ** 2 for n in overall.values()) if overall else 1.0
+    pairs = sum(c.total() * (c.total() - 1) // 2 for c in by_street.values())
+    agree = sum(n * (n - 1) // 2 for c in by_street.values() for n in c.values())
+    if not pairs or chance >= 1.0:
+        return 0.0, pairs
+    return max((agree / pairs - chance) / (1.0 - chance), 0.0) ** 0.5, pairs
+
+
 def _number(line: Line, name: str) -> float:
     return float(line[name]) if line[name] else float("nan")
 
@@ -107,6 +126,9 @@ def fit_noise(
         outcomes[state]["whole" if whole else "stretch" if good else "none"] += 1
         pieces[state] += sum(int(r["instance_id"] or 0) > 0 for r in lines) - len(good)
 
+    streets = ((key, lines[0]["name"], lines[0]["state"]) for (key, _), lines in seen.items() if lines[0]["name"])
+    follows_street, n_pairs = fit_street_share(streets)
+
     status: Counter = Counter()
     found: list[tuple[str, float, float]] = []  # state, east and north error
     missed: Counter = Counter()  # by state
@@ -142,7 +164,7 @@ def fit_noise(
         "width_rel_sigma": _spread(errors["width_rel_error"], "width_rel_sigma"),
         "legs_exact": (status["legs_exact"] + 0.5) / (status["scored"] + 1),
         "junction_outcomes": {s: list((c + pooled / pooled.sum()) / (c.sum() + 1)) for s, c in shown.items()},
-        "junction_follows_rows": min(follow[0] / follow[1], 1.0),
+        "junction_follows_rows": min(follow[0] / follow[1], 1.0), "row_follows_street": follows_street,
         "fp_road_per_m2": (false_roads + 0.5) / area_m2,
         "fp_junction_per_m2": (status["false_positive"] + 0.5) / area_m2,
     }
@@ -153,6 +175,7 @@ def fit_noise(
         "center_part_sigma_m": status["scored"],
         "width_rel_sigma": len(errors["width_rel_error"]), "legs_exact": status["scored"],
         **{f"junction_outcomes.{s}": n for s, n in n_junctions.items()}, "junction_follows_rows": sum(n_junctions.values()),
+        "row_follows_street": n_pairs,
         "fp_road_per_m2": false_roads, "fp_junction_per_m2": status["false_positive"],
     }  # fmt: skip
     return values, counts

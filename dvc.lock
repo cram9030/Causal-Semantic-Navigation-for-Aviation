@@ -7386,3 +7386,99 @@ stages:
       hash: md5
       md5: 64c61c02cc314c7e43d355bd57f43452
       size: 9927
+  fit_noise:
+    cmd: python scripts/fit_noise.py --params params.yaml --tables 
+      out/phase3/noise --output out/phase3/noise/measured.json
+    deps:
+    - path: out/phase3/noise/junctions.csv
+      hash: md5
+      md5: a0e3bfeb7bb1334c2ad32eaa4d2b3e5d
+      size: 39782
+    - path: out/phase3/noise/roads.csv
+      hash: md5
+      md5: e24f4e27894d1b677b35d589097bba8c
+      size: 319251
+    - path: out/phase3/noise/rows.csv
+      hash: md5
+      md5: 05fc746aa61eeb72e5d8a05cd0117e40
+      size: 174807
+    - path: out/phase3/noise/windows.csv
+      hash: md5
+      md5: 64c61c02cc314c7e43d355bd57f43452
+      size: 9927
+    - path: scripts/fit_noise.py
+      hash: md5
+      md5: f460567d104f59c9eb1149cc9230f7e0
+      size: 2292
+      isexec: true
+    - path: src/csnav/causal_model/config.py
+      hash: md5
+      md5: 5398d87f1c5f1f0d75f073926275103f
+      size: 15583
+    - path: src/csnav/causal_model/noise_fit.py
+      hash: md5
+      md5: ff17b2d751fa68a24c343235fb79698d
+      size: 9587
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: 096a9c2ea47ba95dfbeea918bd105fef
+      size: 5130
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    params:
+      params.yaml:
+        causal_model.mechanisms:
+          occlusion_prior:
+          - below_m: 12.5
+            clear: 0.42
+            partial: 0.57
+            hidden: 0.01
+          - below_m: 18.5
+            clear: 0.41
+            partial: 0.56
+            hidden: 0.03
+          - below_m:
+            clear: 0.73
+            partial: 0.26
+            hidden: 0.01
+          occlusion_change_per_s: 0.1
+          absent_rate: 0.01
+          state_cutoffs:
+          - 0.15
+          - 0.75
+          width_range_m:
+          - 3.0
+          - 33.0
+          topology_penalty: 0.05
+          min_visible_m: 10.0
+          whole_coverage: 0.8
+          end_tolerance_m: 6.0
+        causal_model.solver.clean:
+          min_length_widths: 1.5
+          min_width_samples: 5
+          max_width_iqr: 0.25
+          reject_poor_fit: true
+          max_width_error: 0.25
+    outs:
+    - path: out/phase3/noise/measured.json
+      hash: md5
+      md5: 7dd45f75f2b80068ccec9b893b151655
+      size: 1619
