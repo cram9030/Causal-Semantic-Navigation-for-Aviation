@@ -197,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     bundle = ManifestBundle.load(sim_dir / "manifests.json")
     converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
     ground = OrthometricGround(DemRaster.open(root / raw["lidar"]["output"]).orthometric_height_m, converter)
-    builder = SliceBuilder(scenario.conops, ground, FeatureConfig.from_dict(cm.get("features")))
+    builder = SliceBuilder(
+        scenario.conops, ground, FeatureConfig.from_dict(cm.get("features")), StreetRules.from_params(raw["ground_truth"])
+    )
     streets = StreetIndex(segments_from_geojson(json.loads((root / raw["streets"]["output"]).read_text(encoding="utf-8"))))
     labels = GroundTruthBuilder(**StreetRules.from_params(raw["ground_truth"]).builder_kwargs())
     make_segmenter, source_name = _segmenter(dict(settings), raw, root)

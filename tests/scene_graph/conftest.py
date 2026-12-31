@@ -79,7 +79,7 @@ def manifest_from(streets, tube_m: float = TUBE_M) -> LandmarkManifest:
     for s in streets:
         for vertex in (s.parts[0][0], s.parts[-1][-1]):
             ends[(round(vertex[0], 7), round(vertex[1], 7))].append(str(s.object_id))
-    junctions = tuple(ManifestIntersection(lat, lon, tuple(ids), legs=len(ids), radius_m=8.0) for (lon, lat), ids in ends.items() if len(ids) >= 2)
+    junctions = tuple(ManifestIntersection(lat, lon, tuple(ids), legs=len(ids)) for (lon, lat), ids in ends.items() if len(ids) >= 2)
     lons = [p[0] for s in streets for p in s.parts[0]]
     lats = [p[1] for s in streets for p in s.parts[0]]
     extent = Extent(min(lons), min(lats), max(lons), max(lats))

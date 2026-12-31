@@ -1037,6 +1037,7 @@ stages:
       - src/csnav/geometry/frame_change.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/discs.py
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/expected.py
@@ -1129,6 +1130,7 @@ stages:
       - src/csnav/geometry/frame_change.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/discs.py
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/expected.py

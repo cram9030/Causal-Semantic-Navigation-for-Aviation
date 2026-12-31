@@ -102,7 +102,7 @@ def _toy_evidence(pieces: bool = True, junctions: bool = False) -> SliceEvidence
     if junctions:
         at = [_crossing(*rows) for rows, _, _ in JUNCTIONS]
         known = tuple(
-            ExpectedIntersection(ManifestIntersection(0.0, 0.0, rows, legs, 7.0), xy, legs, float(np.hypot(*xy)), 7.0, share)
+            ExpectedIntersection(ManifestIntersection(0.0, 0.0, rows, legs), xy, legs, float(np.hypot(*xy)), 7.0, share)
             for xy, (rows, legs, share) in zip(at, JUNCTIONS)
         )
         found = (MetricIntersection(11, 1.0, at[0] - TRUE_DELTA + [3.5, 0.0], 7.0, 4, (), False, False),

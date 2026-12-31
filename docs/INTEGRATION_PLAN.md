@@ -181,6 +181,7 @@ src/csnav/
 ├── geometry/
 │   ├── local_frame.py         # WGS84 <-> local ENU, used by every metric operation
 │   ├── shapes.py              # the same conversion for whole geometries
+│   ├── discs.py               # how much of a disc other discs cover
 │   ├── camera.py, fov.py      # camera model: pixel <-> ground, GSD, footprint
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal heights
 │   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
@@ -313,6 +314,7 @@ src/csnav/
 ├── geometry/
 │   ├── fov.py               # FieldOfView -> ground footprint extents
 │   ├── camera.py            # SensorPose, AttitudeMargin, Camera -> ground reach
+│   ├── discs.py             # how much of a disc other discs cover
 │   └── shapes.py            # WGS84 <-> ENU conversion for whole shapely geometries
 └── viz/
     ├── graph_view.py        # Plotly: the transition graph, permitted routes, profiles
@@ -499,7 +501,7 @@ gets a row.
 | Compass bearing (0-360) and axial bearing (0-180) of an ENU direction | `geometry/polyline.py` `bearing_deg`, `axial_bearing_deg` | trajectory heading, reference, feature scoring, N3 Stage B |
 | Merging directions closer than a threshold | `geometry/angles.py` `merge_bearings` | Stage A legs, junction legs |
 | CSJ attributes: width in meters, name, master street id | `data/arcgis/streets.py` | labels, junctions |
-| What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference. The label builder holds the one remaining copy (below) |
+| What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference, disc radius in the N2 lookup. The label builder holds the one remaining copy (below) |
 | The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
 | Which true object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5; sim sources use only the first so far |
@@ -522,7 +524,7 @@ gets a row.
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
 | How a row's occlusion changes between slices; the state of a disc that others overlap | `causal_model/config.py` `Mechanisms.occlusion_transition`, `overlap_state` | filter loop, solver, `fit_noise`, probability tables |
-| Share of a disc under other discs | `geometry/shapes.py` `disc_covered_shares` | N2 candidates |
+| Share of a disc under other discs | `geometry/discs.py` `disc_covered_shares` | N2 candidates |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
 
 **Known copies, each pinned by a test.**
@@ -1125,6 +1127,7 @@ SliceBuilder ..> predict : N1
 SliceBuilder --> SlicePose : x̂_t geometry
 SliceBuilder ..> LandmarkManifest : N2, lookup only
 SliceBuilder --> Candidates : N2
+SliceBuilder ..> street_topology : disc radius (owner)
 SliceBuilder ..> Mask2FormerModel : N3 input (its PanopticResult)
 SliceBuilder ..> features : N3 Stage A
 SliceBuilder --> MetricObservation : N3 Stage B

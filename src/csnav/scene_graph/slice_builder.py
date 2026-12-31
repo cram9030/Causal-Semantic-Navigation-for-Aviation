@@ -27,7 +27,8 @@ from typing import Any
 from shapely.geometry import Polygon
 
 from csnav.geometry.camera import Attitude, Camera
-from csnav.geometry.shapes import disc_covered_shares
+from csnav.data.street_topology import StreetRules
+from csnav.geometry.discs import disc_covered_shares
 from csnav.geometry.vertical import EllipsoidalGround
 from csnav.scene_graph.expected import (
     ExpectedFeatures,
@@ -95,7 +96,8 @@ class SliceBuilder:
     vertical containment; ``ground`` the WGS84 ellipsoidal ground heights
     (wrap 3DEP's NAVD88 in `csnav.geometry.vertical.OrthometricGround`);
     ``feature_config`` the Stage A settings (``params.yaml``
-    ``causal_model.features``).
+    ``causal_model.features``); ``street_rules`` the junction settings the
+    manifest was built with (``params.yaml`` ``ground_truth``).
     """
 
     def __init__(
@@ -103,6 +105,7 @@ class SliceBuilder:
         conops: ConopsConfig,
         ground: EllipsoidalGround,
         feature_config: FeatureConfig = DEFAULT_FEATURE_CONFIG,
+        street_rules: StreetRules = StreetRules(),
     ) -> None:
         if conops.camera is None or not conops.camera.has_pixels:
             raise ValueError("SliceBuilder needs a conops camera with image_width_px/image_height_px")
@@ -111,6 +114,7 @@ class SliceBuilder:
         self.conops = conops
         self.ground = ground
         self.feature_config = feature_config
+        self.street_rules = street_rules
 
     @property
     def camera(self) -> Camera:
@@ -158,7 +162,10 @@ class SliceBuilder:
         dilated_wgs84 = pose.to_wgs84_polygon(dilated)
         roads = tuple(ExpectedFeatures.for_road(r, pose) for r in manifest.query(dilated_wgs84))
         junctions = [ExpectedFeatures.for_intersection(j, pose) for j in manifest.query_intersections(dilated_wgs84)]
-        covered = disc_covered_shares([j.position_enu for j in junctions], [j.radius_m for j in junctions])
+        # A junction is derived from its window's rows, so they give the radius the manifest builder saw.
+        rules, width = self.street_rules, {r.segment_id: r.width for r in manifest.candidate_roads}
+        radii = [rules.junction_radius_m(width.get(i) or rules.default_width_m for i in j.segment_ids) for j in junctions]
+        covered = disc_covered_shares([j.position_enu for j in junctions], radii)
         return Candidates(
             pose=pose,
             window_id=manifest.window_id,
@@ -167,7 +174,7 @@ class SliceBuilder:
             dilated_footprint_enu=dilated,
             dilated_footprint_wgs84=dilated_wgs84,
             roads=roads,
-            intersections=tuple(replace(j, covered_share=share) for j, share in zip(junctions, covered)),
+            intersections=tuple(replace(j, radius_m=r, covered_share=share) for j, r, share in zip(junctions, radii, covered)),
         )
 
     def observe(self, panoptic: Any, pose: SlicePose) -> MetricObservation:

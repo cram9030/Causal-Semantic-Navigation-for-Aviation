@@ -82,16 +82,17 @@ class ExpectedIntersection:
     """Candidate intersection ``j`` seen from x̂_t, slice frame.
 
     ``position_enu`` is ``q_j`` (meters), ``legs`` is ``L_j``, ``distance_m``
-    the distance from nadir(x̂_t), ``radius_m`` the disc's radius.
-    ``covered_share`` is the share of the disc under other candidates' discs
-    on the map (0 unless several streets cross within a few meters).
+    the distance from nadir(x̂_t). `SliceBuilder.lookup_candidates` fills in
+    ``radius_m``, the disc's radius, and ``covered_share``, the share of the
+    disc under other candidates' discs on the map (0 unless several streets
+    cross within a few meters).
     """
 
     junction: ManifestIntersection
     position_enu: np.ndarray
     legs: int
     distance_m: float
-    radius_m: float
+    radius_m: float = math.nan
     covered_share: float = 0.0
 
     @property
@@ -129,17 +130,16 @@ class ExpectedFeatures:
         """`ExpectedIntersection` for one manifest junction.
 
         ``L_j`` is the manifest's geometric leg count. ``ValueError`` for a
-        manifest built before legs and radii were recorded: rebuild it.
+        manifest built before legs were recorded: rebuild it.
         """
-        if junction.legs is None or junction.radius_m is None:
-            raise ValueError(f"manifest junction {junction.segment_ids} has no leg count or radius; rebuild the manifest")
+        if junction.legs is None:
+            raise ValueError(f"manifest junction {junction.segment_ids} has no leg count; rebuild the manifest")
         q = pose.from_wgs84(np.array([[junction.lon, junction.lat]]))[0]
         return ExpectedIntersection(
             junction=junction,
             position_enu=q,
             legs=junction.legs,
             distance_m=float(np.linalg.norm(q - pose.nadir_enu)),
-            radius_m=float(junction.radius_m),
         )
 
     @classmethod
