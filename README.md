@@ -147,10 +147,12 @@ it only reliably works when nothing dvc.yaml declares as that stage's
 require.
 
 ```
-fetch_imagery -+                                      fetch_lidar    visualize_trajectories
-                +-> build_ground_truth@<vintage> -+
-fetch_streets -+-> build_manifests                +-> check_ground_truth@<vintage>
-                                                    +-> visualize_ground_truth@<vintage>
+fetch_lidar    visualize_trajectories
+
+fetch_streets -+-> build_manifests
+               +-> build_ground_truth@<label set> -+-> check_ground_truth@<label set>
+                                                   +-> visualize_ground_truth@<vintage>
+fetch_imagery -------------------------------------+
 ```
 
 **Disk footprint.** Three settings keep the pilot AOI from needing several
@@ -183,9 +185,9 @@ AOI's measured per-tile sizes):
 | `fetch_lidar` | Pull a ground-elevation raster for the AOI (USGS 3DEP). | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `visualize_trajectories` | Render the trajectory set's structural/spatial review maps. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
 | `build_manifests` | Build and pin the per-window landmark manifests. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
-| `build_ground_truth@<vintage>` | Rasterize panoptic ground-truth labels for one imagery vintage. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `check_ground_truth@<vintage>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `build_ground_truth@<label set>` | Rasterize panoptic ground-truth labels from one street snapshot at one tile level. Reads no imagery: vintages with the same streets and level share the set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `check_ground_truth@<label set>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of one vintage's imagery and its label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `make_splits` | Assign every labeled tile to train, val, test or hold-out, by place and vintage. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `train_segmentation` | Fine-tune Mask2Former (GPU). | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `evaluate_segmentation`, `build_noise_priors`, `visualize_segmentation` | Score the model on the hold-outs, fit the noise priors, render the report and gallery. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
@@ -239,11 +241,12 @@ CSJ Streets layer) so the manifest it builds is reproducible from the exact
 street geometry it was built against - the live layer refreshes weekly and
 would not reproduce it (see `docs/INTEGRATION_PLAN.md` §3.3 "Pinning").
 `visualize_trajectories` only needs the scenario config, so it has no such
-dependency and can run standalone. `build_ground_truth`,
-`check_ground_truth`, and `visualize_ground_truth` are each a `foreach` over
-`params.yaml`'s `ground_truth.vintages` map, one entry per (imagery vintage
-directory, matching street-network snapshot) pairing - adding another
-vintage to the training set is a `params.yaml` edit, not a new stage.
+dependency and can run standalone. `build_ground_truth` and
+`check_ground_truth` are a `foreach` over `params.yaml`'s
+`ground_truth.label_sets` map, one entry per (street-network snapshot, tile
+level). `visualize_ground_truth` is a `foreach` over `ground_truth.vintages`,
+which pairs each imagery directory with the label set for it - adding another
+vintage or street snapshot is a `params.yaml` edit, not a new stage.
 
 Stage parameters (AOI bbox, service URLs and the pinned CSJ Streets
 layer/filter, output paths, and - the swept CONOPS/altitude parameter

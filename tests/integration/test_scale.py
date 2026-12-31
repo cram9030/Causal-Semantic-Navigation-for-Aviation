@@ -11,6 +11,7 @@ import pytest
 
 from csnav.segmentation.config import load_params
 from csnav.segmentation.splits import SplitStats, iter_tile_records, write_split_manifest
+from tests.integration.conftest import LABEL_SET
 
 pytestmark = pytest.mark.slow
 
@@ -29,7 +30,7 @@ def _peak_bytes(params, labels_dir: Path, out: Path, n: int) -> int:
 
 
 def test_split_manifest_memory_does_not_grow_with_the_tile_count(real_project, tmp_path):
-    source = real_project / "data/ground_truth/v2025"
+    source = real_project / "data/ground_truth" / LABEL_SET
     files = sorted(p for p in source.iterdir() if p.is_file())
     params = load_params(real_project / "params.yaml")
     peaks = {}

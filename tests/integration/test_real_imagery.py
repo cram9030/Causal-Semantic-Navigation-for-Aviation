@@ -29,7 +29,7 @@ from csnav.segmentation.windows import fill_seam_gaps, paste_nearest, read_tile,
 from csnav.sim.frames import TileMosaic, camera_view, render_imagery_frame
 from csnav.trajectory.waypoints import Waypoint
 from tests.geoid import needs_grid
-from tests.integration.conftest import COLS, IMAGERY, ROWS, VINTAGES, run_script
+from tests.integration.conftest import COLS, IMAGERY, LABEL_SET, ROWS, VINTAGES, run_script
 
 #: One xdist worker (`--dist loadgroup`): the tests share a project and the review directory.
 pytestmark = pytest.mark.xdist_group("real_imagery")
@@ -105,7 +105,7 @@ def _label_summary(labels_dir: Path) -> dict[str, list[int]]:
 def test_labels_match_the_stored_result(real_project):
     """Rebuild ``expected_labels.json`` with ``python -m tests.integration.test_real_imagery <labels dir>``
     after a deliberate change to the labelling rules."""
-    actual = _label_summary(real_project / "data/ground_truth/v2026")
+    actual = _label_summary(real_project / "data/ground_truth" / LABEL_SET)
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
     assert actual.keys() == expected.keys()
     for stem, want in expected.items():
@@ -115,9 +115,8 @@ def test_labels_match_the_stored_result(real_project):
 
 
 def test_labels_pass_the_ground_truth_checks(real_project, tmp_path, monkeypatch):
-    for vintage in VINTAGES:
-        run_script(monkeypatch, "check_ground_truth", "--labels-dir", real_project / "data/ground_truth" / vintage,
-                   "--report", tmp_path / f"{vintage}.json")  # fmt: skip
+    run_script(monkeypatch, "check_ground_truth", "--labels-dir", real_project / "data/ground_truth" / LABEL_SET,
+               "--report", tmp_path / "report.json")  # fmt: skip
 
 
 # --- segmentation pipeline --------------------------------------------------------------------------------

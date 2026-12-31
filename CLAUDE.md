@@ -81,9 +81,10 @@ src/csnav/
   data/imagery.py       the one reader of imagery pixels (training, evaluation, simulation, review pages)
   data/lidar.py         USGS 3DEP elevation (NAVD88); convert with geometry/vertical.py before use
   data/street_topology.py  junctions, disc radius and legs between CSJ centerlines; StreetRules (their settings)
-  data/ground_truth/    CSJ street geometry + widths -> panoptic training labels
+  data/ground_truth/    CSJ street geometry + widths -> panoptic training labels, built without imagery: one set
+                        per street snapshot and tile level, shared by vintages (params.yaml label_sets)
   geometry/             the only place for frame conversions: WGS84 <-> local ENU, camera and raster
-                        pixels -> ground, NAVD88 -> WGS84 ellipsoidal heights
+                        pixels -> ground, tile address -> pixel grid, NAVD88 -> WGS84 ellipsoidal heights
   trajectory/           trajectories, tube model, generated transitions, scenario config, offline manifests
   segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
                         (N3 Stage A) and its scoring against CSJ geometry

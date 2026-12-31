@@ -159,84 +159,91 @@ viz:
 # tiles, see docs/phase2_ground_truth_rasterization.md and
 # docs/INTEGRATION_PLAN.md §5.
 #
-# `vintages` pairs one already-fetched imagery vintage (a directory of
-# {level}_{row}_{col}.tif tiles, e.g. one of fetch_imagery's per-service
-# output subdirectories) with the street-network snapshot that matches it -
-# `streets.output` (the current pull) for the current cache, or a separate
-# archived GeoJSON (see `scripts/fetch_csj_streets.py --historic-moment`) for
-# an older one. Add another entry here - not another stage in dvc.yaml - to
-# bring another imagery vintage into the training set; the `build_ground_truth`
-# stage below is a `foreach` over this map, so each entry gets its own run and
-# its own output directory automatically.
+# `label_sets` holds one entry per (street-network snapshot, tile level). A
+# label depends on the streets and on where its tile is, not on the imagery,
+# so every vintage with the same snapshot and level shares one set
+# (<output_dir>/<set>). `vintages` pairs each fetched imagery vintage with the
+# set that labels it. Both are `foreach` maps in dvc.yaml: label sets are
+# built and checked once each, vintages are visualized. Add an entry here -
+# not a stage in dvc.yaml - for another vintage or another street snapshot.
 ground_truth:
-  # Every vintage below is labelled from the *current* CSJ Streets pull -
-  # CSJ's archiving support is unconfirmed (see "Pairing imagery vintages"
-  # in docs/phase2_ground_truth_rasterization.md), so an older vintage's
-  # labels can be wrong wherever a road has since changed. Point an entry's
-  # `streets_geojson` at a historic snapshot once one exists. `year` is the
-  # capture year the segmentation stages report and hold out by (see
-  # `segmentation:` below); the ground-truth stages ignore it.
+  # Both sets use the *current* CSJ Streets pull - CSJ's archiving support is
+  # unconfirmed (see "Pairing imagery vintages" in
+  # docs/phase2_ground_truth_rasterization.md), so an older vintage's labels
+  # can be wrong wherever a road has since changed. Once a historic snapshot
+  # exists, add it as another set and point that vintage's `label_set` at it.
+  # `level` must be the vintage's level in imagery.levels: 21 for all but 2011.
+  label_sets:
+    streets_current_l21:
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      level: 21
+    streets_current_l19:
+      streets_geojson: data/raw/csj_streets/aoi.geojson
+      level: 19
+  # `year` is the capture year the segmentation stages report and hold out by
+  # (see `segmentation:` below); the ground-truth stages ignore it.
   #
-  # `current` keeps its original key (2025) so its existing dvc.lock entry
-  # stays valid. v2026 needs its imagery fetched first: re-run
-  # scripts/discover_imagery_levels.py (it refreshes imagery.levels above to
-  # include DPW_ImageryCached2026), then `uv run dvc repro`.
+  # `current` is 2025. The split manifest names vintages by these keys, so
+  # renaming one changes the training run's fingerprint. v2026 needs its
+  # imagery fetched first: re-run scripts/discover_imagery_levels.py (it
+  # refreshes imagery.levels above to include DPW_ImageryCached2026), then
+  # `uv run dvc repro`.
   vintages:
     current:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2025
     v2001:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2001
     v2006:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2006
     v2011:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l19
       year: 2011
     v2016:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2016
     v2017:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2017
     v2018:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2018
     v2019:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2019
     v2020:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2020
     v2021:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2021
     v2022:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2022
     v2023:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2023
     v2024:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2024
     v2026:
       imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
-      streets_geojson: data/raw/csj_streets/aoi.geojson
+      label_set: streets_current_l21
       year: 2026
   # Fallback roadway width (meters) when a street segment carries none of
   # CSJ's own width fields - CLAUDE.md's "config lives in versioned config
@@ -256,7 +263,7 @@ ground_truth:
   # out/viz as one tracked directory owned by the visualize_trajectories
   # stage, and rejects another stage's output living inside it.
   viz_output_dir: out/viz_ground_truth
-  # How many tiles (evenly spaced across each vintage's sorted label set)
+  # How many tiles (evenly spaced across each vintage's sorted labels)
   # the visualize_ground_truth stage renders into its review map + gallery.
   # The gallery writes 3 PNGs per tile and the map embeds every tile in one
   # HTML page, so an unbounded run grows with the AOI: ~35 GB and ~770k

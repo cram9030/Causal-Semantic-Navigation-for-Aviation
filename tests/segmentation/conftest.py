@@ -47,7 +47,7 @@ def write_tile(labels_dir: Path, imagery_dir: Path, row: int, col: int, size: in
     semantic, instance, segments = tile_arrays(row, col, size)
     tile = TileRef(level=level, row=row, col=col, bounds=Extent(xmin, ymin, xmax, ymax, 4326))
     PanopticLabel(tile=tile, semantic=semantic, instance=instance, transform=transform, crs="EPSG:4326",
-                  segments=segments, streets_source="synthetic", imagery_source="synthetic").save(labels_dir)
+                  segments=segments, streets_source="synthetic").save(labels_dir)
     rgb = np.empty((size, size, 3), dtype=np.int16)
     rgb[:] = GROUND_RGB
     rgb[semantic == 1] = ROAD_RGB
@@ -74,16 +74,20 @@ def seed_with_all_splits(block_tiles: int, n: int, fractions=(0.6, 0.2, 0.2)) ->
 def make_dataset(root: Path, n: int = 12, size: int = 32, block_tiles: int = 4, holdout=("v2026",)) -> Path:
     """Write a synthetic project (labels, imagery, params.yaml) under ``root``; returns the params path."""
     seed = seed_with_all_splits(block_tiles, n)
+    labels_dir = root / "data" / "ground_truth" / "streets_l21"  # one set, shared by every vintage
     vintages = {}
     for i, (key, year) in enumerate(VINTAGE_YEARS.items()):
-        labels_dir = root / "data" / "ground_truth" / key
         imagery_dir = root / "data" / "raw" / key
         for dr in range(n):
             for dc in range(n):
                 write_tile(labels_dir, imagery_dir, ORIGIN[0] + dr, ORIGIN[1] + dc, size, brightness=10 * i)
-        vintages[key] = {"imagery_dir": f"data/raw/{key}", "streets_geojson": "data/raw/streets.geojson", "year": year}
+        vintages[key] = {"imagery_dir": f"data/raw/{key}", "label_set": "streets_l21", "year": year}
     params = {
-        "ground_truth": {"output_dir": "data/ground_truth", "vintages": vintages},
+        "ground_truth": {
+            "output_dir": "data/ground_truth",
+            "label_sets": {"streets_l21": {"streets_geojson": "data/raw/streets.geojson", "level": LEVEL}},
+            "vintages": vintages,
+        },
         "segmentation": {
             "train_vintages": [k for k in VINTAGE_YEARS if k not in holdout],
             "holdout_vintages": list(holdout),

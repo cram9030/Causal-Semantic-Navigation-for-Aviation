@@ -177,9 +177,10 @@ src/csnav/
 │   ├── imagery.py             # the one reader of imagery pixels
 │   ├── lidar.py               # 3DEP client; DemRaster reads the archived NAVD88 DEM
 │   ├── street_topology.py     # junctions, disc radius, legs; StreetRules (owner, see §7.0)
-│   └── ground_truth/          # street geometry + widths -> panoptic labels
+│   └── ground_truth/          # street geometry + widths -> panoptic labels, one set per streets and level
 ├── geometry/
 │   ├── local_frame.py         # WGS84 <-> local ENU, used by every metric operation
+│   ├── tile_grid.py           # an imagery tile's pixel grid, from its address
 │   ├── shapes.py              # the same conversion for whole geometries
 │   ├── camera.py, fov.py      # camera model: pixel <-> ground, GSD, footprint
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal heights
@@ -366,19 +367,19 @@ src/csnav/viz/
 
 `GroundTruthBuilder.rasterize()` (§7's UML) is a pure function of geometry,
 not a live-fetching step: it takes the target pixel grid
-(`width`/`height`/`transform`) as explicit arguments, read by the caller from
-an already-fetched, already-reprojected imagery GeoTIFF, and `streets` as an
+(`width`/`height`/`transform`) as explicit arguments, computed by the caller
+with `csnav.geometry.tile_grid` from the tile's address, and `streets` as an
 in-memory `StreetSegment` list from an archived GeoJSON pull - the same "pin
 to an archived snapshot, don't re-query the weekly-refreshed live layer"
 reasoning `csnav.trajectory.manifest_builder.StaticStreetsSource` already
 applies. This keeps rasterization easily testable (a synthetic transform and
-segment list, no network or raster file needed) and guarantees
-pixel-for-pixel alignment with whatever imagery a training loader actually
-reads, rather than reconstructing a transform that could drift from it.
-Tiles to rasterize can come from a full AOI-wide scan of an already-fetched
-imagery directory (the default - what Mask2Former training needs) or be
-restricted to one pinned `ManifestBundle`'s tiles (`--manifest`, for a
-narrower regional-sensitivity check). See
+segment list, no network or raster file needed). Imagery is reprojected onto
+the same grid, so labels align with it pixel for pixel without reading it, and
+one label set serves every imagery vintage with the same street snapshot and
+tile level (`ground_truth.label_sets` in `params.yaml`).
+Tiles to rasterize are those touching the AOI at the set's level (the
+default - what Mask2Former training needs), or one pinned `ManifestBundle`'s
+tiles (`--manifest`, for a narrower regional-sensitivity check). See
 `docs/phase2_ground_truth_rasterization.md` for the rest, including the
 open question on pairing a historic imagery vintage with a matching
 historic street-network snapshot.
@@ -492,6 +493,8 @@ gets a row.
 | Origin of a tile's or window's ENU frame: the midpoint of its WGS84 bounds | `geometry/local_frame.py` `LocalFrame.centered_on` | labels and their street query, calibration windows and reference, tile area for false-positive rates, occlusion labeling windows |
 | Camera pixel <-> ground, GSD, footprint | `geometry/camera.py`, `geometry/fov.py` | manifest, sim frames, N3 Stage B |
 | Raster pixel <-> ENU | `geometry/raster.py` | labels, calibration, review pages |
+| An imagery tile's raster grid: (level, row, col) -> width, height, WGS84 transform, bounds | `geometry/tile_grid.py` | `build_ground_truth`, reprojection of tiles (`data/arcgis/reproject.py`) |
+| Which tiles of San Jose's scheme touch an area, without asking the server | `data/arcgis/imagery_scheme.py` (constants from `geometry/tile_grid.py`) | `build_ground_truth` |
 | NAVD88 -> WGS84 ellipsoidal height | `geometry/vertical.py` | manifest AGL, sim tracks, V4 |
 | Compass bearing (0-360) and axial bearing (0-180) of an ENU direction | `geometry/polyline.py` `bearing_deg`, `axial_bearing_deg` | trajectory heading, reference, feature scoring, N3 Stage B |
 | Merging directions closer than a threshold | `geometry/angles.py` `merge_bearings` | Stage A legs, junction legs |
@@ -527,6 +530,13 @@ gets a row.
   the defaults are equal; move the label builder onto `street_topology` the next time it changes.
 - `_segment_id`'s fallback (`seg-<index>`) is written in both the label builder and the manifest
   builder. It only applies to a row without ``OBJECTID``, which CSJ does not serve.
+
+- **Two other Web Mercator tile schemes**, with constants up to 0.06 px (~3 mm) away from
+  `geometry/tile_grid.py`. Neither may be used for a raster grid. They stay because replacing them
+  changes outputs: `web_mercator_tile_info` (`data/arcgis/tiles.py`) gives the tile bounds stored in pinned
+  manifests and the transforms of tiles fetched for occlusion labeling, whose file bytes the hand
+  labels' fingerprints cover; `standard_web_mercator_tile_info` (`sim/frames.py`) decides which tile a
+  frame pixel near a seam is read from.
 
 **Different on purpose.** A junction is cut by the frame when its fitted circle touches or passes
 the border at runtime (`scene_graph/metric.py`), but when its label disc leaves the window in
@@ -591,6 +601,27 @@ class Junction {
   +float radius_m
   +Tuple leg_bearings_deg
   +int legs
+}
+class tile_grid {
+  <<module>>
+  +tile_grid(level, row, col) RasterGrid
+  +wgs84_grid(bounds_3857, width, height) RasterGrid
+  +tile_bounds_3857(level, row, col) Bounds
+}
+class RasterGrid {
+  +int width
+  +int height
+  +Affine transform
+  +bounds Bounds
+}
+class imagery_scheme {
+  <<module>>
+  +imagery_tile_info(level) TileInfo
+  +imagery_tiles_covering(aoi, level) Iterator
+}
+class reproject {
+  <<module>>
+  +reproject_tile_to_4326(tile_bytes, bounds) ReprojectedTile
 }
 class LocalFrame {
   +float origin_lat
@@ -700,6 +731,12 @@ GroundTruthBuilder ..> StreetRules : same settings (copy, tested)
 ManifestBuilder --> ManifestBundle : creates
 Camera ..> LocalFrame : ENU positions
 GroundTruthBuilder ..> LocalFrame : origin at tile midpoint (owner)
+GroundTruthBuilder ..> tile_grid : grid of a tile (owner, passed in by the script)
+GroundTruthBuilder ..> imagery_scheme : tiles of the AOI (owner, in the script)
+tile_grid ..> RasterGrid : returns
+imagery_scheme ..> tile_grid : constants (owner)
+reproject ..> tile_grid : grid of a tile (owner)
+ArcGISTileClient ..> reproject : tile bytes to WGS84
 train ..> GroundTruthBuilder : labels from
 train ..> splits : train/val/hold-out tiles
 train ..> Mask2FormerModel : fits

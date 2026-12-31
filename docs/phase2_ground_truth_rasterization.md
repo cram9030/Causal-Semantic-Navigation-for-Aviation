@@ -19,7 +19,9 @@ src/csnav/viz/
 ├── ground_truth_view.py     # folium review map: tile footprints, vectorized roads/intersections
 └── ground_truth_gallery.py  # static paged HTML QA gallery: imagery/label PNGs + opacity slider, flagging
 
-scripts/build_ground_truth.py         # rasterize a label set (full AOI grid, or scoped to a pinned manifest)
+src/csnav/geometry/tile_grid.py       # a tile's (level, row, col) -> its WGS84 pixel grid, shared with the imagery
+
+scripts/build_ground_truth.py         # rasterize a label set (full AOI, or scoped to a pinned manifest); reads no imagery
 scripts/check_ground_truth.py         # run the automated checks over a label set, exit non-zero on error
 scripts/visualize_ground_truth.py     # render the review map and/or the QA gallery for a label set
 scripts/fetch_csj_intersections.py    # pull CSJ's Street Intersections point layer for an AOI (optional enrichment input)
@@ -44,10 +46,11 @@ uv run dvc repro build_ground_truth check_ground_truth visualize_ground_truth
 
 `params.yaml`'s `streets.layer_url`/`streets.where` pin the correct CSJ
 Streets layer and filter (see "The CSJ Streets layer and filter" below);
-`ground_truth.vintages` pins each imagery vintage to the street-network
-snapshot that should label it, `foreach`-expanded into one
-`build_ground_truth`/`check_ground_truth`/`visualize_ground_truth` stage
-triple per vintage. `dvc repro` (with no stage names) reruns every stage
+`ground_truth.label_sets` names each (street-network snapshot, tile level)
+pair to label, `foreach`-expanded into one
+`build_ground_truth`/`check_ground_truth` pair per set, and
+`ground_truth.vintages` names the set that labels each imagery vintage, with
+one `visualize_ground_truth` per vintage (its imagery over its set). `dvc repro` (with no stage names) reruns every stage
 whose script/deps/params changed since the last run, in the right order -
 this is the normal way to run the whole pipeline, including after a
 `params.yaml` edit (a new vintage, a swept `default_width_m`, a corrected
@@ -56,8 +59,8 @@ for `dvc dag`/`dvc exp run`/remote-storage setup shared across every phase.
 
 ### Running the scripts directly
 
-Useful for a one-off run outside `--imagery-dir`/`--streets-geojson`'s
-`params.yaml`-pinned paths, or while developing/debugging one stage. These
+Useful for a one-off run outside the
+`params.yaml`-pinned AOI and paths, or while developing/debugging one stage. These
 three run in this order, every time all three are needed - none of them
 reruns an earlier one for you, so rerunning only the last step just
 re-renders whatever the earlier steps already produced.
@@ -78,18 +81,19 @@ default to the correct, pinned layer and filter (see below).
 
 ```bash
 uv run python scripts/build_ground_truth.py \
-    --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \
+    --bbox -121.895 37.335 -121.885 37.342 --level 21 \
     --streets-geojson data/raw/csj_streets/downtown.geojson \
-    --output-dir data/ground_truth/current
+    --output-dir data/ground_truth/streets_current_l21
 ```
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `--imagery-dir PATH` | yes | - | Directory of `{level}_{row}_{col}.tif` tiles to label. |
+| `--bbox MINLON MINLAT MAXLON MAXLAT` | with `--level`, unless `--manifest` | - | Area to label, WGS84 degrees. Every tile touching it gets a label, whether or not imagery exists there. |
+| `--level N` | with `--bbox` | - | Tile level: that of the imagery to be labelled (21, or 19 for 2011). |
 | `--streets-geojson PATH` | yes | - | An archived pull from `fetch_csj_streets.py`, never a live query - see "Pairing imagery vintages with a matching street network" below. |
 | `--street-intersections-geojson PATH` | no | off | An archived pull from `fetch_csj_intersections.py` - enriches a derived intersection's name/leg-count/traffic-control metadata when it matches one of these points; never changes where or how big an intersection is rasterized. See "CSJ's `Street Intersections` layer" below. |
 | `--output-dir PATH` | yes | - | Where to write each tile's 2-band GeoTIFF + JSON sidecar. |
-| `--manifest PATH` | no | off | Restrict to one pinned `ManifestBundle`'s tiles instead of every tile under `--imagery-dir` - a smaller regional-sensitivity run rather than the full AOI. |
+| `--manifest PATH` | no | off | Restrict to one pinned `ManifestBundle`'s tiles instead of `--bbox`/`--level` - a smaller regional-sensitivity run rather than the full AOI. |
 | `--default-width-m M` | no | 6.0 | Fallback width for a segment CSJ doesn't publish one for. |
 | `--intersection-radius-m M` | no | 3.0 | Floor for a derived intersection's radius - it also grows to half the widest intersecting road's width where that's bigger (see "A derived intersection's radius scales with the roads meeting there" below). |
 | `--intersection-snap-m M` | no | 2.0 | Clustering tolerance for merging nearby junction points into one intersection instance. |
@@ -100,10 +104,10 @@ uv run python scripts/build_ground_truth.py \
 ```bash
 uv sync --extra dev --extra viz
 
-uv run python scripts/check_ground_truth.py --labels-dir data/ground_truth/current
+uv run python scripts/check_ground_truth.py --labels-dir data/ground_truth/streets_current_l21
 
 uv run python scripts/visualize_ground_truth.py \
-    --labels-dir data/ground_truth/current \
+    --labels-dir data/ground_truth/streets_current_l21 \
     --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \
     --map out/viz_ground_truth/current_map.html \
     --gallery-dir out/viz_ground_truth/current_gallery
@@ -143,7 +147,7 @@ non-zero on any structural error - usable as a CI gate on
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--labels-dir PATH` | yes | - | A `build_ground_truth.py` output directory. |
-| `--imagery-dir PATH` | yes | - | The same imagery directory the labels were built against. |
+| `--imagery-dir PATH` | yes | - | Any vintage's imagery at the label set's level. |
 | `--map PATH` | no | off | Write the review map here. |
 | `--gallery-dir PATH` | no | off | Write the QA gallery here. At least one of `--map`/`--gallery-dir` is required. |
 | `--limit N` | no | off | Only process the first N tiles by tile key (see "Tile selection" below). |
@@ -172,18 +176,17 @@ each has its own condition for when a fresh run is actually needed:
   showing the *old* images; this script logs a warning when it detects
   that situation.
 
-**A `--labels-dir` and its `--imagery-dir` must stay scoped together.**
-`build_ground_truth.py` only ever enumerates tiles from the *current*
-`--imagery-dir` and writes/overwrites those - it never deletes a label file
-for a tile outside that enumeration. Pointing it at a narrower or different
-`--imagery-dir` than a previous run used (a different bbox, a different
-zoom level) leaves the earlier run's tiles sitting in `--output-dir`
-indefinitely, orphaned relative to the current imagery. That has two real
-consequences:
+**A `--labels-dir` can hold tiles outside the current scope.**
+`build_ground_truth.py` writes the tiles of the *current* `--bbox` and
+`--level` - it never deletes a label file for a tile outside them. Running
+it with a narrower or different area than a previous run used leaves the
+earlier run's tiles sitting in `--output-dir` indefinitely. A label can also
+have no imagery because the server has no tile there: labels cover the whole
+AOI. `make_splits` marks those `excluded` / `no_imagery`. Two consequences:
 
 - `check_ground_truth.py` audits the *entire* `--labels-dir`, orphaned
   tiles included, so its warning counts reflect however much of the
-  directory is actually stale - not just the current imagery scope.
+  directory is actually stale - not just the current scope.
 - `visualize_ground_truth.py`'s `--limit`/`--sample` draw only from labels
   that currently have a matching imagery file (see "Tile selection" below),
   so a limited/sampled run stays correct even with orphans present - but
@@ -191,9 +194,9 @@ consequences:
   orphaned or not.
 
 There's no automatic pruning for this (deliberately not built
-speculatively). If `--imagery-dir`'s scope has changed since a
-`--labels-dir` was last built, delete and rebuild `--output-dir` from
-scratch rather than reusing it across genuinely different imagery scopes.
+speculatively). If the area has changed since a `--labels-dir` was last
+built, delete and rebuild `--output-dir` from scratch rather than reusing it
+across genuinely different scopes.
 
 ## Design decisions worth knowing
 
@@ -465,10 +468,10 @@ intersection's `INTNAME`/raw properties (leg count, traffic control, ...)
 instead of staying at their defaults - the same two fields a `ROAD` instance
 already carries, not new schema. No match within range leaves the instance
 exactly as it was before this parameter existed. **Not yet wired into
-`dvc.yaml`/`params.yaml`'s per-vintage pipeline** - `--street-intersections-geojson`
+`dvc.yaml`/`params.yaml`'s pipeline** - `--street-intersections-geojson`
 works from a direct script invocation today; adding a `fetch_street_intersections`
 DVC stage and a `street_intersections_geojson` entry per
-`ground_truth.vintages` item is a natural follow-up once this is wanted as a
+`ground_truth.label_sets` item is a natural follow-up once this is wanted as a
 standing pipeline input rather than an opt-in flag.
 
 ### Reference: the `Street Intersections` layer schema (MapServer/276)
@@ -508,12 +511,11 @@ transform) -> PanopticLabel`, with an edge to `LocalFrame` only - neither
 `CSJStreetsClient` nor `ArcGISTileClient` is called at rasterization time:
 
 1. **The pixel grid is supplied, not fetched.** `width`/`height`/`transform`
-   are read by the caller from an already-fetched, already-reprojected
-   imagery GeoTIFF (`scripts/fetch_historic_imagery.py`'s output). This keeps
+   come from `csnav.geometry.tile_grid.tile_grid(level, row, col)`. This keeps
    `rasterize()` a pure function of geometry - testable with a synthetic
-   transform and no raster file at all - and *guarantees* pixel-for-pixel
-   alignment with whatever imagery a training loader actually reads, rather
-   than reconstructing a transform that could drift from it.
+   transform and no raster file at all. Imagery is reprojected onto the grid
+   from the same function, so the two line up pixel for pixel. See "One label
+   set per street snapshot and level" below.
 2. **Streets come from an in-memory list, not a live query.** Exactly the
    `StaticStreetsSource` reasoning `csnav.trajectory.manifest_builder`
    already applies: CSJ Streets refreshes weekly, and ground truth for a
@@ -523,13 +525,35 @@ transform) -> PanopticLabel`, with an edge to `LocalFrame` only - neither
    (`shapely.strtree.STRtree`) so `scripts/build_ground_truth.py` can filter
    per tile cheaply across a whole AOI.
 
-### Tile scope: full AOI grid is the default; a manifest is an optional filter
+### One label set per street snapshot and level
+
+A label depends on the streets and on where its tile is, not on the
+photograph. Labels used to be built once per imagery vintage because the
+builder opened each imagery GeoTIFF to read its pixel grid. On the full local
+data the rasters came out identical across all 13 level-21 vintages in 200 of
+200 sampled tiles, so they are now built once and shared:
+
+- `csnav.geometry.tile_grid` computes the grid from `(level, row, col)` with
+  the constants San Jose's services publish. It reproduces every fixture tile's
+  transform and size bit for bit (`tests/geometry/test_tile_grid.py`). For 2011
+  (level 19), whose service publishes a slightly rounded resolution, the offset
+  is about 6e-8 px.
+- `ground_truth.label_sets` in `params.yaml` has one entry per street snapshot
+  and level: `streets_current_l21` for every vintage except 2011, and
+  `streets_current_l19` for 2011. Its labels are in `data/ground_truth/<set>/`.
+- `tests/integration/test_shared_labels.py` checks the labels and split
+  records against stored output of the per-vintage code.
+
+Sidecars written before this change name an imagery file in `imagery_source`.
+They still load; new ones have `null` there. `schema_version` is unchanged.
+
+### Tile scope: the whole AOI is the default; a manifest is an optional filter
 
 Two ways to choose which tiles get labeled, both producing the same
 `PanopticLabel` format:
 
-- **Default - every tile under `--imagery-dir`.** Scans the
-  `{level}_{row}_{col}.tif` files `fetch_historic_imagery.py` already writes.
+- **Default - every tile touching `--bbox` at `--level`.** The same tiles
+  `fetch_historic_imagery.py` asks the server for, computed one at a time.
   This is the one Mask2Former training actually needs: full AOI coverage,
   independent of any particular trajectory set.
 - **`--manifest`** - restrict to `ManifestBundle.all_tiles()` for one pinned
@@ -539,8 +563,8 @@ Two ways to choose which tiles get labeled, both producing the same
   Tile addressing (`level/row/col`) is shared between the two paths by
   construction - a manifest's `TileRef`s come from the same tile scheme
   `fetch_historic_imagery.py` addressed its files with, provided the same
-  `tile_level` was used for both - so a manifest-scoped run resolves to
-  imagery files already on disk under the same `--imagery-dir`.
+  `tile_level` was used for both. Only the addresses are taken from the
+  manifest; the grid and the stored bounds come from `tile_grid`.
 
 ### Pairing imagery vintages with a matching street network
 
@@ -551,10 +575,10 @@ with *today's* street network mislabels any road that has since changed.
 Two things address this, with one caveat:
 
 - **`params.yaml`'s `ground_truth.vintages`** is a map, not a single path:
-  each entry pairs one imagery vintage's directory with the street-network
-  snapshot that should label it. `dvc.yaml`'s `build_ground_truth` stage is a
-  `foreach` over this map, so adding another vintage - imagery directory plus
-  its matching streets snapshot - is a config edit, not a new stage.
+  each entry pairs one imagery vintage's directory with the
+  `ground_truth.label_sets` entry that should label it, and each label set
+  names its street snapshot. A historic snapshot is one more label set, and
+  the vintage's `label_set` is pointed at it: a config edit, not a new stage.
 - **`scripts/fetch_csj_streets.py --historic-moment`** forwards ArcGIS's
   `historicMoment` query parameter, the standard way to read an
   *archiving-enabled* layer as of a past edit moment.
@@ -566,8 +590,8 @@ Two things address this, with one caveat:
   requested.
 - **Fallback if archiving isn't supported**: source a historic snapshot some
   other way (an external historic CSJ Streets export, or hand-edited
-  geometry for a known road change) and point a `ground_truth.vintages` entry
-  at that GeoJSON file directly - the builder doesn't care where a streets
+  geometry for a known road change) and add a `ground_truth.label_sets` entry
+  for that GeoJSON file - the builder doesn't care where a streets
   snapshot came from, only that it's a `StreetSegment` GeoJSON pull.
 
 **Status (Phase 2 segmentation):** `ground_truth.vintages` now lists every
@@ -746,9 +770,9 @@ is a signal the filter or layer pin needs re-checking.
 
 One 2-band `uint32` GeoTIFF per tile (band 1 semantic class id, band 2
 instance id; lossless DEFLATE with `PREDICTOR=2`, ~3.6 KB/tile versus
-~510 KB uncompressed), pixel-aligned to that tile's source imagery, plus a JSON
+~510 KB uncompressed), pixel-aligned to that tile's imagery, plus a JSON
 sidecar (`SegmentInfo` per instance id, plus provenance: which streets file
-and which imagery file produced it). This is deliberately close to COCO
+produced it). This is deliberately close to COCO
 panoptic's own "id-encoded raster + segments_info" shape, so a later
 Mask2Former training script can convert to that format without this module
 reimplementing PNG id-packing or RLE encoding itself.
@@ -803,7 +827,7 @@ look at a lot of them quickly:
    large label set quickly, not just spot-check a handful.
 
 `scripts/visualize_ground_truth.py` wires both views up from one labels
-directory + its paired imagery directory.
+directory + the imagery directory of one vintage it labels.
 
 **The DVC stage renders a sample, not the whole set.** `dvc.yaml`'s
 `visualize_ground_truth` passes `--sample ${ground_truth.viz_sample}`

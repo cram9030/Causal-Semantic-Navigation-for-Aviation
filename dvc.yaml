@@ -41,6 +41,7 @@ stages:
       - src/csnav/data/arcgis/projections.py
       - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/tiles.py
+      - src/csnav/geometry/tile_grid.py
     params:
       - aoi.min_lon
       - aoi.min_lat
@@ -103,6 +104,7 @@ stages:
       - src/csnav/data/arcgis/projections.py
       - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/lidar.py
+      - src/csnav/geometry/tile_grid.py
     params:
       - aoi.min_lon
       - aoi.min_lat
@@ -146,6 +148,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/trajectory/config.py
       - src/csnav/trajectory/coverage.py
@@ -216,17 +219,18 @@ stages:
       - ${viz.output_dir}
 
   # Phase 2 (data/ground_truth/, `csnav.data.ground_truth`): rasterize CSJ
-  # street geometry/widths into panoptic labels over one imagery vintage's
-  # tiles. `foreach` over ground_truth.vintages so adding another (row,
-  # imagery vintage) <-> (street-network snapshot) pairing - e.g. a historic
-  # pull from `fetch_csj_streets.py --historic-moment` matched to a historic
-  # imagery service - is a params.yaml edit, not a new stage.
+  # street geometry/widths into panoptic labels, one label set per
+  # (street snapshot, tile level) in ground_truth.label_sets. Imagery is not a
+  # dependency: the pixel grid is computed from the tile's level/row/col
+  # (csnav.geometry.tile_grid), so refetching imagery or adding a vintage
+  # never rebuilds a label.
   build_ground_truth:
-    foreach: ${ground_truth.vintages}
+    foreach: ${ground_truth.label_sets}
     do:
       cmd: >-
         python scripts/build_ground_truth.py
-        --imagery-dir ${item.imagery_dir}
+        --bbox ${aoi.min_lon} ${aoi.min_lat} ${aoi.max_lon} ${aoi.max_lat}
+        --level ${item.level}
         --streets-geojson ${item.streets_geojson}
         --output-dir ${ground_truth.output_dir}/${key}
         --default-width-m ${ground_truth.default_width_m}
@@ -234,6 +238,7 @@ stages:
         --intersection-snap-m ${ground_truth.intersection_snap_m}
       deps:
         - scripts/build_ground_truth.py
+        - src/csnav/data/arcgis/imagery_scheme.py
         - src/csnav/data/arcgis/intersections.py
         - src/csnav/data/arcgis/models.py
         - src/csnav/data/arcgis/projections.py
@@ -247,22 +252,22 @@ stages:
         - src/csnav/geometry/local_frame.py
         - src/csnav/geometry/polyline.py
         - src/csnav/geometry/shapes.py
+        - src/csnav/geometry/tile_grid.py
         - src/csnav/geometry/vertical.py
         - src/csnav/trajectory/coverage.py
         - src/csnav/trajectory/manifest.py
         - src/csnav/trajectory/trajectory.py
         - src/csnav/trajectory/tube.py
         - src/csnav/trajectory/waypoints.py
-        - ${item.imagery_dir}
         - ${item.streets_geojson}
       outs:
         - ${ground_truth.output_dir}/${key}
 
-  # Systematic QA gate on each vintage's rasterized label set - shape/instance
+  # Systematic QA gate on each rasterized label set - shape/instance
   # consistency, orphan pixels, default-width fallback rate. Exits non-zero on
   # any error-severity issue, so this can also serve as a CI check.
   check_ground_truth:
-    foreach: ${ground_truth.vintages}
+    foreach: ${ground_truth.label_sets}
     do:
       cmd: >-
         python scripts/check_ground_truth.py
@@ -290,16 +295,16 @@ stages:
         - ${ground_truth.output_dir}/${key}_${ground_truth.check_report}
 
   # Visual QA: the geographic review map plus the paged HTML gallery over a
-  # bounded, evenly spaced sample of each label set (ground_truth.viz_sample)
-  # - a spot check, not exhaustive review; check_ground_truth above is the
-  # every-tile gate. Unbounded, this stage's output scales with the AOI
-  # (~35 GB/vintage at the full pilot AOI).
+  # bounded, evenly spaced sample (ground_truth.viz_sample) of each imagery
+  # vintage with the label set it names - a spot check, not exhaustive review;
+  # check_ground_truth above is the every-tile gate. Unbounded, this stage's
+  # output scales with the AOI (~35 GB/vintage at the full pilot AOI).
   visualize_ground_truth:
     foreach: ${ground_truth.vintages}
     do:
       cmd: >-
         python scripts/visualize_ground_truth.py
-        --labels-dir ${ground_truth.output_dir}/${key}
+        --labels-dir ${ground_truth.output_dir}/${item.label_set}
         --imagery-dir ${item.imagery_dir}
         --map ${ground_truth.viz_output_dir}/${key}_map.html
         --gallery-dir ${ground_truth.viz_output_dir}/${key}_gallery
@@ -330,7 +335,7 @@ stages:
         - src/csnav/viz/static/window_selector.js
         - src/csnav/viz/style.py
         - src/csnav/viz/window_selector.py
-        - ${ground_truth.output_dir}/${key}
+        - ${ground_truth.output_dir}/${item.label_set}
         - ${item.imagery_dir}
       outs:
         - ${ground_truth.viz_output_dir}/${key}_map.html
@@ -719,6 +724,7 @@ stages:
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/raster.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/occlusion_labels/config.py
       - src/csnav/occlusion_labels/project.py
@@ -784,6 +790,7 @@ stages:
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/raster.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/occlusion_labels/config.py
       - src/csnav/occlusion_labels/project.py
@@ -849,6 +856,7 @@ stages:
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/raster.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/occlusion_labels/config.py
       - src/csnav/occlusion_labels/project.py
@@ -910,6 +918,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/predict.py
       - src/csnav/sim/track_io.py
@@ -955,6 +964,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/trajectory/config.py
       - src/csnav/trajectory/coverage.py
@@ -1011,6 +1021,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/expected.py
       - src/csnav/scene_graph/metric.py
@@ -1101,6 +1112,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/expected.py
       - src/csnav/scene_graph/metric.py

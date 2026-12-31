@@ -4,9 +4,10 @@ Phase 2 (`docs/INTEGRATION_PLAN.md` §5): "rasterize ground-truth panoptic
 labels using CSJ street geometry/widths over San Jose imagery tiles". A
 :class:`PanopticLabel` is the output of that rasterization for a single
 imagery tile - a semantic class band plus an instance-id band, pixel-aligned
-to that tile's own imagery raster (same width/height/transform/CRS), so a
-training loader can pair the two by array index with no further alignment
-step.
+to that tile's imagery (same width/height/transform/CRS, because both take
+their grid from `csnav.geometry.tile_grid`), so a training loader can pair the
+two by array index with no further alignment step. A label does not depend on
+the imagery's pixels, so every vintage with the same streets and level shares it.
 
 Two classes only (`PanopticClass`): road and intersection, matching the split
 `csnav.trajectory.manifest.ManifestLandmark`/`ManifestIntersection` already
@@ -170,8 +171,10 @@ class PanopticLabel:
     ``semantic``/``instance`` are 2D ``uint32`` arrays of identical shape.
     ``instance`` is 0 wherever ``semantic`` is `PanopticClass.BACKGROUND`, and
     every other value has exactly one corresponding entry in ``segments``.
-    ``transform``/``crs``/the array shape must match the tile's source
-    imagery raster exactly - this module never derives them independently.
+    ``transform``/``crs``/the array shape are the tile's grid
+    (`csnav.geometry.tile_grid.tile_grid`), the same as its imagery's.
+    ``imagery_source`` is None in new labels; files written when each vintage
+    had its own labels name the GeoTIFF their grid was read from.
     """
 
     tile: TileRef
