@@ -5,12 +5,19 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
-data/
+# Generated or downloaded data: DVC tracks it, git does not. Only the top-level directory:
+# src/csnav/data and tests/data are code.
+/data/*
+# Except what records the pinned street snapshot of the occlusion labels
+!/data/occlusion_labels/
+/data/occlusion_labels/*
+!/data/occlusion_labels/*.dvc
+!/data/occlusion_labels/streets.source.json
 out/
 *.tif
 *.tiff
 .DS_Store
-.stfolder/data/segmentation/
+.stfolder/
 models/
 # Real imagery committed for the tests
 !tests/fixtures/san_jose_imagery/**/*.tif

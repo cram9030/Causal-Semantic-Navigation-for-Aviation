@@ -65,7 +65,7 @@ uv run python scripts/count_occlusion_groups.py --params params.yaml \
     --fetch-streets --probe-imagery 100 --edges-m 12.5 18.5
 ```
 
-It pins the street snapshot at `data/occlusion_labels/streets.geojson`, requests 100 single tiles per
+It pins the street snapshot at `data/occlusion_labels/streets.geojson` (track it with `dvc add`, see the README), requests 100 single tiles per
 vintage without keeping them, and fetches no other imagery. It prints the width histogram, windows and
 rows per class for these cut-offs and for equal thirds, how many windows must be opened, and
 the imagery coverage and tile size of each vintage. The same numbers go to
@@ -293,6 +293,56 @@ The forecast never affects the estimates or the stopping rule.
   using either as a prior.
 
 
+### 5.10 References
+
+No source was found that combines all of these parts, or that applies them to road occlusion; the simulation in
+§5.6 is the direct evidence for the combination. The sources were checked by abstract or excerpt, not read in
+full, so confirm a detail in the original before quoting it.
+
+**Closest to the whole model**
+
+- Population genetics uses the same structure (the Balding-Nichols model): subpopulations are our windows,
+  allele frequencies our rates, and F_ST our ρ. [Course slides](https://si.biostat.washington.edu/sites/default/files/modules//slides_popgen.pdf)
+  with λ = 1/F_ST - 1, which is our `1/ρ - 1`; [overview](https://en.wikipedia.org/wiki/Balding%E2%80%93Nichols_model).
+- Steele, Court & Balding (2014), [worldwide F_ST estimates](https://discovery-pp.ucl.ac.uk/id/eprint/1456511/1/Balding.ahg12081.pdf),
+  *Annals of Human Genetics*: the version with several categories on real data, reported as posterior percentiles.
+- Thorson, Johnson, Methot & Taylor (2017), [effective sample size with the Dirichlet-multinomial](https://repository.library.noaa.gov/view/noaa/54865),
+  *Fisheries Research* 192: how many independent samples a set of correlated ones is worth.
+- Harrison, Calder, Shastry & Buerkle (2020), [Dirichlet-multinomial modelling of ecological counts](https://www.biorxiv.org/content/10.1101/711317v3.full.pdf),
+  *Molecular Ecology Resources* 20(2).
+
+**Each part**
+
+| Part | Source |
+|---|---|
+| Dirichlet-multinomial (§5.3) | Mosimann (1962), [compound multinomial distribution](https://doi.org/10.1093/biomet/49.1-2.65), *Biometrika* 49 |
+| The same for clustered samples (§5.2) | Brier (1980), [contingency tables under cluster sampling](https://doi.org/10.1093/biomet/67.3.591), *Biometrika* 67 |
+| Dirichlet as average rates times a strength (§5.3) | [Stan User's Guide, reparameterizations](https://mc-stan.org/docs/2_27/stan-users-guide/reparameterizations.html) |
+| Written with ρ, two states (§5.3) | [VGAM `betabinomial`](https://search.r-project.org/CRAN/refmans/VGAM/html/betabinomial.html) |
+| *n* / (1 + (*n* - 1) ρ) (§5.3) | Kish (1965), *Survey Sampling*; [design effect](https://en.wikipedia.org/wiki/Design_effect) |
+| Hierarchical model on a grid (§5.4) | Gelman et al., *Bayesian Data Analysis*, ch. 5, rat tumor example; [grid code](https://www2.stat.duke.edu/courses/Spring98/sta215/computing/hier.s) |
+| Stopping at a set precision (§5.5) | [Kruschke (2013)](https://doingbayesiandataanalysis.blogspot.com/2013/11/optional-stopping-in-data-collection-p.html), [Gelman (2014)](https://statmodeling.stat.columbia.edu/2014/02/13/stopping-rules-bayesian-analysis/); a caution about default priors: [de Heide & Grünwald](https://arxiv.org/abs/1708.08278) |
+
+The `Beta(1, 3)` prior on ρ is a choice made here, supported by the sensitivity check in §5.3, not by a source.
+
+**The limits in §5.9**
+
+- Labeling mistakes: Dawid & Skene (1979), [observer error rates](https://ideas.repec.org/a/bla/jorssc/v28y1979i1p20-28.html);
+  Rogan & Gladen (1978), [prevalence from an imperfect test](https://pubmed.ncbi.nlm.nih.gov/623091/).
+- Rows left out: Little & Rubin (2019), *Statistical Analysis with Missing Data*, 3rd ed., ch. 15 (missing not at random).
+- Similar neighbouring windows: Roberts et al. (2017), [cross-validation for structured data](https://doi.org/10.1111/ecog.02881),
+  *Ecography* 40(8), on dependence between nearby places.
+- Typical window or typical row ("informative cluster size"): Hoffman, Sen & Weinberg (2001), *Within-cluster
+  resampling*, *Biometrika* 88; Williamson, Datta & Satten (2003), *Biometrics* 59.
+
+**In remote sensing**
+
+- Stehman (1997), [standard errors under cluster sampling](https://doi.org/10.1016/S0034-4257(96)00176-9), *Remote
+  Sensing of Environment*: treating clustered map-accuracy samples as independent can understate standard errors
+  by 20-70 %. This is the problem of §5.2 with classical formulas.
+- [Seeing the roads through the trees](https://arxiv.org/abs/2401.06762) (2024): a road model finds 84 % of
+  unoccluded road but 63.5 % of road under tree canopy.
+
 ## 6. Labeling rules
 
 ![The 2026 test window with the CSJ outlines](figures/occlusion_example_v2026.jpg)
@@ -334,8 +384,8 @@ anything", parking included. No cause is recorded, so changing this rule later m
 
 One JSON file per vintage and window under `annotations/occlusion/`, tracked by git and replaced
 atomically. As well as the polygons, row and junction fields and status, each file keeps the centerline
-and width of every row it shows. `data/` is not in git, so without them a lost street snapshot would make
-the labels unusable. The imagery and street fingerprints then only have to trigger the warning. No names
+and width of every row it shows. The street snapshot is tracked by DVC, not git, so without them a clone that cannot
+reach the DVC remote could not use the labels. The imagery and street fingerprints then only have to trigger the warning. No names
 or email addresses are stored.
 
 ## 8. Repeats
@@ -415,7 +465,8 @@ It reads the finished labels and writes two files beside `feature_map.html` in `
 **What the numbers depend on.** Two things besides the labels decide a group's sample:
 
 - Windows skipped for lack of imagery. They are recorded in `annotations/occlusion/unavailable.json`.
-- The pinned street snapshot (`occlusion_labels.streets`), which says which windows hold which roads. It is in
-  neither git nor DVC, so **keep a copy**: a new download may differ. The summary records its SHA-256, and the
-  stage stops with a message if labels exist but the snapshot does not. It is not declared as a DVC dependency,
-  because that would break `dvc repro` on a clone that has no labels.
+- The pinned street snapshot (`occlusion_labels.streets`), which says which windows hold which roads. It is
+  tracked with `dvc add`: get it with `dvc pull`, never by downloading it again, because a new download may
+  differ. Its origin and SHA-256 are in `streets.source.json` beside it. The summary records the SHA-256 too, and
+  the stage stops with a message if labels exist but the snapshot does not. It is not declared as a dependency of
+  the stage, because that would break `dvc repro` on a clone that has not pulled it.

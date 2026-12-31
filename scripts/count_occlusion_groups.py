@@ -62,6 +62,9 @@ def fetch_streets(cfg: OcclusionLabelConfig, streets: dict, output: Path) -> Non
     if output.exists():
         print(f"{output} exists: keeping the pinned snapshot")
         return
+    if output.with_name(output.name + ".dvc").exists():
+        raise SystemExit(f"{output} is tracked by DVC but missing here: get it with `uv run dvc pull {output}.dvc`. "
+                         "A new download may differ from the streets the labels were drawn on")  # fmt: skip
     if not streets["layer_url"]:
         raise SystemExit("streets.layer_url is empty in params.yaml: pin the CSJ Streets layer first")
     pad = query_pad_degrees(cfg.aoi)

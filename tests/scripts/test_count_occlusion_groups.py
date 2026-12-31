@@ -70,6 +70,15 @@ def test_says_how_to_get_the_streets(params):
         cog.main(["--params", str(params)])
 
 
+def test_never_downloads_over_a_snapshot_dvc_tracks(params, tmp_path):
+    """On a clone that has not pulled, a new download would change which windows count."""
+    pointer = tmp_path / "data/occlusion_labels/streets.geojson.dvc"
+    pointer.parent.mkdir(parents=True, exist_ok=True)
+    pointer.write_text("outs: []\n")
+    with pytest.raises(SystemExit, match="dvc pull"):
+        cog.main(["--params", str(params), "--fetch-streets"])
+
+
 def test_repeated_rows_and_windows_to_open():
     narrow, wide = {"width_m": 10.0, "repeat": False}, {"width_m": 20.0, "repeat": False}
     windows = [[narrow, narrow], [], [narrow], *([[narrow, wide]] * 8)]

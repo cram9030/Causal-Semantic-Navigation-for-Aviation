@@ -354,8 +354,17 @@ imagery in batches (the page can do that too). Set `occlusion_labels.width_class
 uv run python scripts/label_occlusion.py --params params.yaml
 ```
 
-Commit `annotations/occlusion/`: labels cannot be regenerated. Keep a copy of the street snapshot
-(`data/occlusion_labels/streets.geojson`) too: it is in neither git nor DVC, and it decides which windows count.
+Commit `annotations/occlusion/`: labels cannot be regenerated. The street snapshot they were drawn on
+(`data/occlusion_labels/streets.geojson`) decides which windows count, so DVC tracks it as a file, not as a stage
+output: `dvc repro` never downloads it again. On a new clone get it with `uv run dvc pull`, not `--fetch-streets`.
+After downloading it for the first time:
+
+```
+uv run dvc add data/occlusion_labels/streets.geojson
+git add data/occlusion_labels/streets.geojson.dvc data/occlusion_labels/streets.source.json
+uv run dvc push data/occlusion_labels/streets.geojson.dvc
+```
+
 `uv run dvc repro summarize_occlusion` writes the
 rates to `out/phase3/features/occlusion_summary.json` and adds the labels to `feature_map.html`.
 

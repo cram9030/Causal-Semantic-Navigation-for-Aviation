@@ -690,9 +690,9 @@ stages:
 
   # Hand-made occlusion labels -> rates per group, and the layer feature_map.html loads
   # from beside it. Kept apart from calibrate_features so that labeling never reruns it.
-  # The pinned street snapshot (occlusion_labels.streets) is read but not a dep: it is in
-  # neither git nor DVC and is never refreshed in place, and as a dep its absence would fail
-  # `dvc repro` on a clone without labels. The summary records its hash.
+  # The pinned street snapshot (occlusion_labels.streets) is read but not a dep: it is tracked
+  # with `dvc add` and never refreshed in place, and as a dep its absence would fail
+  # `dvc repro` on a clone that has not pulled it. The summary records its hash.
   summarize_occlusion:
     cmd: >-
       python scripts/summarize_occlusion.py --params params.yaml
