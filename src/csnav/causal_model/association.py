@@ -37,6 +37,7 @@ from csnav.causal_model.localization import (
     update,
 )
 from csnav.data.street_topology import merge_key, street_runs
+from csnav.geometry.centerline_match import line_middle
 from csnav.geometry.polyline import (
     axial_difference_deg,
     line_foot,
@@ -160,7 +161,7 @@ def _runs(roads: tuple[ExpectedRoad, ...]) -> list[_Run]:
 
 def detection_middle(road: MetricRoad) -> np.ndarray:
     """The point halfway along a detection's centerline, slice ENU meters."""
-    return np.array(LineString(road.polyline_enu).interpolate(0.5, normalized=True).coords[0])
+    return line_middle(road.polyline_enu)
 
 
 @dataclass(frozen=True)

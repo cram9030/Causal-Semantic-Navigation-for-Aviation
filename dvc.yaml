@@ -632,6 +632,7 @@ stages:
       - src/csnav/data/street_topology.py
       - src/csnav/geometry/angles.py
       - src/csnav/geometry/camera.py
+      - src/csnav/geometry/centerline_match.py
       - src/csnav/geometry/fov.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
@@ -649,6 +650,7 @@ stages:
       - src/csnav/segmentation/noise_priors.py
       - src/csnav/segmentation/reference.py
       - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/window_prediction.py
       - src/csnav/segmentation/windows.py
       - src/csnav/trajectory/config.py
       - src/csnav/trajectory/coverage.py
@@ -749,6 +751,145 @@ stages:
       - ${causal_model.output.features_dir}/occlusion_layer.js
     metrics:
       - ${causal_model.output.features_dir}/occlusion_summary.json:
+          cache: false
+
+  # The segmenter over the hand-labeled windows: the only GPU step behind the slice
+  # model's noise values. calibrate_features sees just the dev AOI's handful of windows.
+  # The windows' imagery (occlusion_labels.imagery_dir) and pinned streets are read but are
+  # not deps, for the reason given at summarize_occlusion; the script stops when either is missing.
+  predict_labeled_windows:
+    cmd: >-
+      python scripts/predict_labeled_windows.py --params params.yaml
+      --checkpoint ${segmentation.output.models_dir}/best.pt
+      --out-dir ${causal_model.output.predictions_dir}
+    deps:
+      - scripts/predict_labeled_windows.py
+      - src/csnav/data/arcgis/catalog.py
+      - src/csnav/data/arcgis/client.py
+      - src/csnav/data/arcgis/intersections.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/arcgis/streets.py
+      - src/csnav/data/arcgis/tiles.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/data/ground_truth/rasterize.py
+      - src/csnav/data/imagery.py
+      - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/raster.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/occlusion_labels/config.py
+      - src/csnav/occlusion_labels/project.py
+      - src/csnav/occlusion_labels/rows.py
+      - src/csnav/occlusion_labels/sampler.py
+      - src/csnav/occlusion_labels/statistics.py
+      - src/csnav/occlusion_labels/storage.py
+      - src/csnav/occlusion_labels/tiles.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/dataset.py
+      - src/csnav/segmentation/feature_calibration.py
+      - src/csnav/segmentation/features.py
+      - src/csnav/segmentation/model.py
+      - src/csnav/segmentation/reference.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/window_prediction.py
+      - src/csnav/segmentation/windows.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - ${segmentation.output.models_dir}/best.pt
+      - ${occlusion_labels.labels_dir}
+    params:
+      - causal_model.calibration.tile_overlap
+      - causal_model.calibration.min_vote
+      - causal_model.calibration.min_window_coverage
+      - segmentation.eval
+      - segmentation.split
+      - segmentation.holdout_vintages
+      - occlusion_labels
+      - ground_truth
+    outs:
+      - ${causal_model.output.predictions_dir}
+
+  # Those masks against the CSJ geometry and the labels: raw measurements for the fits of
+  # causal_model.mechanisms. No GPU. The tables are small, so git keeps them.
+  measure_noise:
+    cmd: >-
+      python scripts/measure_noise.py --params params.yaml
+      --predictions ${causal_model.output.predictions_dir}
+      --out-dir ${causal_model.output.noise_dir}
+    deps:
+      - scripts/measure_noise.py
+      - src/csnav/data/arcgis/catalog.py
+      - src/csnav/data/arcgis/client.py
+      - src/csnav/data/arcgis/intersections.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/arcgis/streets.py
+      - src/csnav/data/arcgis/tiles.py
+      - src/csnav/data/ground_truth/labels.py
+      - src/csnav/data/ground_truth/rasterize.py
+      - src/csnav/data/imagery.py
+      - src/csnav/data/street_topology.py
+      - src/csnav/geometry/angles.py
+      - src/csnav/geometry/camera.py
+      - src/csnav/geometry/centerline_match.py
+      - src/csnav/geometry/fov.py
+      - src/csnav/geometry/local_frame.py
+      - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/raster.py
+      - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/vertical.py
+      - src/csnav/occlusion_labels/config.py
+      - src/csnav/occlusion_labels/project.py
+      - src/csnav/occlusion_labels/rows.py
+      - src/csnav/occlusion_labels/sampler.py
+      - src/csnav/occlusion_labels/statistics.py
+      - src/csnav/occlusion_labels/storage.py
+      - src/csnav/occlusion_labels/tiles.py
+      - src/csnav/segmentation/config.py
+      - src/csnav/segmentation/feature_calibration.py
+      - src/csnav/segmentation/feature_errors.py
+      - src/csnav/segmentation/features.py
+      - src/csnav/segmentation/reference.py
+      - src/csnav/segmentation/splits.py
+      - src/csnav/segmentation/window_prediction.py
+      - src/csnav/segmentation/windows.py
+      - src/csnav/trajectory/coverage.py
+      - src/csnav/trajectory/trajectory.py
+      - src/csnav/trajectory/tube.py
+      - src/csnav/trajectory/waypoints.py
+      - ${causal_model.output.predictions_dir}
+      - ${occlusion_labels.labels_dir}
+    params:
+      - causal_model.calibration.piece_min_inside
+      - causal_model.features
+      - segmentation.eval
+      - segmentation.split
+      - segmentation.holdout_vintages
+      - occlusion_labels
+      - ground_truth
+    outs:
+      - ${causal_model.output.noise_dir}/roads.csv:
+          cache: false
+      - ${causal_model.output.noise_dir}/rows.csv:
+          cache: false
+      - ${causal_model.output.noise_dir}/junctions.csv:
+          cache: false
+      - ${causal_model.output.noise_dir}/windows.csv:
+          cache: false
+    metrics:
+      - ${causal_model.output.noise_dir}/noise_summary.json:
           cache: false
 
   # Simulated true tracks + N1 predictions (one Parquet row per slice).
@@ -954,6 +1095,7 @@ stages:
       - src/csnav/data/street_topology.py
       - src/csnav/geometry/angles.py
       - src/csnav/geometry/camera.py
+      - src/csnav/geometry/centerline_match.py
       - src/csnav/geometry/fov.py
       - src/csnav/geometry/frame_change.py
       - src/csnav/geometry/local_frame.py

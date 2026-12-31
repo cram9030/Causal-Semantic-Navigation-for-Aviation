@@ -190,6 +190,8 @@ AOI's measured per-tile sizes):
 | `train_segmentation` | Fine-tune Mask2Former (GPU). | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `evaluate_segmentation`, `build_noise_priors`, `visualize_segmentation` | Score the model on the hold-outs, fit the noise priors, render the report and gallery. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `calibrate_features` | Measure road features on held-out windows against CSJ geometry; writes `feature_map.html`. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
+| `predict_labeled_windows` | Run the segmenter over the hand-labeled windows and save its masks. Needs a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
+| `measure_noise` | Measure those masks against CSJ geometry and the labels, for the slice model's noise values. No GPU; git tracks `out/phase3/noise/`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
 | `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
 | `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 

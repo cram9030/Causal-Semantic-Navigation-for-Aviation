@@ -318,6 +318,42 @@ all cut along their length to about half the road's width or less, with offsets 
 look clean but lie about 2-3 m north of the CSJ line (read off the image). The localization
 noise has to be fitted on such stretches, or P_CA will be too confident.
 
+### 4.4 Measuring the other noise values
+
+**Where.** On the hand-labeled windows, not in `calibrate_features`. That stage covers the 1 km
+dev area: 6 usable windows per vintage, so about 33 measurable roads and 4 matched junctions
+over the two hold-out vintages. The labeled windows are the same two vintages on spatial-test
+ground, about 140 of them, and the occlusion of every row in them is known.
+
+```bash
+uv run dvc repro measure_noise     # runs predict_labeled_windows first, the only GPU step
+```
+
+`predict_labeled_windows` saves the masks (DVC keeps them), so a change to Stage A or to what is
+measured never needs the network again. `measure_noise` writes raw measurements to
+`out/phase3/noise/` (git keeps them), at `native_6cm`:
+
+| Mechanism | Columns to fit it on |
+|---|---|
+| `outcomes`, `piece_rate` | `rows.csv`: each CSJ row's labeled `state`, and `covered_m` of every detection on it; clean or not from `roads.csv` |
+| `localization_sigma_m`, `bearing_sigma_deg` | `roads.csv`: `offset_m`, `bearing_error_deg`, signed, at the detection's middle, where the solver measures |
+| `piece_sigma_m` | the same `offset_m`, for detections that are not clean |
+| `width_rel_sigma` | `width_rel_error`, `width_p75_rel_error` |
+| `center_sigma_m`, `legs_exact`, `junction_detect` | `junctions.csv`: `east_error_m`, `north_error_m`, `legs` and `true_legs`, `status` |
+| `fp_road_per_m2`, `fp_junction_per_m2` | `false_positive` lines over `windows.csv`'s `area_m2` |
+
+- **No rule for "clean" is built in.** The tables hold the numbers `CleanRule` tests, so the fit
+  applies the solver's own rule, and other thresholds can be tried.
+- **Map errors.** `segment_id` names the CSJ road, so one road can be compared across the two
+  vintages: an offset it has in both is the map's, not the segmenter's. Rows the labels mark as
+  drawn in the wrong place carry `mismatch` and `shift_m`.
+- **Uncertainty.** `key` names the window; resample windows, not lines.
+- Lines with `source` `gt` are Stage A on the true mask: the extractor's own error. It is not
+  always zero: Post St has a kink in CSJ that a smooth curve cuts, which reads as 2.6°.
+
+`mechanisms.min_visible_m`, `whole_coverage`, `end_tolerance_m`, `topology_penalty` and
+`width_range_m` stay settings; nothing here measures them.
+
 ## 5. Why roads break at tile edges
 
 **What the screenshot shows.** Mask cuts fall on x = 702, 802, 1004, 1204 and y = 208, 308,
@@ -405,7 +441,7 @@ come from our own mechanism densities and are checked against its samples.
 | 6.1 | `SLICE_DAG`, Mermaid export, README block, `trace_slice` | Done |
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
 | 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
-| 6.4 | `extract_slice_features` rows, mechanism fits, V3 | Needs the rerun |
+| 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measuring code done; needs `dvc repro measure_noise` on the GPU machine |
 | 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
 | 6.6 | Slice inspector and error distributions | Done for single slices (§6) |
 

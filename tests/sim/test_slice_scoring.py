@@ -7,11 +7,11 @@ import math
 import numpy as np
 import pytest
 
+from csnav.geometry.centerline_match import rows_under
 from csnav.sim.segmenters import OccludedSource, OracleSource
 from csnav.sim.slice_scoring import (
     SliceScore,
     rows_right,
-    rows_under,
     score_prediction,
     summarize,
 )

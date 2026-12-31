@@ -11,7 +11,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 
 import numpy as np
-from shapely.geometry import LineString, Point
 
 from csnav.causal_model.association import SliceSolution
 from csnav.causal_model.localization import StateBelief, position_enu, prior_belief
@@ -23,26 +22,8 @@ MUST_NAME_M = 12.0
 MAY_NAME_M = 1.0
 
 
-def rows_under(track_enu: np.ndarray, rows: Mapping[str, Iterable[np.ndarray]]) -> dict[str, float]:
-    """Meters of each CSJ row lying under a detection.
-
-    ``track_enu`` is the detection's centerline projected through the *true*
-    state, ``rows`` the centerline parts of the rows of its true street in the
-    same ENU frame (meters).
-    """
-    track = LineString(track_enu)
-    out = {}
-    for row, parts in rows.items():
-        covered = 0.0
-        for part in parts:
-            ends = [track.project(Point(p)) for p in (part[0], part[-1])]
-            covered += abs(ends[1] - ends[0])
-        out[row] = covered
-    return out
-
-
 def rows_right(answer: Iterable[str], truth: Mapping[str, float]) -> bool:
-    """Whether ``answer`` names every row `rows_under` finds for `MUST_NAME_M`, and none it does not touch."""
+    """Whether ``answer`` names every row `rows_under` (`csnav.geometry.centerline_match`) finds for `MUST_NAME_M`, and none it does not touch."""
     must = {k for k, m in truth.items() if m >= MUST_NAME_M}
     may = {k for k, m in truth.items() if m >= MAY_NAME_M}
     return bool(set(answer)) and must <= set(answer) <= may

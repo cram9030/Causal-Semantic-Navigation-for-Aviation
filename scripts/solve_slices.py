@@ -47,6 +47,7 @@ from csnav.data.ground_truth.labels import PanopticClass
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.data.lidar import DemRaster
 from csnav.data.street_topology import StreetRules
+from csnav.geometry.centerline_match import rows_under
 from csnav.geometry.vertical import (
     Navd88ToWgs84,
     OrthometricGround,
@@ -60,7 +61,6 @@ from csnav.sim.slice_scoring import (
     SliceScore,
     as_row,
     rows_right,
-    rows_under,
     score_prediction,
     score_solution,
     summarize,

@@ -185,6 +185,7 @@ src/csnav/
 │   ├── vertical.py            # NAVD88 -> WGS84 ellipsoidal heights
 │   ├── raster.py              # WGS84 raster pixels -> lon/lat and ENU, ground pixel size
 │   ├── polyline.py            # perpendicular foot, offset, normal, bearing of a centerline (ENU)
+│   ├── centerline_match.py    # a detected centerline laid on a mapped one: its error, the rows under it
 │   ├── frame_change.py        # horizontal rotation between two ENU frames
 │   └── angles.py              # bearing arithmetic
 ├── trajectory/                # T, t_p, x_0, tube, transitions, scenario config, offline manifests
@@ -192,6 +193,7 @@ src/csnav/
 │   ├── splits, dataset, model, train, evaluate, metrics, confusion_matrix, noise_priors
 │   ├── features.py            # N3 Stage A: panoptic mask -> FrameObservation (pixels)
 │   ├── windows.py             # held-out blocks stitched to camera scale, for calibration
+│   ├── window_prediction.py   # the segmenter's masks over a window, and their file
 │   ├── reference.py           # true features from CSJ geometry: the yardstick
 │   ├── feature_errors.py      # Stage A on true and predicted masks, against the reference
 │   └── feature_calibration.py # width records and summary
@@ -428,7 +430,8 @@ Three decisions worth recording here, with the rationale in
 **Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
 built, with DVC stages `calibrate_features`, `simulate_flights`,
 `build_sim_manifests`, `visualize_slices` (V4 at step-5 scope) and
-`solve_slices` (the N4/N5 solver and its slice inspector), and
+`solve_slices` (the N4/N5 solver and its slice inspector), `predict_labeled_windows` and
+`measure_noise` (the segmenter's noise on the hand-labeled windows), and
 `params.yaml`'s `causal_model:` block. Decisions that shape the rest:
 
 - **N3 is split at the predicted state.** Stage A (`segmentation/features.py`)
@@ -507,7 +510,10 @@ gets a row.
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
-| When a detection's CSJ rows count as right | `sim/slice_scoring.py` `rows_under`, `rows_right` | `solve_slices`, solver tests |
+| Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
+| Running the segmenter over a window | `segmentation/window_prediction.py` `predict_window` | `calibrate_features`, `predict_labeled_windows` |
+| Which prediction shows a true road, or is a piece of it | `segmentation/feature_errors.py` `match_predictions` | `calibrate_features`, `measure_noise` |
+| When a detection's CSJ rows count as right | `sim/slice_scoring.py` `rows_right` | `solve_slices`, solver tests |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
@@ -777,6 +783,7 @@ class LabelingProject {
   +labeled(vintage, block, repeat) LabeledWindow
   +repeat_pairs(vintage) List
   +fresh_label(vintage, block) WindowLabel
+  +finished(need_imagery) Iterator
   +changes(label) List
 }
 class occlusion_summary {
@@ -818,7 +825,27 @@ class WindowReference {
 }
 class feature_errors {
   <<module>>
+  +match_predictions(gt_instance, pred_instance, reference, iou_thresh, piece_min_inside) Matches
   +compare_to_reference(key, vintage, source, frame, reference, transform, matches, pieces) Errors
+  +row_sightings(key, vintage, source, frame, reference, transform, matches, pieces) List~RowSighting~
+}
+class centerline_match {
+  <<module>>
+  +line_middle(line_enu) Point
+  +line_error(line_enu, mapped_enu) LineError
+  +rows_under(track_enu, rows) Dict
+}
+class window_prediction {
+  <<module>>
+  +predict_window(model, grid, image, covered, tiles, thresholds, tile_overlap, min_vote) WindowMasks
+}
+class WindowMasks {
+  +Array semantic
+  +Array instance
+  +Dict scores
+  +Array covered
+  +save(path)
+  +load(path) WindowMasks
 }
 class FeatureErrorSummary {
   +add(errors)
@@ -890,6 +917,10 @@ features ..> StitchedPrediction : predicted mask
 feature_errors ..> FrameObservation : scores
 feature_errors ..> WindowReference : against
 feature_errors --> FeatureErrorSummary : accumulates in
+feature_errors ..> centerline_match : offset, bearing, rows (owner)
+window_prediction ..> OverlapPrediction : votes with
+window_prediction ..> StitchedPrediction : or joins tiles with
+window_prediction --> WindowMasks : returns
 FeatureMapBuilder ..> feature_errors : draws
 tracks --> SliceTruth : yields
 tracks ..> predict : runtime N1
@@ -971,7 +1002,6 @@ class trace {
 }
 class slice_scoring {
   <<module>>
-  +rows_under(track_enu, rows) Dict
   +rows_right(answer, truth) bool
   +score_solution(solution, evidence, truth, true_rows) SliceScore
   +summarize(scores) Dict
@@ -1073,6 +1103,7 @@ association --> SliceSolution : N4 and N5
 SliceSolution o-- Hypothesis : most probable first
 trace ..> SliceSolution : writes onto the diagram
 trace ..> SliceDAGSpec : node ids
+association ..> centerline_match : where a detection is measured (owner)
 slice_scoring ..> SliceSolution : against the truth, offline
 SliceInspector ..> SliceDAGSpec : diagram (owner)
 SliceInspector ..> trace : node values

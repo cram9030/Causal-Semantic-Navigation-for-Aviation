@@ -62,7 +62,6 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -85,19 +84,19 @@ from csnav.segmentation.feature_errors import (  # noqa: E402
     IntersectionError,
     RoadError,
     compare_to_reference,
+    match_predictions,
 )
 from csnav.segmentation.features import (  # noqa: E402
     FeatureConfig,
-    containing_instances,
-    match_instances,
+)
+from csnav.segmentation.window_prediction import (  # noqa: E402
+    native_tile_shape,
+    predict_window,
 )
 from csnav.segmentation.windows import (  # noqa: E402
-    OverlapPrediction,
-    StitchedPrediction,
     WindowGroundTruth,
     blank_uncovered,
     count_seam_breaks,
-    crop_origins,
     iter_window_tiles,
     select_windows,
     stitch_tiles,
@@ -243,10 +242,11 @@ def main(argv: list[str] | None = None) -> int:
 def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
     """Stitch one window, run Stage A on its GT (and prediction); ``None`` when its imagery is incomplete."""
     spec = seg.vintages[window.vintage]
-    tiles = list(iter_window_tiles(window, spec.imagery_dir))  # this window's tiles only (~100 at 6 cm/px)
+    # This window's tiles only: ~100 at 6 cm/px.
+    tiles = [(rgb, transform) for _, rgb, transform in iter_window_tiles(window, spec.imagery_dir)]
     if not tiles:
         return None
-    grid, image, covered = stitch_tiles(window.bounds, [(rgb, transform) for _, rgb, transform in tiles])
+    grid, image, covered = stitch_tiles(window.bounds, tiles)
     coverage = float(covered.mean())
     if coverage < cal_cfg.min_window_coverage:
         logger.warning("skipping %s: imagery covers %.1f%% < min_window_coverage %.1f%%",
@@ -263,41 +263,20 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
 
     prediction, seams = None, {}
     if model is not None:
-        _, rgb, transform = tiles[0]  # a native tile's size on the window grid: what the model was trained on
-        tile_shape = (round(rgb.shape[0] * transform.e / grid.transform.e),
-                      round(rgb.shape[1] * transform.a / grid.transform.a))  # fmt: skip
-        if cal_cfg.tile_overlap > 0:
-            stitched = OverlapPrediction(grid.shape, cal_cfg.min_vote)
-            rows, cols = (crop_origins(n, size, cal_cfg.tile_overlap) for n, size in zip(grid.shape, tile_shape))
-            crops = [((r, c), image[r : r + tile_shape[0], c : c + tile_shape[1]]) for r in rows for c in cols]
-        else:
-            stitched = StitchedPrediction(grid)
-            crops = [((transform,), rgb) for _, rgb, transform in tiles]
-        batch = max(1, seg.eval.batch_size)
-        for i in range(0, len(crops), batch):
-            chunk = crops[i : i + batch]
-            preds = model.infer([rgb for _, rgb in chunk], seg.eval.score_thresh, seg.eval.mask_thresh,
-                                seg.eval.overlap_thresh)  # fmt: skip
-            for (where, _), pred in zip(chunk, preds):
-                stitched.add(*where, pred.semantic, pred.instance, dict(pred.scores or {}))
-        semantic, instance, scores = stitched.finish()
-        semantic = np.where(covered, semantic, 0).astype(semantic.dtype)
-        instance = np.where(covered, instance, 0).astype(instance.dtype)
+        masks = predict_window(model, grid, image, covered, tiles, seg.eval, cal_cfg.tile_overlap, cal_cfg.min_vote)
+        semantic, instance, scores = masks.semantic, masks.instance, masks.scores
         pred_frame, pred_records = prediction_width_records(
             meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
         )
         pred_frame, _ = drop_cut_intersections(pred_frame, label.transform, reference)
-        matches = {pid: gid for pid, (gid, _) in match_instances(label.instance, instance, seg.eval.iou_thresh).items()}
-        pieces = {}
-        if cal_cfg.piece_min_inside is not None:
-            roads = {r.instance_id for r in reference.roads}
-            inside = containing_instances(label.instance, instance, cal_cfg.piece_min_inside)
-            pieces = {r.instance_id: inside[r.instance_id][0] for r in pred_frame.roads
-                      if r.instance_id not in matches and inside.get(r.instance_id, (0,))[0] in roads}  # fmt: skip
+        matches, on_road = match_predictions(label.instance, instance, reference, seg.eval.iou_thresh, cal_cfg.piece_min_inside)
+        shown = {r.instance_id for r in pred_frame.roads}
+        pieces = {pid: gid for pid, gid in on_road.items() if pid in shown}
         scored.append(compare_to_reference(meta.key, meta.vintage, "pred", pred_frame, reference, label.transform, matches,
                                            pieces))  # fmt: skip
         prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores, pieces)
         road = int(PanopticClass.ROAD)
+        tile_shape = native_tile_shape(grid, tiles[0])
         spacing = tuple(n / max(round(n / size), 1) for n, size in zip(grid.shape, tile_shape))  # exact, not whole pixels
         seams = count_seam_breaks(label.semantic == road, semantic == road, spacing)
     return meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored, seams
