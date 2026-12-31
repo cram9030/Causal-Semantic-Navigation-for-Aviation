@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import replace
 from itertools import product
@@ -13,7 +14,7 @@ import yaml
 from scipy.stats import norm
 
 from csnav.causal_model.association import is_clean, solve_slice
-from csnav.causal_model.config import CleanRule, Mechanisms, SolverConfig
+from csnav.causal_model.config import OCCLUSION_STATES, CleanRule, Mechanisms, SolverConfig
 from csnav.causal_model.localization import (
     Measurement,
     StateBelief,
@@ -23,6 +24,7 @@ from csnav.causal_model.localization import (
     prior_belief,
 )
 from csnav.geometry.camera import Attitude
+from csnav.occlusion_labels.config import width_class
 from csnav.scene_graph.expected import ExpectedFeatures
 from csnav.scene_graph.metric import MetricObservation, MetricRoad
 from csnav.scene_graph.slice_builder import Candidates, SliceEvidence
@@ -31,6 +33,7 @@ from csnav.trajectory.manifest import ManifestLandmark
 from tests.causal_model.scenes import make_scene
 from tests.scene_graph.conftest import CAM, GROUND_M, TUBE_M, prediction, waypoint
 
+REPO = Path(__file__).resolve().parents[2]
 MECH = Mechanisms()
 MODES = ("joint", "two_stage")
 
@@ -131,7 +134,7 @@ def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict]
                 seen = length[name][keep] >= mech.min_visible_m
                 outcome = mech.outcomes[state][1 if name in taken else 2]
                 p = outcome * math.exp(-mech.piece_rate[state])
-                w *= mech.occlusion_prior[state] * np.where(seen, p, 1e-9 if name in taken else 1.0)
+                w *= mech.occlusion_rates(ROWS[name][2])[states.index(state)] * np.where(seen, p, 1e-9 if name in taken else 1.0)
                 rate[name] = np.where(seen, mech.piece_rate[state], 0.0)
             for d, r in zip(dets, ids):
                 if not r:
@@ -169,7 +172,7 @@ def test_an_occluded_road_settles_the_ids_and_never_moves_the_state():
     assert set(with_pieces.pieces) == {3, 4}
     # Its hidden state is solved for: two pieces and no clean stretch is what "partial" looks like.
     assert with_pieces.occlusion["O"].partial > 0.9 > without.occlusion["O"].partial
-    assert without.occlusion["O"].hidden + without.occlusion["O"].partial > 0.9
+    assert without.occlusion["O"].clear < 0.5 * MECH.occlusion_rates(ROWS["O"][2])[0]  # nothing seen of it
 
 
 def test_occluded_roads_setting():
@@ -248,7 +251,23 @@ def test_settings_refuse_mistakes():
         with pytest.raises(ValueError):
             SolverConfig.from_dict(bad)
     with pytest.raises(ValueError):
-        Mechanisms.from_dict({"occlusion_prior": {"clear": 0.5, "partial": 0.1, "hidden": 0.1}})
+        Mechanisms.from_dict({"occlusion_prior": [{"below_m": None, "clear": 0.5, "partial": 0.1, "hidden": 0.1}]})
+    even = {"clear": 0.5, "partial": 0.3, "hidden": 0.2}
+    for edges in ([], [10.0], [None, 10.0], [12.0, 10.0, None]):
+        with pytest.raises(ValueError):
+            Mechanisms.from_dict({"occlusion_prior": [{"below_m": e, **even} for e in edges]})
+
+
+def test_occlusion_prior_is_the_hand_labeled_rates():
+    """``params.yaml``'s prior is copied by hand from the summary of the labels; new labels must reach the solver."""
+    params = yaml.safe_load((REPO / "params.yaml").read_text(encoding="utf-8"))
+    summary = json.loads((REPO / "out/phase3/features/occlusion_summary.json").read_text(encoding="utf-8"))
+    mech, edges = Mechanisms.from_dict(params["causal_model"]["mechanisms"]), summary["width_class_edges_m"]
+    assert [c.below_m for c in mech.occlusion_prior] == [*edges, None]
+    for width in (6.0, float("nan"), *edges, 25.0):  # a width on an edge belongs to the wider class
+        group = summary["pooled"][width_class(6.0 if math.isnan(width) else width, tuple(edges))]
+        rates = [group["rates"][state]["mean"] for state in OCCLUSION_STATES]
+        np.testing.assert_allclose(mech.occlusion_rates(width), rates, atol=0.0101)
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -267,6 +286,6 @@ def test_simulated_slice(grid_streets, grid_manifest, mode, broken):
 
 
 def test_params_yaml_settings_load():
-    raw = yaml.safe_load((Path(__file__).resolve().parents[2] / "params.yaml").read_text(encoding="utf-8"))["causal_model"]
+    raw = yaml.safe_load((REPO / "params.yaml").read_text(encoding="utf-8"))["causal_model"]
     assert SolverConfig.from_dict(raw["solver"]).mode in MODES
     assert Mechanisms.from_dict(raw["mechanisms"]) == Mechanisms()

@@ -211,7 +211,7 @@ class _Problem:
         self.obs_junctions: list[MetricIntersection] = [q for q in evidence.observation.intersections if not q.cut]
         self.middles = np.array([detection_middle(r) for r in self.dets]).reshape(-1, 2)
         self.rates = np.array([0.0 if config.occluded_roads == "ignore" else mech.piece_rate[o] for o in OCCLUSION_STATES])
-        self.state_prior = np.array([mech.occlusion_prior[o] for o in OCCLUSION_STATES])
+        self.state_prior = np.array([mech.occlusion_rates(r.width_m) for r in self.roads]).reshape(-1, 3)  # (rows, states)
         self.outcomes = np.array([mech.outcomes[o] for o in OCCLUSION_STATES])  # (states, outcomes)
         # An unmatched road detection's bearing (deg) and width (m) are uniform.
         self.log_uniform = -math.log(180.0) - math.log(mech.width_range_m[1] - mech.width_range_m[0])
@@ -388,7 +388,8 @@ def _search(p: _Problem) -> list[_Partial]:
                         found.append(match)
         options.append(found)
 
-    shown = math.log(p.state_prior @ (p.outcomes[:, 0] + p.outcomes[:, 1])) - math.log(p.state_prior @ p.outcomes[:, 2])
+    p_none = p.state_prior @ p.outcomes[:, 2]
+    shown = np.log((1.0 - p_none) / p_none)  # per row: seen against not seen
     beam = [_Partial(0.0, p.prior)]
     gate2 = chi2.ppf(p.config.gate_probability, 2)
     for q, obs in enumerate(p.obs_junctions):
@@ -410,15 +411,15 @@ def _search(p: _Problem) -> list[_Partial]:
     for i, det in enumerate(p.dets):
         near = norm.pdf(p.row_distance(i, nodes), 0.0, mech.piece_sigma_m) if p.roads else np.zeros((len(nodes), 0))
         row_length = p.sample_weight.sum(axis=0)
-        mean_rate = float(p.state_prior @ p.rates)
-        pool = math.log(mech.fp_road_per_m2 + mean_rate * float(weights @ (near / np.maximum(row_length, 1.0)).sum(axis=1)))
+        mean_rate = p.state_prior @ p.rates
+        pool = math.log(mech.fp_road_per_m2 + float(weights @ (near / np.maximum(row_length, 1.0)) @ mean_rate))
         grown = [_Partial(b.score + pool + p.log_uniform, b.belief, b.matches, b.junctions) for b in beam]
         for match in options[i]:
             fit, run = fits[i, match.run], p.runs[match.run]
             rows = run.rows[match.first : match.last + 1]
             window = p.window(match, fit)
             size = max(run.edges[match.last, 1] - run.edges[match.first, 0], det.length_m)
-            fixed = fit.log_fixed - math.log(size) + len(rows) * shown
+            fixed = fit.log_fixed - math.log(size) + float(shown[list(rows)].sum())
             for b in beam:
                 if _overlaps(p, fits, match, b.matches):
                     continue

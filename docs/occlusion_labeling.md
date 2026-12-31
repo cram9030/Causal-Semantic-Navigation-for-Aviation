@@ -1,8 +1,9 @@
 # Labeling road occlusion by hand
 
 **Status (2026-12-30).** All four steps are built and tested: sampling, statistics and imagery fetching
-(1-2), the labeling page (3, §10), the summary stage and the feature-map layer (4, §11). Labeling is under way;
-setting the causal model's prior from the summary has not started.
+(1-2), the labeling page (3, §10), the summary stage and the feature-map layer (4, §11). The pooled rates are
+the causal model's occlusion prior ([`phase3_n4_design.md`](phase3_n4_design.md) §4.2). They are copied into
+`params.yaml` by hand; `tests/causal_model/test_association.py` fails when the summary moves away from them.
 
 | Module (`src/csnav/occlusion_labels/`) | Holds |
 |---|---|
@@ -17,7 +18,7 @@ setting the causal model's prior from the summary has not started.
 | `server.py` | the page's local JSON API; the page itself is `viz/occlusion_labeler.py` |
 
 **Purpose.** The slice causal model gives every CSJ row in view (one record of CSJ Streets, keyed by
-`OBJECTID`) a hidden occlusion state: `clear`, `partial` or `hidden`. Its prior is set by hand today.
+`OBJECTID`) a hidden occlusion state: `clear`, `partial` or `hidden`. Its prior is measured here.
 Neither the ground truth (drawn from CSJ geometry, blind to trees) nor the segmenter (a hidden road
 and a missed one look the same) can supply it. A person looking at the image can.
 

@@ -1144,8 +1144,8 @@ up in V3 and V6; acting on that is deferred (§13).
 
 **Occlusion rates are hand-labeled, not simulated.** Neither the CSJ labels nor the segmenter can say how
 often a road is covered, so a person labels it on held-out windows: [`occlusion_labeling.md`](occlusion_labeling.md),
-stage `summarize_occlusion`. The rates are at native resolution (`native_6cm`), and no mechanism uses them
-yet.
+stage `summarize_occlusion`. The rates are at native resolution (`native_6cm`). They are N4's occlusion prior, by road width
+([`phase3_n4_design.md`](phase3_n4_design.md) §4.2).
 
 ---
 

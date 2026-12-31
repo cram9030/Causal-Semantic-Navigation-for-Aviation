@@ -990,10 +990,17 @@ class SolverConfig {
   +CleanRule clean
 }
 class Mechanisms {
-  +Dict occlusion_prior
+  +OcclusionClass[] occlusion_prior
   +Dict outcomes
   +Dict piece_rate
   +float localization_sigma_m
+  +occlusion_rates(width_m)
+}
+class OcclusionClass {
+  +float below_m
+  +float clear
+  +float partial
+  +float hidden
 }
 class association {
   <<module>>
@@ -1058,6 +1065,7 @@ GCMFitter ..> NoisePriors : detection priors
 GCMFitter --> Mechanisms : fits
 association ..> SliceBuilder : its SliceEvidence
 association ..> Mechanisms : probabilities
+Mechanisms --> OcclusionClass : by road width
 association ..> SolverConfig : algorithm
 association ..> street_topology : rows that look like one road
 association ..> localization : position for a set of IDs

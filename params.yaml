@@ -389,10 +389,16 @@ causal_model:
     beam_width: 100             # partial sets of IDs kept while searching
     max_hypotheses: 30          # complete sets scored in full
 
-  # PROVISIONAL, hand-set: replaced by fits after calibrate_features is rerun.
+  # PROVISIONAL, hand-set, except occlusion_prior: replaced by fits after calibrate_features is rerun.
   mechanisms:
-    # Occlusion is a hidden state of every CSJ row in view.
-    occlusion_prior: {clear: 0.6, partial: 0.25, hidden: 0.15}
+    # Occlusion is a hidden state of every CSJ row in view. Its prior is measured: the pooled rates of
+    # summarize_occlusion's occlusion_summary.json, by recorded curb-to-curb width (m), native_6cm.
+    # Copied by hand; a test fails when the summary moves away from it. below_m follows
+    # occlusion_labels.width_class_edges_m.
+    occlusion_prior:
+      - {below_m: 12.5, clear: 0.42, partial: 0.57, hidden: 0.01}
+      - {below_m: 18.5, clear: 0.41, partial: 0.56, hidden: 0.03}
+      - {below_m: null, clear: 0.73, partial: 0.26, hidden: 0.01}
     outcomes:                   # P(seen whole, a clean stretch, no clean detection | state)
       clear: [0.90, 0.07, 0.03]
       partial: [0.10, 0.45, 0.45]

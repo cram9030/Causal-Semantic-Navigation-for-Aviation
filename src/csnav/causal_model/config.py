@@ -90,8 +90,31 @@ class SolverConfig:
         return cls(**raw)
 
 
-def _default_occlusion_prior() -> dict[str, float]:
-    return {"clear": 0.6, "partial": 0.25, "hidden": 0.15}
+@dataclass(frozen=True)
+class OcclusionClass:
+    """P(state) for the CSJ rows whose recorded width is below ``below_m`` (meters; ``None``: every wider row)."""
+
+    below_m: float | None
+    clear: float
+    partial: float
+    hidden: float
+
+    def __post_init__(self) -> None:
+        if min(self.rates) <= 0.0 or not math.isclose(sum(self.rates), 1.0, abs_tol=1e-9):
+            raise ValueError(f"an occlusion_prior class needs positive rates summing to 1, got {self.rates}")
+
+    @property
+    def rates(self) -> tuple[float, float, float]:
+        """In `OCCLUSION_STATES` order."""
+        return self.clear, self.partial, self.hidden
+
+
+def _default_occlusion_prior() -> tuple[OcclusionClass, ...]:
+    return (
+        OcclusionClass(12.5, 0.42, 0.57, 0.01),
+        OcclusionClass(18.5, 0.41, 0.56, 0.03),
+        OcclusionClass(None, 0.73, 0.26, 0.01),
+    )
 
 
 def _default_outcomes() -> dict[str, tuple[float, float, float]]:
@@ -104,10 +127,11 @@ def _default_piece_rate() -> dict[str, float]:
 
 @dataclass(frozen=True)
 class Mechanisms:
-    """Parameters of the slice model's mechanisms. **Not fitted yet**: provisional until the fitting step.
+    """Parameters of the slice model's mechanisms. Only ``occlusion_prior`` is measured; the rest is provisional.
 
     Occlusion is a hidden state of every CSJ row in view: ``occlusion_prior``
-    is P(state), ``outcomes`` P(`OUTCOMES` | state), ``piece_rate`` the mean
+    is P(state) by road width, narrowest class first, from the hand labels
+    (`docs/occlusion_labeling.md`, both hold-out vintages pooled); ``outcomes`` P(`OUTCOMES` | state), ``piece_rate`` the mean
     number of pieces a row in that state breaks into. The 3 % of ``clear`` rows
     with outcome ``none`` is label noise: a visible road the network missed.
 
@@ -124,7 +148,7 @@ class Mechanisms:
     ``end_tolerance_m`` is how far a detection may run past a row's end.
     """
 
-    occlusion_prior: dict[str, float] = field(default_factory=_default_occlusion_prior)
+    occlusion_prior: tuple[OcclusionClass, ...] = field(default_factory=_default_occlusion_prior)
     outcomes: dict[str, tuple[float, float, float]] = field(default_factory=_default_outcomes)
     piece_rate: dict[str, float] = field(default_factory=_default_piece_rate)
     localization_sigma_m: float = 1.0
@@ -143,21 +167,34 @@ class Mechanisms:
     end_tolerance_m: float = 6.0
 
     def __post_init__(self) -> None:
-        for name in ("occlusion_prior", "outcomes", "piece_rate"):
+        for name in ("outcomes", "piece_rate"):
             if set(getattr(self, name)) != set(OCCLUSION_STATES):
                 raise ValueError(f"{name} needs exactly the states {OCCLUSION_STATES}")
-        if not math.isclose(sum(self.occlusion_prior.values()), 1.0, abs_tol=1e-9):
-            raise ValueError("occlusion_prior must sum to 1")
+        edges = [c.below_m for c in self.occlusion_prior]
+        if not edges or edges[-1] is not None or None in edges[:-1] or sorted(set(edges[:-1])) != edges[:-1]:
+            raise ValueError("occlusion_prior needs classes of increasing below_m, the last one null")
         for state, row in self.outcomes.items():
             if len(row) != len(OUTCOMES) or min(row) <= 0.0 or not math.isclose(sum(row), 1.0, abs_tol=1e-9):
                 raise ValueError(f"outcomes[{state!r}] must be {len(OUTCOMES)} positive probabilities summing to 1")
         if min(self.piece_rate.values()) <= 0.0:
             raise ValueError("piece_rate values must be > 0")
 
+    def occlusion_rates(self, width_m: float) -> tuple[float, float, float]:
+        """P(state) of a CSJ row of recorded width ``width_m`` (meters), in `OCCLUSION_STATES` order.
+
+        A row without a recorded width (nan) counts as narrow, as the label builder's default width does.
+        """
+        for c in self.occlusion_prior[:-1]:
+            if math.isnan(width_m) or width_m < c.below_m:
+                return c.rates
+        return self.occlusion_prior[-1].rates
+
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any] | None) -> Mechanisms:
         """From ``params.yaml`` ``causal_model.mechanisms``."""
         raw = _checked(cls, raw)
+        if "occlusion_prior" in raw:
+            raw["occlusion_prior"] = tuple(OcclusionClass(**_checked(OcclusionClass, c)) for c in raw["occlusion_prior"])
         if "outcomes" in raw:
             raw["outcomes"] = {k: tuple(v) for k, v in raw["outcomes"].items()}
         if "width_range_m" in raw:

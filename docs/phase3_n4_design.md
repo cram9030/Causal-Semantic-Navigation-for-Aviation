@@ -224,8 +224,8 @@ two pieces):
 
 | | P(right IDs), pieces ignored or absent | P(right IDs), with the pieces | P(third road is `partial`) |
 |---|---|---|---|
-| `joint` | 0.50 | **0.97** | 0.93 |
-| `two_stage` | 0.50 | 0.49 | 0.50 |
+| `joint` | 0.50 | **0.99** | 0.99 |
+| `two_stage` | 0.50 | 0.50 | 0.93 |
 
 An occluded road helps only if its pieces are compared with the position the *other* roads
 imply. `two_stage` compares them with the prediction, which is uncertain by tens of meters.
@@ -247,7 +247,41 @@ widths, no junction detections, prediction off by up to 58 m; 5 slices per row):
   scene looks the same from both places, so no solver can fix it.
 - A slice takes 1 to 7 s here in Python, slightly less for `joint`. That is not real time.
 
-### 4.2 "Clean", and the setting that controls it
+### 4.2 The occlusion prior
+
+P(state) of a CSJ row is measured, by recorded curb-to-curb width: the pooled rates of
+`occlusion_summary.json` ([`occlusion_labeling.md`](occlusion_labeling.md)), copied into
+`causal_model.mechanisms.occlusion_prior`. A test fails when the two differ, so new labels
+cannot be forgotten. A row with no recorded width counts as narrow.
+
+| Recorded width | clear | partial | hidden |
+|---|---|---|---|
+| under 12.5 m | 0.42 | 0.57 | 0.01 |
+| 12.5 to 18.5 m | 0.41 | 0.56 | 0.03 |
+| 18.5 m and up | 0.73 | 0.26 | 0.01 |
+| *before, every width* | *0.60* | *0.25* | *0.15* |
+
+**What it changed** (same slices, before and after):
+
+| | Before | After |
+|---|---|---|
+| 72 simulated slices (24 each with none, half and all roads broken up), `joint`: detections given the right rows | 453 of 453 | 453 of 453 |
+| The same, `two_stage` | 359 of 453 | 357 of 453 |
+| 36 slices over real tiles (12 each), both algorithms: IDs right | 45 of 45 | 45 of 45 |
+| Median position error of every group above | | the same |
+| Toy scene, third road leaves no detection at all | 77 % hidden, 14 % partial | 12 % hidden, 73 % partial |
+
+So the answers do not depend on this prior in these scenes; the reported occlusion does.
+
+**The states and the outcomes do not yet mean the same thing.** `outcomes` and `piece_rate`
+are still set by hand, for a partial road that is badly broken up: seen whole 10 % of the
+time, not at all 45 %. The labels call 15 to 75 % covered `partial`, which includes a street
+whose only cover is parked cars. The network may well see those whole. Until P(seen | state) is
+measured by running it on the labeled windows, the solver probably finds missing roads too
+easy to explain. With 4 hidden rows among about 470, the labels cannot supply `hidden`'s
+outcomes; those stay set by hand.
+
+### 4.3 "Clean", and the setting that controls it
 
 A detection is **clean** for a row when all of these hold. All but the width check use
 numbers Stage A already reports.
@@ -372,7 +406,7 @@ come from our own mechanism densities and are checked against its samples.
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
 | 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
 | 6.4 | `extract_slice_features` rows, mechanism fits, V3 | Needs the rerun |
-| 6.5 | The solver, `joint` and `two_stage` | Done, with hand-set mechanisms. Integrity flag to do |
+| 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
 | 6.6 | Slice inspector and error distributions | Done for single slices (§6) |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
