@@ -13,7 +13,32 @@ dist/
 /data/occlusion_labels/*
 !/data/occlusion_labels/*.dvc
 !/data/occlusion_labels/streets.source.json
-out/
+/out/*
+# Small result files (`cache: false` in dvc.yaml): DVC keeps only their hash, so git keeps the file.
+# A parent directory must be let through before a file in it can be.
+!/data/phase3/
+/data/phase3/*
+!/data/phase3/sim/
+/data/phase3/sim/*
+!/data/phase3/sim/tracks_summary.json
+!/out/segmentation/
+/out/segmentation/*
+!/out/segmentation/split_metrics.json
+!/out/segmentation/train/
+/out/segmentation/train/*
+!/out/segmentation/train/train_metrics.json
+!/out/segmentation/train/train_log.csv
+!/out/segmentation/eval/
+/out/segmentation/eval/*
+!/out/segmentation/eval/eval_metrics.json
+!/out/segmentation/eval/eval_summary.json
+!/out/phase3/
+/out/phase3/*
+!/out/phase3/features/
+/out/phase3/features/*
+!/out/phase3/features/width_summary.json
+!/out/phase3/features/occlusion_summary.json
+!/out/phase3/features/slice_view_summary.json
 *.tif
 *.tiff
 .DS_Store
