@@ -449,19 +449,24 @@ causal_model:
   # slice's causal diagram. Bounded: tracks are streamed and reading stops at
   # max_slices. chain: each slice starts from the previous slice's answer (the
   # filter loop); false = from the simulator's stored prediction, which starts
-  # from the previous true state. segmenter as in slice_view. occlusion cuts tree crowns out of
-  # that share of the roads in each frame (0 = none). compare_modes also runs
-  # the solver mode that solver.mode does not select.
+  # from the previous true state. compare_modes also runs the solver mode that
+  # solver.mode does not select.
+  # segmenter:
+  #   mask2former   the trained network's masks on imagery_dir, which must be a
+  #                 hold-out vintage (stage predict_flight_masks)
+  #   oracle        synthetic: drawn from the street map without error, to tell
+  #                 the solver's errors from the network's
+  #   noisy_oracle  synthetic: the same with random misses and false detections
+  #                 (seed)
   solve_slices:
     tracks: [0, 1, 2]
     every_n_slices: 1
     max_slices: 72
     chain: true
-    segmenter: oracle
+    segmenter: mask2former
     seed: 0
-    occlusion: {broken_share: 0.5, crowns: 5, crown_radius_m: 6.0}
     compare_modes: false
-    imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+    imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
     image_px: 640
 
   # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
@@ -535,6 +540,7 @@ causal_model:
     predictions_dir: data/phase3/labeled_windows  # masks over the hand-labeled windows
     noise_dir: out/phase3/noise
     sim_dir: data/phase3/sim
+    flight_masks_dir: data/phase3/flight_masks  # the network's masks for the frames solve_slices solves
 
 # Hand-labeled road occlusion (docs/occlusion_labeling.md): how often a CSJ row
 # is clear, partly covered or hidden, for the slice SCM's occlusion prior.

@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rasterio
+import yaml
 from pyproj import CRS, Transformer
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
@@ -189,9 +190,12 @@ def test_simulated_flight_over_real_pixels(real_project, review_dir, monkeypatch
 
 @needs_grid
 def test_solved_slices_over_real_pixels(real_project, review_dir, monkeypatch):
-    """simulate_flights -> build_sim_manifests -> solve_slices on the real streets, with trees over half the roads."""
+    """simulate_flights -> build_sim_manifests -> solve_slices on the real streets, with masks that make no error."""
     root, out = real_project, review_dir / "solved"
-    params = ("--params", root / "params.yaml")
+    raw = yaml.safe_load((root / "params.yaml").read_text(encoding="utf-8"))
+    raw["causal_model"]["solve_slices"]["segmenter"] = "oracle"
+    (root / "oracle.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    params = ("--params", root / "oracle.yaml")
     run_script(monkeypatch, "simulate_flights", *params, "--output", root / "sim/tracks.parquet")
     run_script(monkeypatch, "build_sim_manifests", *params, "--output", root / "sim/manifests.json")
     run_script(monkeypatch, "solve_slices", *params, "--page", out / "inspector.html", "--errors", out / "errors.csv",
@@ -209,6 +213,23 @@ def test_solved_slices_over_real_pixels(real_project, review_dir, monkeypatch):
     assert sum(1 for _ in (out / "traces.jsonl").open()) == 12 * 4
     page = (out / "inspector.html").read_text(encoding="utf-8")
     assert page.count("data:image/jpeg;base64,") == 12
+
+
+@needs_grid
+def test_the_network_flies(segmented, review_dir, monkeypatch):
+    """... -> predict_flight_masks -> solve_slices with a network's own masks. This one is barely trained, so only
+    that every slice is solved and shown is checked, not how well."""
+    root, out = segmented, review_dir / "network"
+    params = ("--params", root / "params.yaml")
+    run_script(monkeypatch, "simulate_flights", *params, "--output", root / "sim/tracks.parquet")
+    run_script(monkeypatch, "build_sim_manifests", *params, "--output", root / "sim/manifests.json")
+    run_script(monkeypatch, "predict_flight_masks", *params, "--checkpoint", root / "models/best.pt", "--out-dir", root / "flight_masks")
+    assert len(list((root / "flight_masks").glob("track_*/slice_*.npz"))) == 12
+    run_script(monkeypatch, "solve_slices", *params, "--page", out / "inspector.html", "--summary", out / "summary.json")
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["segmenter"] == "mask2former" and 0.0 <= summary["trained_ground_share_mean"] <= 1.0
+    assert all(run["updated"]["slices"] == 12 for run in summary["runs"].values())
+    assert "SYNTHETIC" not in (out / "inspector.html").read_text(encoding="utf-8")
 
 
 def test_camera_frame_shows_the_pixels_under_it(window_bounds):

@@ -2,7 +2,7 @@
 """Solve simulated slices (N1-N5) and show the errors, slice by slice (Phase 3 plan §8: V1, V8, V11).
 
 For each selected slice of ``causal_model.sim``'s tracks: render the frame at
-the true state, segment it once, and solve it in every *run*: each noise set of
+the true state, take its masks, and solve it in every *run*: each noise set of
 ``causal_model.noise_sets.use``, with the solver of ``causal_model.solver``.
 With ``chain`` a run is a filter loop (`csnav.causal_model.filter_loop`): each
 slice's prediction starts from that run's own previous answer. Without it every
@@ -15,8 +15,10 @@ slice starts from the simulator's stored prediction. It writes:
 * ``--summary``: JSON metrics.
 
 ``causal_model.solve_slices`` selects the slices (tracks are streamed and
-reading stops at ``max_slices``), the segmentation source, and how much
-occlusion to add. ``compare_modes`` adds runs with the solver mode that
+reading stops at ``max_slices``) and the segmentation source: ``mask2former``,
+the trained network's masks from ``scripts/predict_flight_masks.py``, or a
+synthetic one (``oracle``, ``noisy_oracle``) to test the solver on its own.
+``compare_modes`` adds runs with the solver mode that
 ``causal_model.solver.mode`` does not select.
 
 Example::
@@ -31,7 +33,7 @@ import csv
 import json
 import logging
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import fields, replace
 from pathlib import Path
 
@@ -56,8 +58,9 @@ from csnav.geometry.vertical import (
 )
 from csnav.scene_graph.slice_builder import SliceBuilder
 from csnav.segmentation.features import FeatureConfig
-from csnav.sim.frames import StreetIndex, TileMosaic
-from csnav.sim.segmenters import NoisyOracleSource, OccludedSource, OracleSource
+from csnav.sim.flight_masks import FrameMasks, SavedMasks, selected_slices
+from csnav.sim.frames import CameraView, StreetIndex, TileMosaic, camera_view
+from csnav.sim.segmenters import NoisyOracleSource, OracleSource, SegmentationSource
 from csnav.sim.slice_scoring import (
     SliceScore,
     as_row,
@@ -66,7 +69,7 @@ from csnav.sim.slice_scoring import (
     score_solution,
     summarize,
 )
-from csnav.sim.track_io import StoredSlice, read_tracks
+from csnav.sim.track_io import StoredSlice
 from csnav.trajectory.config import load_scenario
 from csnav.trajectory.manifest import ManifestBundle
 from csnav.viz.slice_inspector import RunView, SliceInspector, frame_rgb
@@ -79,27 +82,35 @@ from csnav.viz.slice_view import (
 
 logger = logging.getLogger("solve_slices")
 
-KEYS = {"tracks", "every_n_slices", "max_slices", "segmenter", "seed", "occlusion", "compare_modes", "chain", "imagery_dir", "image_px"}
+KEYS = {"tracks", "every_n_slices", "max_slices", "segmenter", "seed", "compare_modes", "chain", "imagery_dir", "image_px"}
 MODES = ("joint", "two_stage")
 
 
-def _segmenter(settings: dict, raw: dict, root: Path):
-    name, seed = settings.get("segmenter", "oracle"), int(settings.get("seed", 0))
+#: What the page says about each segmentation source.
+SOURCES = {
+    "mask2former": "The masks are the trained network's output on held-out imagery of {imagery}.",
+    "oracle": "SYNTHETIC MASKS: drawn from the CSJ street map, as if a network made no error. They test the solver, not the system.",
+    "noisy_oracle": "SYNTHETIC MASKS: drawn from the CSJ street map, with random misses and false detections. They test the solver, not the system.",
+}
+
+
+def _segmenter(settings: Mapping, raw: dict, root: Path) -> Callable[[StoredSlice, CameraView], SegmentationSource]:
+    """What gives each slice its masks: the network's saved ones, or a synthetic source."""
+    name, cm, seg = settings.get("segmenter", "mask2former"), raw["causal_model"], raw["segmentation"]
+    if name == "mask2former":
+        directory = root / cm["output"]["flight_masks_dir"]
+        iou, inside = float(seg["eval"]["iou_thresh"]), cm["calibration"]["piece_min_inside"]
+        return lambda stored, view: SavedMasks(FrameMasks.load(FrameMasks.path(directory, stored), view), iou, inside)
     if name == "oracle":
-        source = OracleSource()
+        source: SegmentationSource = OracleSource()
     elif name == "noisy_oracle":
         from csnav.segmentation.noise_priors import NoisePriors
 
-        priors = NoisePriors.load(root / raw["segmentation"]["output"]["priors"])
-        source = NoisyOracleSource.from_noise_priors(priors, seed=seed)
+        priors = NoisePriors.load(root / seg["output"]["priors"])
+        source = NoisyOracleSource.from_noise_priors(priors, seed=int(settings.get("seed", 0)))
     else:
-        raise ValueError(f"unknown causal_model.solve_slices.segmenter {name!r} (oracle or noisy_oracle)")
-    trees = settings.get("occlusion")
-    if trees and float(trees["broken_share"]) > 0:
-        return lambda metres_per_px: OccludedSource(
-            source, float(trees["broken_share"]), int(trees["crowns"]), float(trees["crown_radius_m"]) / metres_per_px, seed
-        ), f"{name}+occlusion"
-    return lambda metres_per_px: source, name
+        raise ValueError(f"unknown causal_model.solve_slices.segmenter {name!r} ({', '.join(SOURCES)})")
+    return lambda stored, view: source
 
 
 def true_rows(review: SliceReview) -> dict[int, dict[str, float]]:
@@ -118,16 +129,22 @@ def true_rows(review: SliceReview) -> dict[int, dict[str, float]]:
     return out
 
 
-def hidden_share(rendered: RenderedSlice) -> dict[str, float]:
-    """CSJ row -> share of its road's true pixels the segmentation does not show (one value per labelled road)."""
-    road, out = int(PanopticClass.ROAD), {}
+def road_outside_mask(rendered: RenderedSlice) -> tuple[dict[str, float], float | None]:
+    """Share of the mapped road surface the masks do not show as road: per CSJ row, and over the whole frame.
+
+    One value per labelled road, given to each of its rows; ``None`` without a mapped road in the frame. It says
+    what the network missed, for whatever reason: cover, shade, its own error or a wrong map.
+    """
+    road, rows, shown, total = int(PanopticClass.ROAD), {}, 0, 0
     for s in rendered.label.segments:
         surface = rendered.label.instance == s.instance_id
-        if s.class_id != road or not surface.any():
+        size = int(surface.sum())
+        if s.class_id != road or not size:
             continue
-        covered = 1.0 - float((rendered.segmentation.semantic[surface] == road).mean())
-        out.update(dict.fromkeys(s.segment_ids or (s.segment_id,), covered))
-    return out
+        seen = int((rendered.segmentation.semantic[surface] == road).sum())
+        rows.update(dict.fromkeys(s.segment_ids or (s.segment_id,), 1.0 - seen / size))
+        shown, total = shown + seen, total + size
+    return rows, 1.0 - shown / total if total else None
 
 
 def run_view(name: str, stored: StoredSlice, rendered: RenderedSlice, step: FilterStep, loop: FilterLoop) -> RunView:
@@ -202,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     streets = StreetIndex(segments_from_geojson(json.loads((root / raw["streets"]["output"]).read_text(encoding="utf-8"))))
     labels = GroundTruthBuilder(**StreetRules.from_params(raw["ground_truth"]).builder_kwargs())
-    make_segmenter, source_name = _segmenter(dict(settings), raw, root)
+    source_name, segmenter = str(settings.get("segmenter", "mask2former")), _segmenter(settings, raw, root)
     mosaic, imagery = None, settings.get("imagery_dir")
     if imagery and (root / imagery).is_dir() and scenario.conops.tile_level is not None:
         mosaic = TileMosaic(root / imagery, scenario.conops.tile_level)
@@ -217,30 +234,21 @@ def main(argv: list[str] | None = None) -> int:
              else "Each slice is solved on its own, from the simulator's stored prediction.")  # fmt: skip
     page = SliceInspector(
         f"Slice inspector: {scenario.id}", noise_sets,
-        (f"Simulated flight, segmentation: {source_name}. {start}",
-         f"Noise values: {', '.join(noise_sets)}. The simulated segmenter does not make the errors these values describe, "
-         "so read the errors as a test of the method, not a forecast."),
+        (f"Simulated flight. {SOURCES[source_name].format(imagery=Path(imagery or '').name)}",
+         f"{start} Noise values: {', '.join(noise_sets)}."),
         int(settings.get("image_px", 640)), chain,
     )  # fmt: skip
-    tracks, every = {int(t) for t in settings.get("tracks", [0])}, max(1, int(settings.get("every_n_slices", 1)))
-    limit = int(settings.get("max_slices", 60))
-    errors, segmenter = _Errors(args.errors), None
+    errors, outside, trained = _Errors(args.errors), [], []
     previous: dict[tuple[int, str], PosteriorState] = {}
     traces = None
     if args.traces:
         Path(args.traces).parent.mkdir(parents=True, exist_ok=True)
         traces = Path(args.traces).open("w", encoding="utf-8")
     try:
-        for stored in read_tracks(sim_dir / "tracks.parquet"):
-            if len(page.slices) >= limit:
-                break
-            if stored.track not in tracks or stored.truth.index % every:
-                continue
+        for stored in selected_slices(sim_dir / "tracks.parquet", settings):
             truth = stored.truth
-            if segmenter is None:  # tree crowns are given in meters on the ground
-                focal = float(np.mean(builder.camera.intrinsics()[:2]))
-                segmenter = make_segmenter((truth.state.height - stored.ground_height_m) / focal)
-            rendered = render_slice(stored, streets, segmenter, builder.camera, labels, mosaic)
+            source = segmenter(stored, camera_view(builder.camera, truth.state, truth.attitude, stored.ground_height_m))
+            rendered = render_slice(stored, streets, source, builder.camera, labels, mosaic)
             frame, views = Frame(truth.time_s, truth.attitude, rendered.segmentation), {}
             for name, loop in runs.items():
                 before = previous.get((stored.track, name)) if chain else None
@@ -251,10 +259,19 @@ def main(argv: list[str] | None = None) -> int:
                 errors.add(list(view.scores.values()))
                 if traces:
                     traces.write(json.dumps({"track": stored.track, "index": truth.index, "run": name, **view.trace}) + "\n")
+            missing, frame_missing = road_outside_mask(rendered)
+            facts = [] if frame_missing is None else [f"The masks show {1 - frame_missing:.0%} of the mapped road surface."]
+            if frame_missing is not None:
+                outside.append(frame_missing)
+            if isinstance(source, SavedMasks):
+                trained.append(source.masks.trained_share)
+                facts.append(f"{source.masks.trained_share:.0%} of this ground was in the training blocks, in other years' imagery.")
+                if source.masks.covered_share < 0.995:
+                    facts.append(f"Only {source.masks.covered_share:.0%} of the frame has imagery.")
             page.add(
                 stored.track, truth.index,
                 frame_rgb(rendered.image, rendered.segmentation.semantic, int(PanopticClass.ROAD), int(PanopticClass.INTERSECTION)),
-                views, hidden_share(rendered),
+                views, missing, " ".join(facts),
             )  # fmt: skip
             logger.info("track %d slice %d: %s", stored.track, truth.index,
                         ", ".join(f"{name} {v.scores['updated'].horizontal_m:.2f} m" for name, v in views.items()))  # fmt: skip
@@ -263,9 +280,11 @@ def main(argv: list[str] | None = None) -> int:
         if traces:
             traces.close()
     if not page.slices:
-        raise ValueError(f"no slice of tracks {sorted(tracks)} was selected")
+        raise ValueError("causal_model.solve_slices selects no slice")
     logger.info("wrote %s", page.save(args.page))
     summary = {"segmenter": source_name, "tube_radius_m": scenario.conops.tube_radius, "chain": chain,
+               "road_outside_mask_median": round(float(np.median(outside)), 3) if outside else None,
+               "trained_ground_share_mean": round(float(np.mean(trained)), 3) if trained else None,
                "runs": summarize(errors.scores)}  # fmt: skip
     if args.summary:
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)

@@ -1147,7 +1147,8 @@ which only simulation provides. The `csnav.sim` package:
   tile-scheme arithmetic and opened through a small LRU cache, resampled
   nearest-neighbour onto the camera grid.
 - `segmenters`: `OracleSource`, `NoisyOracleSource` (Phase 2 `DetectionKernel`s or
-  fixed rates, plus whole-pixel width noise) and `Mask2FormerSource`. Every
+  fixed rates, plus whole-pixel width noise). The trained network's masks come
+  from `flight_prediction` and `flight_masks`, at training scale. Every
   source records each prediction's true instance (0 = false positive).
 - Each frame's ground is a flat plane at the height under the true state,
   stored per slice as `ground_height_m` (WGS84 ellipsoidal): the 3DEP DEM
@@ -1277,7 +1278,9 @@ src/csnav/
 ├── sim/                       # offline only
 │   ├── tracks.py, track_io.py # true-track sampler with x̂_t per slice; Parquet streaming
 │   ├── frames.py              # footprint -> streamed tile mosaic -> camera-grid frame
-│   ├── segmenters.py          # oracle, noisy oracle and Mask2Former sources with true identities
+│   ├── segmenters.py          # oracle and noisy oracle sources with true identities
+│   ├── flight_prediction.py   # the network over the ground a flight sees, each piece once
+│   ├── flight_masks.py        # its masks per frame, their files, their true identities
 │   └── streets.py             # synthetic street grid for tests
 ├── scene_graph/
 │   ├── predict.py             # N1

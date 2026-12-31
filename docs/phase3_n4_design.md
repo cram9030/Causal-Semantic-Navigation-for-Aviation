@@ -242,7 +242,8 @@ In the hand labels, a row is clear in 61 % of the cases where another row of its
 36 % where that one is not (163 pairs; rows of different streets in one window: 53 % and 36 %, 755
 pairs). That gives `row_follows_street` = 0.51. `absent_rate` is 1 %: 4 of 559 rows were marked "not
 there". The effect on whether a row is there is therefore small, because the map is right 99 % of the
-time to begin with. On 49 simulated grid slices it changed no CSJ ID and no position; the largest
+time to begin with. On 49 simulated grid slices, with holes cut
+into the roads artificially, it changed no CSJ ID and no position; the largest
 change was a missed row going from 93.4 % to 99.7 % likely to be there. It never moves the position
 of a set of IDs.
 
@@ -523,9 +524,9 @@ Running once with `tile_overlap: 0.0` first gives the size of the tiling effect.
 tested with stand-in models only: the checkpoint and imagery are not available where it was
 written.
 
-**Fitting data.** `Mask2FormerSource` still gives a piece the identity "false positive"
-(IoU ≥ 0.5 with the whole road; 102 of 106 test pieces fail it). It moves to the same rule
-(`features.containing_instances`) in step 6.4, or N4 would learn to ignore occluded roads.
+**Fitting data.** The network's masks over a flight (`sim.flight_masks.SavedMasks`) use the same rule
+(`features.containing_instances`): with IoU ≥ 0.5 against the whole road alone, 102 of 106 test
+pieces would count as false positives.
 
 ## 6. Traceability
 
@@ -553,7 +554,22 @@ Built, as DVC stage `solve_slices` -> `out/phase3/slices/`:
      (`causal_model/tables.py`, computed from the noise set in use), its causes and what it causes;
    - what the partial detections changed: the row each belongs to, and the probabilities without it;
    - the competing sets of IDs with the terms of their probability; every detection against the truth.
-4. **Scoring** (`sim/slice_scoring.py`) is the only place the truth meets the answer.
+4. **The masks** (`causal_model.solve_slices.segmenter`) are the trained network's by default. Stage
+   `predict_flight_masks` (`sim/flight_prediction.py`) runs it on tile-sized crops of the ground, the
+   scale it was trained at, and projects the result into each camera frame. Crops lie on one fixed
+   lattice, so ground that several frames see is predicted once: about 4,000 crops instead of 31,700
+   for two dev tracks. Rules and limits:
+   - only hold-out imagery is accepted (2026 by default). Half of the ground under the dev flight is
+     in the training blocks, so the network has seen it in other years; the page gives the share for
+     each slice and `summary.json` the mean. Errors on this flight are therefore better than on new ground;
+   - the page and `summary.json` give the share of the mapped road surface the masks do not show. That
+     is not occlusion: it includes shade, the network's errors and errors of the map;
+   - the masks have the detail of the native imagery, not of a 20 cm/px camera. The network is not
+     trained for that yet;
+   - `oracle` and `noisy_oracle` are synthetic masks drawn from the street map, to tell the solver's
+     errors from the network's. The page says so at the top. They contain no occlusion; tests that need
+     broken roads make them themselves (`tests/sim/occluded.py`).
+5. **Scoring** (`sim/slice_scoring.py`) is the only place the truth meets the answer.
 
 Slices are solved in a chain (`causal_model/filter_loop.py`): each prediction starts from the
 previous slice's answer. The chain holds no state of its own, so slices affect each other only
@@ -576,16 +592,15 @@ come from our own mechanism densities and are checked against its samples.
 | 6.0 | Tile overlap, seam-break measure, piece labels | Code done, rerun to do |
 | 6.1 | `SLICE_DAG`, Mermaid export, README block, `trace_slice` | Done |
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
-| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
+| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. Tests break roads up with `tests/sim/occluded.py` |
 | 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measured once (§4.4); fits wait for a network trained on more ground |
 | 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
 | 6.6 | Slice inspector and error distributions | Done (§6) |
 | 6.7 | Filter loop, noise sets | Done. Integrity to do |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
-per input pixel), a dev flight frame about 210 m (41 cm). Fits on Mask2Former flight frames
-would mostly measure that 14× change, so start with the noisy oracle at break-up rates
-measured on the calibration windows.
+per input pixel), a dev flight frame about 210 m (41 cm). Run on whole flight frames it would
+mostly measure that 14× change, so flights use tile-sized crops of the ground (§6).
 
 ## 8. Open
 

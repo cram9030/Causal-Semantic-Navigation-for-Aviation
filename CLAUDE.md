@@ -94,7 +94,8 @@ src/csnav/
                         (N3 Stage A) and its scoring against CSJ geometry
   occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
                         data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
-  sim/                  offline only: simulated tracks, camera frames, segmentation sources
+  sim/                  offline only: simulated tracks, camera frames, the trained network's masks over a flight
+                        (held-out imagery only), synthetic masks
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position; solved jointly or in two stages
                         (params.yaml causal_model.solver). filter_loop.py chains slices;

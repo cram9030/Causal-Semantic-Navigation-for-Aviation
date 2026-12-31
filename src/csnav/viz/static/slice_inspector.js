@@ -204,16 +204,15 @@
   function rowsTable() {
     const t = trace(), order = { detected: 0, "in pieces": 1, "not detected": 2 };
     const rows = Object.entries(t.rows).sort((a, b) => order[a[1].presence.status] - order[b[1].presence.status] || b[1].occ_hat.in_view - a[1].occ_hat.in_view).map(([id, r]) =>
-      el("tr", { class: "click" + (id === S.row ? " on" : ""), ...press(() => pickRow(id)) }, td(id), td(r.segment.street || ""), td(r.presence.status), td([...r.presence.detections, ...Object.entries(r.presence.pieces).map(([d, p]) => `${d} (${pct(p)})`)].join(", ") || "none"), td(pct(r.occ_hat.clear), "num"), td(pct(r.occ_hat.partial), "num"), td(pct(r.occ_hat.hidden), "num"), td(pct(r.occ_hat.absent), "num"), td(pct(r.occ_hat.in_view), "num"), td(cur().hidden[id] == null ? "" : pct(cur().hidden[id]), "num")));
-    $("rows").replaceChildren(table([["CSJ row"], ["Street"], ["Object Presence"], ["Detections"], ["Clear", "num"], ["Partial", "num"], ["Hidden", "num"], ["Not there", "num"], ["In view", "num"], ["Truth: covered", "num"]], rows));
+      el("tr", { class: "click" + (id === S.row ? " on" : ""), ...press(() => pickRow(id)) }, td(id), td(r.segment.street || ""), td(r.presence.status), td([...r.presence.detections, ...Object.entries(r.presence.pieces).map(([d, p]) => `${d} (${pct(p)})`)].join(", ") || "none"), td(pct(r.occ_hat.clear), "num"), td(pct(r.occ_hat.partial), "num"), td(pct(r.occ_hat.hidden), "num"), td(pct(r.occ_hat.absent), "num"), td(pct(r.occ_hat.in_view), "num"), td(cur().outside[id] == null ? "" : pct(cur().outside[id]), "num")));
+    $("rows").replaceChildren(table([["CSJ row"], ["Street"], ["Object Presence"], ["Detections"], ["Clear", "num"], ["Partial", "num"], ["Hidden", "num"], ["Not there", "num"], ["In view", "num"], ["Road not in mask", "num"]], rows));
   }
 
   function nodeValues(id) {
-    const t = trace(), spec = D.dag.nodes.find((n) => n.id === id), truth = view(cur()).truth, covered = cur().hidden[S.row], own = {};
+    const t = trace(), spec = D.dag.nodes.find((n) => n.id === id), truth = view(cur()).truth, own = {};
     const known = (spec.plate === "row" ? (t.rows[S.row] || {})[id] : spec.plate === "junction" ? (t.junctions[S.junction] || {})[id] : spec.plate === "street" ? (t.streets[streetId()] || {})[id] : null) || t.nodes[id];
     const errors = (e) => Object.assign(own, { error_along_m: e.along_m, error_cross_m: e.cross_m, error_height_m: e.height_m });
     if (id === "x") Object.assign(own, truth.x);
-    if (id === "occ" && covered != null) own.surface_covered_share = covered;
     if (id === "upd") errors(view(cur()).scores.updated);
     if (id === "pred") errors(view(cur()).scores.prediction);
     if (id === "prev" && known && neighbor(-1) >= 0) errors(view(D.slices[neighbor(-1)]).scores.updated);
@@ -224,7 +223,7 @@
   const BRIEF = { prev: (k, o) => (o.error_along_m == null ? "from the slice before" : `error ${num(Math.hypot(o.error_along_m, o.error_cross_m))} m`), noise_x: (k) => `±${num(k.sigma_lateral_m)} m (1σ)`, pred: (k) => `±${num(k.sigma_lateral_m)} m (1σ)`, upd: () => `error ${num(view(cur()).scores.updated.horizontal_m)} m`, x: (k, o) => `${num(Math.hypot(o.east_m, o.north_m))} m from predicted`,
     noise_O: (k) => (k.seconds_since_previous == null ? "no slice before" : `changed: ${pct(k.change_probability)}`),
     presence: (k) => (k.status === "in pieces" ? `in pieces: ${num(Object.keys(k.pieces))}` : k.status), presence_j: (k) => (k.status === "detected" ? `${k.probability_seen_whole >= 0.5 ? "whole" : "in part"} (${k.detection})` : k.status),
-    occ_hat: top, occ_hat_prev: top, street_hat: top, street_hat_prev: top, street: (k) => k.name || `${k.rows.length} rows`, occ_j_hat: top, occ: (k, o) => `covered ${pct(o.surface_covered_share)}`,
+    occ_hat: top, occ_hat_prev: top, street_hat: top, street_hat_prev: top, street: (k) => k.name || `${k.rows.length} rows`, occ_j_hat: top,
     segment: (k) => k.street || "", inter: (k) => `${k.rows.length} rows meet`, loc_hat: (k) => `off by ${num(Math.abs(k.off_centerline_after_update_m))} m`, center_hat: (k) => `off by ${num(k.off_center_after_update_m)} m`, hat_FoV: (k) => `${k.candidate_rows} rows`, Label: (k) => `${k.road_detections} roads, ${k.junction_detections} junctions`,
     noise_center: (k) => `±${num(k.sigma_whole_m)} or ±${num(k.sigma_part_m)} m`, loc: (k) => `${num(k.distance_from_predicted_m)} m away`, center: (k) => `${num(k.distance_from_predicted_m)} m away` };
   function brief(id) {
@@ -422,7 +421,7 @@
     S.at = S.slice; S.meeting = S.junction == null ? null : meeting(S.junction);
     const s = cur(), q = view(s).scores.updated, order = picked().map(([, i]) => i), k = order.indexOf(S.slice);
     $("which").textContent = title(s);
-    $("facts").textContent = `Error ${num(q.horizontal_m)} m, predicted ${num(view(s).scores.prediction.horizontal_m)} m. ${q.ids_given ? `CSJ rows right for ${q.ids_right} of ${q.ids_given} detections; solver claims ${pct(q.p_ca)}` : "No detection was clean enough to match, so the prediction was not corrected by a road"}.`;
+    $("facts").textContent = `Error ${num(q.horizontal_m)} m, predicted ${num(view(s).scores.prediction.horizontal_m)} m. ${q.ids_given ? `CSJ rows right for ${q.ids_right} of ${q.ids_given} detections; solver claims ${pct(q.p_ca)}` : "No detection was clean enough to match, so the prediction was not corrected by a road"}. ${cur().facts}`;
     $("back").disabled = k <= 0; $("next").disabled = k < 0 || k === order.length - 1;
     $("back").onclick = () => open(order[k - 1]); $("next").onclick = () => open(order[k + 1]);
     pickers(); frame(); rowsTable(); chainView(); graph(); streets(); dag(); node(); influence(); sets(); detections();

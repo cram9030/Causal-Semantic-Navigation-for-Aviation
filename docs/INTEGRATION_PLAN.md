@@ -435,7 +435,8 @@ Three decisions worth recording here, with the rationale in
 **Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
 built, with DVC stages `calibrate_features`, `simulate_flights`,
 `build_sim_manifests`, `visualize_slices` (V4 at step-5 scope) and
-`solve_slices` (the N4/N5 solver and its slice inspector), `predict_labeled_windows` and
+`predict_flight_masks` (the network's masks for the simulated frames), `solve_slices` (the N4/N5
+solver and its slice inspector), `predict_labeled_windows` and
 `measure_noise` (the segmenter's noise on the hand-labeled windows),
 `fit_noise` (one value per mechanism from it), and
 `params.yaml`'s `causal_model:` block. Decisions that shape the rest:
@@ -518,6 +519,8 @@ gets a row.
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
 | Running the segmenter over a window | `segmentation/window_prediction.py` `predict_window` | `calibrate_features`, `predict_labeled_windows` |
+| Running the segmenter over the ground a flight sees; that its imagery is held out | `sim/flight_prediction.py` `GroundSegmenter`, `holdout_vintage` | `predict_flight_masks` |
+| Which simulated slices are solved | `sim/flight_masks.py` `selected_slices` | `predict_flight_masks`, `solve_slices` |
 | Which prediction shows a true road, or is a piece of it | `segmentation/feature_errors.py` `match_predictions` | `calibrate_features`, `measure_noise` |
 | When a detection is clean | `causal_model/config.py` `CleanRule` | solver, `fit_noise` |
 | Which values make up a noise set, and reading one | `causal_model/config.py` `NOISE_VALUES`, `load_noise_sets` | `solve_slices`, `fit_noise`, slice inspector |
@@ -893,8 +896,27 @@ class SegmentationSource {
 }
 class OracleSource
 class NoisyOracleSource
-class OccludedSource
-class Mask2FormerSource
+class SavedMasks {
+  +FrameMasks masks
+  +float iou_thresh
+  +float piece_min_inside
+}
+class FrameMasks {
+  +Array semantic
+  +Array instance
+  +Dict scores
+  +float covered_share
+  +float trained_share
+  +save(path, view)
+  +load(path, view) FrameMasks
+}
+class GroundSegmenter {
+  +TileMosaic mosaic
+  +float tile_overlap
+  +float min_vote
+  +int predicted
+  +segment(view) FrameMasks
+}
 FrameObservation "1" *-- "*" RoadObservation
 FrameObservation "1" *-- "*" IntersectionObservation
 features --> FrameObservation : creates
@@ -943,12 +965,14 @@ frames ..> GroundTruthBuilder : ideal labels
 frames --> CameraFrameLabel : creates
 SegmentationSource <|.. OracleSource
 SegmentationSource <|.. NoisyOracleSource
-SegmentationSource <|.. OccludedSource
-OccludedSource o-- SegmentationSource : cuts tree crowns out of
-SegmentationSource <|.. Mask2FormerSource
+SegmentationSource <|.. SavedMasks
+SavedMasks *-- FrameMasks
+SavedMasks ..> features : identity of each prediction (owner)
 SegmentationSource ..> CameraFrameLabel : segments
 NoisyOracleSource ..> NoisePriors : detection noise
-Mask2FormerSource ..> Mask2FormerModel : runs
+GroundSegmenter ..> Mask2FormerModel : runs on tile-sized crops of the ground
+GroundSegmenter ..> OverlapPrediction : votes with (owner)
+GroundSegmenter --> FrameMasks : creates
 ```
 
 ### 7.3 Runtime slice and evaluation

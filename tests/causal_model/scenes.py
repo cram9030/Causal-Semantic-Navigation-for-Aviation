@@ -10,7 +10,7 @@ from csnav.geometry.camera import Attitude
 from csnav.geometry.centerline_match import rows_under
 from csnav.scene_graph.slice_builder import SliceBuilder, SliceEvidence
 from csnav.scene_graph.slice_pose import SlicePose
-from csnav.sim.segmenters import OccludedSource, OracleSource
+from csnav.sim.segmenters import OracleSource
 from csnav.sim.slice_scoring import rows_right
 from csnav.trajectory.config import ConopsConfig
 from tests.scene_graph.conftest import (
@@ -23,6 +23,7 @@ from tests.scene_graph.conftest import (
     render,
     waypoint,
 )
+from tests.sim.occluded import OccludedSource
 
 
 @dataclass(frozen=True)

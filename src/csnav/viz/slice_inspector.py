@@ -166,9 +166,10 @@ class SliceInspector:
         self.tables = {name: mechanism_tables(m) for name, m in noise_sets.items()}
         self.slices: list[dict[str, Any]] = []
 
-    def add(self, track: int, index: int, image: np.ndarray, runs: Mapping[str, RunView], hidden_share: Mapping[str, float]) -> None:
-        """One slice, solved by every run. ``image`` is `frame_rgb`; ``hidden_share`` the true share of each CSJ
-        row's road surface that is occluded."""
+    def add(self, track: int, index: int, image: np.ndarray, runs: Mapping[str, RunView], road_outside_mask: Mapping[str, float],
+            facts: str = "") -> None:  # fmt: skip
+        """One slice, solved by every run. ``image`` is `frame_rgb`; ``road_outside_mask``: the share of
+        each CSJ row's mapped road surface that the masks do not show. ``facts`` is a line about the masks."""
         pixels = next(iter(runs.values())).evidence.observation.pixels  # the same frame in every run
         detections = [
             {"id": r.instance_id, "kind": "road", "px": np.round(np.asarray(r.polyline_px, dtype=float).reshape(-1, 2), 1).tolist()}
@@ -181,7 +182,7 @@ class SliceInspector:
             "track": int(track), "index": int(index), "image": _jpeg(image, self.image_px),
             "size": [int(image.shape[1]), int(image.shape[0])], "detections": detections,
             "runs": {name: run.to_dict() for name, run in runs.items()},
-            "hidden": {k: round(float(v), 3) for k, v in hidden_share.items()},
+            "outside": {k: round(float(v), 3) for k, v in road_outside_mask.items()}, "facts": facts,
         })  # fmt: skip
 
     def build(self) -> str:

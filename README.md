@@ -501,6 +501,10 @@ in with the values of real or simulated slices:
 uv run dvc repro solve_slices   # then open out/phase3/slices/inspector.html
 ```
 
+This first runs the trained network over the ground the camera sees (`predict_flight_masks`, best on a
+GPU), on hold-out imagery (2026). Changing the solver or its noise values afterwards does not rerun
+the network.
+
 The page shows the distribution of the position error before and after the update,
 for each set of noise values. The slices form a chain, each starting from the previous
 answer, and the page lets you follow it from slice to slice. Pick a slice, street, CSJ row or
@@ -508,8 +512,8 @@ intersection from the lists above the frame to see the frame, the slices around 
 connected through streets and intersections, and its causal diagram with every node's value. Clicking a node
 shows its conditional probability tables. Below are what each partial detection changed and the
 competing sets of CSJ rows.
-`causal_model.solve_slices` in `params.yaml` picks the slices and how much
-occlusion to simulate; `causal_model.noise_sets` holds the noise values, `expert` (by hand) and
+`causal_model.solve_slices` in `params.yaml` picks the slices and the masks: `mask2former`, or `oracle`
+for synthetic masks drawn from the street map, which test the solver on its own; `causal_model.noise_sets` holds the noise values, `expert` (by hand) and
 `measured`, and which of them to compare. Design: `docs/phase3_n4_design.md`.
 
 ### Phase 3: hand-labeled road occlusion

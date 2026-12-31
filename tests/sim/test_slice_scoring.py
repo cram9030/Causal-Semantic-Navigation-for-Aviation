@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from csnav.geometry.centerline_match import rows_under
-from csnav.sim.segmenters import OccludedSource, OracleSource
+from csnav.sim.segmenters import OracleSource
 from csnav.sim.slice_scoring import (
     SliceScore,
     rows_right,
@@ -18,6 +18,7 @@ from csnav.sim.slice_scoring import (
 from tests.causal_model.scenes import make_scene
 from tests.scene_graph.conftest import CAM, GROUND_M, render, waypoint
 from tests.scene_graph.conftest import grid_manifest, grid_streets  # noqa: F401  (fixtures)
+from tests.sim.occluded import OccludedSource
 
 
 def test_rows_under_measures_overlap_along_the_detection():
