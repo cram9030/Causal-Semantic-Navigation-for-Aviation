@@ -500,11 +500,10 @@ def iter_window_tiles(window: CalibrationWindow, imagery_dir: Path) -> Iterator[
 
 def query_pad_degrees(bounds: Bounds) -> float:
     """Degrees to pad ``bounds`` by for the street-candidate query (``BUFFER_PAD_M`` x safety, in ENU)."""
-    lat0, lon0 = (bounds[1] + bounds[3]) / 2.0, (bounds[0] + bounds[2]) / 2.0
-    frame = LocalFrame(lat0, lon0)
+    frame = LocalFrame.centered_on(bounds)
     pad_m = BUFFER_PAD_M * QUERY_PAD_SAFETY_FACTOR
     corner = frame.to_wgs84(pad_m, pad_m)
-    return max(abs(corner.lat - lat0), abs(corner.lon - lon0))
+    return max(abs(corner.lat - frame.origin_lat), abs(corner.lon - frame.origin_lon))
 
 
 class WindowGroundTruth:

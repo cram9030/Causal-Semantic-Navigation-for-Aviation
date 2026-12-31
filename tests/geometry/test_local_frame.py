@@ -81,6 +81,17 @@ def test_nonzero_origin_height_shifts_up_component():
     assert point_elevated.up == pytest.approx(point_sea_level.up - 100.0, abs=1e-2)
 
 
+def test_centered_on_puts_the_origin_at_the_midpoint_of_the_bounds():
+    xmin, ymin, xmax, ymax = -121.8907356262207, 37.340547206392074, -121.88901901245117, 37.34191197821477
+    frame = LocalFrame.centered_on((xmin, ymin, xmax, ymax))
+    # Exact on purpose: labels and what they are compared with must share one origin.
+    assert (frame.origin_lat, frame.origin_lon) == ((ymin + ymax) / 2.0, (xmin + xmax) / 2.0)
+    assert frame.origin_height == 0.0
+    south_west, north_east = frame.to_enu(ymin, xmin), frame.to_enu(ymax, xmax)
+    assert south_west.east == pytest.approx(-north_east.east, abs=0.01)
+    assert south_west.north == pytest.approx(-north_east.north, abs=0.01)
+
+
 def test_point_and_latlon_default_to_zero():
     assert Point(east=1.0, north=2.0).up == 0.0
     assert LatLon(lat=1.0, lon=2.0).height == 0.0

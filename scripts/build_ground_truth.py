@@ -125,12 +125,10 @@ def _query_pad_degrees(tile: TileRef) -> float:
     converted back to degrees - never a flat degrees constant guessed once
     and left to go stale as `BUFFER_PAD_M` or the AOI's latitude changes.
     """
-    center_lat = (tile.bounds.ymin + tile.bounds.ymax) / 2.0
-    center_lon = (tile.bounds.xmin + tile.bounds.xmax) / 2.0
-    frame = LocalFrame(center_lat, center_lon)
+    frame = LocalFrame.centered_on((tile.bounds.xmin, tile.bounds.ymin, tile.bounds.xmax, tile.bounds.ymax))
     pad_m = BUFFER_PAD_M * QUERY_PAD_SAFETY_FACTOR
     corner = frame.to_wgs84(pad_m, pad_m)
-    return max(abs(corner.lat - center_lat), abs(corner.lon - center_lon))
+    return max(abs(corner.lat - frame.origin_lat), abs(corner.lon - frame.origin_lon))
 
 
 def _tiles_from_imagery_dir(imagery_dir: Path) -> list[TileRef]:
