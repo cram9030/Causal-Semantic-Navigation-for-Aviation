@@ -1296,7 +1296,7 @@ src/csnav/
   2. `simulate_flights`: done; `build_sim_manifests` (the simulated
      scenario's pinned manifests) and `visualize_slices` (V4): done;
   3. `predict_labeled_windows` and `measure_noise`, the measurements N4's noise is fitted on
-     ([`phase3_n4_design.md`](phase3_n4_design.md) §4.4): built, not run yet;
+     ([`phase3_n4_design.md`](phase3_n4_design.md) §4.4): done, first results there;
      `extract_slice_features`: planned;
   4. `fit_slice_scm`: planned;
   5. `run_filter`: planned;

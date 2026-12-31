@@ -296,6 +296,9 @@ def test_pieces_of_an_occluded_road_are_not_false_positives():
     old, _ = compare_to_reference(*args)
     new, _ = compare_to_reference(*args, {p: g for p, (g, _) in inside.items()})
     assert [e.status for e in old].count("false_positive") == 3
+    # Whatever a detection is taken for, its own fit is recorded: both pieces have one.
+    for errors in (old, new):
+        assert all(e.poly_degree > 0 and e.length_m > 0 for e in errors if e.instance_id in (1, 2))
     status = {e.instance_id: (e.status, e.gt_instance_id) for e in new if e.instance_id}
     assert status == {1: ("piece", road.instance_id), 2: ("piece", road.instance_id), 3: ("false_positive", 0)}
     assert next(e.status for e in new if e.gt_instance_id == road.instance_id and not e.instance_id) == "in_pieces"

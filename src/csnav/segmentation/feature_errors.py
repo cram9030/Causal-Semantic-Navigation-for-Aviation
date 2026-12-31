@@ -184,7 +184,6 @@ def _road_measures(obs: RoadObservation, true: ReferenceRoad, transform: Affine,
         width = obs.width_px_median * gsd_m / true.width_m - 1.0
         p75 = obs.width_px_p75 * gsd_m / true.width_m - 1.0
     return {
-        "poly_degree": obs.poly_degree,
         "offset_median_m": float(np.median(offsets)),
         "offset_p95_m": float(np.percentile(offsets, 95)),
         "heading_error_deg": float(np.median(angles)),
@@ -198,13 +197,14 @@ def _road_measures(obs: RoadObservation, true: ReferenceRoad, transform: Affine,
 
 def _own_shape(obs: RoadObservation, transform: Affine, frame: LocalFrame, gsd_m: float) -> dict[str, Any]:
     if not obs.poly_degree:
-        return {"score": obs.score}
+        return {"score": obs.score, "poly_degree": 0}
     line = _line_enu(obs, transform, frame)
     middle = line_middle(line)
     foot = line_foot([line], middle)
     at = frame.to_wgs84(*middle)
     return {
         "score": obs.score,
+        "poly_degree": obs.poly_degree,
         "length_m": obs.length_px * gsd_m,
         "width_m": obs.width_px_median * gsd_m,
         "width_iqr_m": obs.width_px_iqr * gsd_m,

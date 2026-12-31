@@ -354,6 +354,29 @@ measured never needs the network again. `measure_noise` writes raw measurements 
 `mechanisms.min_visible_m`, `whole_coverage`, `end_tolerance_m`, `topology_penalty` and
 `width_range_m` stay settings; nothing here measures them.
 
+**First results** (144 windows, 3.3 km2, `native_6cm`; the network trained on the 1 km dev area).
+Exploratory numbers with the solver's clean rule, not yet fits:
+
+| | Hand-set now | Measured |
+|---|---|---|
+| Clear road with no clean detection | 0.03 | 0.84 (90 % interval 0.80-0.88) |
+| Partly covered road with no clean detection | 0.45 | 0.74 (0.67-0.81) |
+| Junction found and matched | 0.6 | 0.13 (16 of 125) |
+| False roads per m2, any shape | 5.0e-5 | 1.1e-4 |
+| Offset of a clean detection | sd 1.0 m | median error 0.24 m, 90 % within 1.1 m, worst 9.6 m |
+
+- **The misses are the network's, not occlusion.** Clear roads are seen no better than partly
+  covered ones. What matters is distance from the training ground: 62 % of roads have no clean
+  detection within 1.5 km of it and 87 % beyond 2.5 km, and the effect holds with occlusion, width
+  and vintage accounted for (logistic regression, windows clustered, p = 0.001).
+- **Clean detections are precise but heavy-tailed.** A normal distribution fits them badly; a
+  Student-t fits far better.
+- **Do not fit these into `mechanisms` for this network.** With 84 % misses on clear roads,
+  seeing nothing says almost nothing about occlusion. Widen the training ground, retrain, then
+  measure again with the same two stages.
+- The first tables have `poly_degree` 0 for every piece and false positive, a recording error
+  since fixed; `length_m` is filled exactly when a centerline was fitted.
+
 ## 5. Why roads break at tile edges
 
 **What the screenshot shows.** Mask cuts fall on x = 702, 802, 1004, 1204 and y = 208, 308,
@@ -441,7 +464,7 @@ come from our own mechanism densities and are checked against its samples.
 | 6.1 | `SLICE_DAG`, Mermaid export, README block, `trace_slice` | Done |
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
 | 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
-| 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measuring code done; needs `dvc repro measure_noise` on the GPU machine |
+| 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measured once (§4.4); fits wait for a network trained on more ground |
 | 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
 | 6.6 | Slice inspector and error distributions | Done for single slices (§6) |
 
