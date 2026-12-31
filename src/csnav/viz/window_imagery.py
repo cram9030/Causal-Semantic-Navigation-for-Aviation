@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import io
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
+
+if TYPE_CHECKING:
+    import folium
 
 #: Deepest map zoom (basemaps are upscaled past their native levels; ~1 cm/px on screen).
 MAX_ZOOM = 24
@@ -22,7 +26,7 @@ def encode_jpeg(image: np.ndarray, max_px: int | None = None, quality: int = 80)
     return buf.getvalue()
 
 
-def deep_zoom_map(center: tuple[float, float], zoom: int):
+def deep_zoom_map(center: tuple[float, float], zoom: int) -> folium.Map:
     """The project basemap centred on ``(lat, lon)`` degrees, zoomable to `MAX_ZOOM` to inspect ~6 cm imagery."""
     import folium
 
