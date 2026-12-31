@@ -5,10 +5,13 @@ from __future__ import annotations
 import csv
 import json
 import re
+import shutil
+import subprocess
 
 import pytest
 
 import tests.scripts.test_visualize_slices as v4
+from csnav.causal_model.config import Mechanisms
 from csnav.causal_model.slice_dag_spec import SLICE_DAG
 from csnav.viz.slice_inspector import LAYOUT, SliceInspector, diagram
 
@@ -20,7 +23,8 @@ def _settings(tmp_path, **changes):
     path = tmp_path / "params.yaml"
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     solve = repo["solve_slices"] | {"tracks": [0], "every_n_slices": 4, "max_slices": 2, "imagery_dir": None} | changes
-    raw["causal_model"].update(solver=repo["solver"], mechanisms=repo["mechanisms"], solve_slices=solve)
+    sets = repo["noise_sets"] | {"measured": str(v4.ROOT / repo["noise_sets"]["measured"])}
+    raw["causal_model"].update(solver=repo["solver"], mechanisms=repo["mechanisms"], noise_sets=sets, solve_slices=solve)
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return path
 
@@ -41,30 +45,50 @@ def _run(tmp_path, monkeypatch, **changes):
 
 
 def test_every_slice_can_be_opened_with_its_diagram(tmp_path, monkeypatch):
-    out = _run(tmp_path, monkeypatch)
+    out = _run(tmp_path, monkeypatch, compare_modes=True, every_n_slices=2)
     page = (out / "p.html").read_text(encoding="utf-8")
     assert "{{" not in re.sub(r"<script.*?</script>", "", page, flags=re.S)
     assert not re.search(r"""(src|href)=["']https?://""", page)  # works offline
     data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', page, re.S).group(1))
     assert {n["id"] for n in data["dag"]["nodes"]} == set(SLICE_DAG.nodes)
-    assert data["modes"] == ["joint", "two_stage"] and len(data["slices"]) == 2
+    runs = [f"{noise}/{mode}" for mode in ("joint", "two_stage") for noise in ("expert", "measured")]
+    assert data["runs"] == runs and list(data["noise"]) == ["expert", "measured"] and len(data["slices"]) == 2
+    first, second = data["slices"]
     for s in data["slices"]:
-        assert set(s["scores"]) == {"prediction", "joint", "two_stage"}
-        for mode in data["modes"]:
-            trace = s["traces"][mode]
-            assert trace["rows"] and trace["hypotheses"] and set(trace["rows"]) == set(trace["rows"]) & set(s["lines"])
+        for run in runs:
+            view = s["runs"][run]
+            trace = view["trace"]
+            assert set(view["scores"]) == {"prediction", "updated"}
+            assert trace["rows"] and trace["hypotheses"] and set(trace["rows"]) == set(view["lines"])
             for detection, d in trace["detections"].items():
-                assert (d["status"] == "matched") == (detection in s["truth"]["right"][mode])
+                assert (d["status"] == "matched") == (detection in view["truth"]["right"])
+    for run in runs:  # the chain: what one slice ends with is what the next starts from
+        ended, started = (s["runs"][run]["trace"]["nodes"] for s in data["slices"])
+        assert "prev" not in ended
+        assert [started["prev"][k] for k in ("lat_deg", "lon_deg")] == [ended["upd"][k] for k in ("lat_deg", "lon_deg")]
+    assert (first["index"], second["index"]) == (0, 2)
     rows = list(csv.DictReader((out / "e.csv").open(newline="")))
-    assert len(rows) == 6
-    assert sum(1 for _ in (out / "t.jsonl").open()) == 4
+    assert len(rows) == 2 * 4 * 2
+    assert sum(1 for _ in (out / "t.jsonl").open()) == 2 * 4
     summary = json.loads((out / "s.json").read_text())
-    assert summary["segmenter"] == "oracle+occlusion" and summary["sources"]["joint"]["horizontal_m"]["max"] < 2.0
+    assert summary["segmenter"] == "oracle+occlusion" and summary["runs"]["expert/joint"]["updated"]["horizontal_m"]["max"] < 2.0
 
 
-def test_one_solver_only(tmp_path, monkeypatch):
-    out = _run(tmp_path, monkeypatch, compare_modes=False, max_slices=1, occlusion=None)
-    assert set(json.loads((out / "s.json").read_text())["sources"]) == {"prediction", "joint"}
+@pytest.mark.skipif(shutil.which("node") is None or subprocess.run(
+    ["node", "-e", "require('playwright')"], capture_output=True, cwd=v4.ROOT, check=False).returncode != 0,
+    reason="playwright is not installed for node")  # fmt: skip
+def test_the_chain_can_be_followed_in_a_browser(tmp_path, monkeypatch):
+    out = _run(tmp_path, monkeypatch, every_n_slices=2)
+    result = subprocess.run(["node", str(v4.ROOT / "tests/viz/slice_inspector_browser.js"), str(out / "p.html")],
+                            capture_output=True, text=True, timeout=120)  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_slices_solved_separately(tmp_path, monkeypatch):
+    out = _run(tmp_path, monkeypatch, chain=False, occlusion=None)
+    summary = json.loads((out / "s.json").read_text())
+    assert summary["chain"] is False and set(summary["runs"]) == {"expert/joint", "measured/joint"}
+    assert not any("prev" in json.loads(line)["nodes"] for line in (out / "t.jsonl").open())
 
 
 def test_the_layout_places_every_node_once():
@@ -73,4 +97,6 @@ def test_the_layout_places_every_node_once():
     for i, (x, y) in enumerate(boxes):
         assert all(x != a or abs(y - b) >= 0.75 for a, b in boxes[i + 1 :])
     with pytest.raises(ValueError, match="no slices"):
-        SliceInspector("empty").build()
+        SliceInspector("empty", {}).build()
+    with pytest.raises(ValueError, match="at most 3"):
+        SliceInspector("many", {n: Mechanisms() for n in "abcd"})

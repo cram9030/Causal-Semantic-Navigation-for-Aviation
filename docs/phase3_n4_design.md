@@ -377,6 +377,31 @@ Exploratory numbers with the solver's clean rule, not yet fits:
 - The first tables have `poly_degree` 0 for every piece and false positive, a recording error
   since fixed; `length_m` is filled exactly when a centerline was fitted.
 
+### 4.5 Noise sets: expert against measured
+
+A **noise set** is one value for every noise mechanism. `params.yaml` names them and picks the
+ones to run; the solver, the clean rule and the occlusion prior are shared by all:
+
+```yaml
+causal_model:
+  noise_sets:
+    use: [expert, measured]    # the first is the one the page opens on; at most three
+    expert: {...}              # first estimates by hand
+    measured: out/phase3/noise/measured.json   # written by fit_noise
+```
+
+`solve_slices` flies every set through the same frames, each in its own chain, and the slice
+inspector compares them. A set must give every value: a gap is an error, never filled from
+another set. To try other estimates, copy `expert` under a new name and add it to `use`.
+
+`fit_noise` turns the tables of §4.4 into the `measured` set and records how many measurements
+each value rests on. Probabilities are shares; a spread is that of the normal distribution with
+90 % of the errors in the same range.
+
+**What the comparison means today.** The simulated segmenter is nearly perfect apart from tree
+crowns, so it makes neither set's errors. The comparison shows how the values steer the solver,
+not which set is right.
+
 ## 5. Why roads break at tile edges
 
 **What the screenshot shows.** Mask cuts fall on x = 702, 802, 1004, 1204 and y = 208, 308,
@@ -447,9 +472,13 @@ Built, as DVC stage `solve_slices` -> `out/phase3/slices/`:
      competing sets of IDs with the terms of their probability; every detection against the truth.
 4. **Scoring** (`sim/slice_scoring.py`) is the only place the truth meets the answer.
 
-Slices are solved one at a time from the simulator's stored prediction, which starts from the
-previous *true* state, so the prediction is usually only a few meters off. Larger errors, NEES
-over time and integrity need the filter loop (rest of V8). Not built: removing one road and
+Slices are solved in a chain (`causal_model/filter_loop.py`): each prediction starts from the
+previous slice's answer. The chain holds no state of its own, so slices affect each other only
+through the state between them; tests check that a later frame cannot change an earlier slice,
+and that a slice handed the same state gives the same answer however it was reached. On the page,
+"Updated State, slice t-1" opens the slice that computed it. `chain: false` goes back to the
+simulator's stored predictions, which start from the previous *true* state. Integrity (rest of
+V8) is not built. Neither is removing one road and
 solving again from the page, which needs the solver in the browser or precomputed runs.
 
 **DoWhy-GCM** holds and fits the diagram for one (detection, row) pair. DoWhy 0.14 samples
@@ -466,7 +495,8 @@ come from our own mechanism densities and are checked against its samples.
 | 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
 | 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measured once (§4.4); fits wait for a network trained on more ground |
 | 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
-| 6.6 | Slice inspector and error distributions | Done for single slices (§6) |
+| 6.6 | Slice inspector and error distributions | Done (§6) |
+| 6.7 | Filter loop, noise sets | Done. Integrity to do |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
 per input pixel), a dev flight frame about 210 m (41 cm). Fits on Mask2Former flight frames
@@ -479,5 +509,14 @@ measured on the calibration windows.
    Recommendation: keep the reset for now. The same tree hides the same road, and a wrong map
    record stays wrong, in every following slice. Carrying the covariance forward would count
    that one error as new evidence each time and make the filter overconfident.
-2. **Not used yet:** detection scores, the place along a road where its width changes, and
+2. **Junctions have no clean rule.** Found on the first chained run over a synthetic street grid:
+   three streets cross within a few meters, their discs overlap, and the smallest disc's center
+   is measured 4 m off. With `center_sigma_m` 1.5 the solver accepts it and the position moves by
+   0.6 m; with 0.75 it rejects it. In the diagram, occlusion causes the road estimates but nothing
+   similar causes the center estimate.
+3. **N1 forgets the offset from the route.** It projects the previous state onto the trajectory
+   (core decision 5), so a known 10 m offset to the side is dropped at every step and has to be
+   found again. In the same run the prediction is 3.5 m off (median) and up to 20 m. The tube
+   covers it; keeping the offset would make the prediction tighter.
+4. **Not used yet:** detection scores, the place along a road where its width changes, and
    occlusion carried from one slice to the next.

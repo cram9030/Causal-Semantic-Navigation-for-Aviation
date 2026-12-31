@@ -49,6 +49,7 @@ from shapely.geometry import Polygon, mapping
 
 from csnav.data.ground_truth.labels import PanopticClass
 from csnav.geometry.polyline import axial_difference_deg
+from csnav.geometry.camera import Camera
 from csnav.scene_graph.expected import (
     ExpectedFeatures,
     ExpectedIntersection,
@@ -234,6 +235,30 @@ def _junction_records(review_base: dict[str, Any], evidence: SliceEvidence, labe
     return out
 
 
+@dataclass(frozen=True)
+class RenderedSlice:
+    """The camera's view of one stored slice from its true state, segmented. ``image`` is ``None`` without tiles."""
+
+    label: CameraFrameLabel
+    segmentation: Segmentation
+    image: np.ndarray | None
+
+
+def render_slice(
+    stored: StoredSlice, streets: StreetIndex, segmenter: SegmentationSource, camera: Camera, gt_builder: Any,
+    mosaic: TileMosaic | None = None,
+) -> RenderedSlice:  # fmt: skip
+    """Render the frame at the true state over ``stored.ground_height_m``, and segment it."""
+    truth = stored.truth
+    view = camera_view(camera, truth.state, truth.attitude, stored.ground_height_m)
+    label = render_label_frame(gt_builder, streets, view)
+    image = None
+    if mosaic is not None:
+        rgb, covered = render_imagery_frame(mosaic, view)
+        image = rgb if covered.any() else None
+    return RenderedSlice(label, segmenter.segment(label, image), image)
+
+
 def review_slice(
     stored: StoredSlice,
     streets: StreetIndex,
@@ -246,22 +271,23 @@ def review_slice(
 ) -> SliceReview:
     """Render, segment and run N1-N3 for one stored slice, then score it against the truth.
 
-    The frame is rendered at the true state over ``stored.ground_height_m``;
     N2 and N3 run through the stored prediction x̂_t with the true attitude
     (a known input) and ``builder``'s ground. ``manifests`` is the pinned
     bundle (the window is picked by arc length) or one manifest.
     """
-    truth = stored.truth
-    view = camera_view(builder.camera, truth.state, truth.attitude, stored.ground_height_m)
-    label = render_label_frame(gt_builder, streets, view)
-    image = None
-    if mosaic is not None:
-        rgb, covered = render_imagery_frame(mosaic, view)
-        image = rgb if covered.any() else None
-    seg = segmenter.segment(label, image)
-    prediction = truth.prediction
+    rendered = render_slice(stored, streets, segmenter, builder.camera, gt_builder, mosaic)
+    prediction = stored.truth.prediction
     manifest = manifests if isinstance(manifests, LandmarkManifest) else SliceBuilder.manifest_for(manifests, prediction)
-    evidence = builder.build(prediction, truth.attitude, manifest, seg)
+    evidence = builder.build(prediction, stored.truth.attitude, manifest, rendered.segmentation)
+    return review_evidence(stored, rendered, evidence, manifest, width_statistic)
+
+
+def review_evidence(
+    stored: StoredSlice, rendered: RenderedSlice, evidence: SliceEvidence, manifest: LandmarkManifest,
+    width_statistic: str = "p75",
+) -> SliceReview:  # fmt: skip
+    """Score evidence against the truth, whichever prediction it was built through."""
+    truth, label, seg = stored.truth, rendered.label, rendered.segmentation
     pose = evidence.pose
     truth_pose = _truth_pose(stored, evidence)
     through_truth = to_metric(evidence.observation.pixels, truth_pose)
@@ -274,7 +300,7 @@ def review_slice(
             "delta_east_m": float(delta[0]), "delta_north_m": float(delta[1])}  # fmt: skip
     records = (*_road_records(base, evidence, label, seg, delta, rho, width_statistic),
                *_junction_records(base, evidence, label, seg, delta, rho))  # fmt: skip
-    return SliceReview(stored, label, seg, evidence, truth_pose, through_truth, delta, rho, context, records, image)
+    return SliceReview(stored, label, seg, evidence, truth_pose, through_truth, delta, rho, context, records, rendered.image)
 
 
 # --------------------------------------------------------------------------- summary

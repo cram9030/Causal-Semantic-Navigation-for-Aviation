@@ -198,6 +198,7 @@ AOI's measured per-tile sizes):
 | `calibrate_features` | Measure road features on held-out windows against CSJ geometry; writes `feature_map.html`. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 | `predict_labeled_windows` | Run the segmenter over the hand-labeled windows and save its masks. Needs a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
 | `measure_noise` | Measure those masks against CSJ geometry and the labels, for the slice model's noise values. No GPU; git tracks `out/phase3/noise/`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
+| `fit_noise` | Turn those measurements into the `measured` noise set, to compare with `expert`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.5 |
 | `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
 | `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 
@@ -468,10 +469,12 @@ uv run dvc repro solve_slices   # then open out/phase3/slices/inspector.html
 ```
 
 The page shows the distribution of the position error before and after the update,
-for both solvers. Click any slice to see its frame, its causal diagram with every
+for each set of noise values. The slices form a chain, each starting from the previous
+answer, and the page lets you follow it from slice to slice. Click any slice to see its frame, its causal diagram with every
 node's value, the occlusion state of each road and the competing sets of CSJ rows.
 `causal_model.solve_slices` in `params.yaml` picks the slices and how much
-occlusion to simulate. Design: `docs/phase3_n4_design.md`.
+occlusion to simulate; `causal_model.noise_sets` holds the noise values, `expert` (by hand) and
+`measured`, and which of them to compare. Design: `docs/phase3_n4_design.md`.
 
 ### Phase 3: hand-labeled road occlusion
 

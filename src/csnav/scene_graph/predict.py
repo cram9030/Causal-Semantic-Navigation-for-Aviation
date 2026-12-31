@@ -32,6 +32,8 @@ from csnav.trajectory.waypoints import Waypoint
 CHI2_2_95_SQRT = math.sqrt(5.991464547107979)
 #: Two-sided 95 % standard-normal quantile.
 Z_95 = 1.959963984540054
+#: Two-sided 90 % standard-normal quantile.
+Z_90 = 1.6448536269514722
 
 
 @dataclass(frozen=True)

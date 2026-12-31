@@ -15,6 +15,7 @@ import numpy as np
 
 from csnav.causal_model.association import SliceSolution, detection_middle, is_clean
 from csnav.causal_model.config import Mechanisms, SolverConfig
+from csnav.causal_model.filter_loop import PosteriorState, posterior_state
 from csnav.causal_model.localization import StateBelief, position_enu, true_ground
 from csnav.geometry.polyline import (
     axial_difference_deg,
@@ -27,7 +28,7 @@ from csnav.scene_graph.slice_builder import SliceEvidence
 def _clean(value: Any) -> Any:
     """Round floats and drop nan, recursively, so the result is strict JSON."""
     if isinstance(value, dict):
-        return {str(k): _clean(v) for k, v in value.items()}
+        return {str(k): v if k in ("lat_deg", "lon_deg") else _clean(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_clean(v) for v in value]
     if isinstance(value, (float, np.floating)):
@@ -46,7 +47,7 @@ def _state(belief: StateBelief, evidence: SliceEvidence) -> dict[str, float]:
 
 def trace_slice(
     evidence: SliceEvidence, solution: SliceSolution, mechanisms: Mechanisms, config: SolverConfig,
-    max_hypotheses: int = 10,
+    max_hypotheses: int = 10, previous: PosteriorState | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """The slice as ``{"mode", "nodes", "rows", "detections", "hypotheses"}``.
 
@@ -54,13 +55,15 @@ def trace_slice(
     ``OBJECTID`` -> node id -> values, for rows that may be in view.
     ``detections``: road detections with P(CSJ row). ``hypotheses``: the most
     probable sets of IDs with the terms of each log weight. East and north are
-    measured from the predicted position.
+    measured from the predicted position. ``previous`` is the state the slice
+    started from, if it was solved in a chain (`csnav.causal_model.filter_loop`).
     """
     pose, best, mech = evidence.pose, solution.best, mechanisms
     roads = {r.instance_id: r for r in evidence.observation.roads}
     middle = {i: detection_middle(r) for i, r in roads.items() if r.has_centerline}
     by_junction = {j: d for d, j in best.junctions.items()}
     waypoint = evidence.prediction.waypoint
+    updated = posterior_state(evidence, solution, waypoint.time).waypoint
     nodes: dict[str, Any] = {
         "pred": {"lat_deg": round(waypoint.lat, 7), "lon_deg": round(waypoint.lon, 7), "height_m": waypoint.height,
                  "arc_length_m": evidence.prediction.arc_length_m, "sigma_lateral_m": evidence.prediction.sigma_lat_m},
@@ -70,12 +73,21 @@ def trace_slice(
                     "tube_radius_m": evidence.candidates.tube_radius_m, "manifest_window": evidence.candidates.window_id},
         "Label": {"road_detections": len(roads), "junction_detections": len(evidence.observation.intersections),
                   "without_centerline": len(solution.unlocated)},
-        "upd": _state(best.belief, evidence) | {"probability_of_ids": best.probability},
+        "upd": _state(best.belief, evidence) | {"probability_of_ids": best.probability, "lat_deg": round(updated.lat, 7),
+                                                "lon_deg": round(updated.lon, 7), "height_m": updated.height},
+        "noise_x": {"sigma_lateral_m": evidence.prediction.sigma_lat_m, "sigma_vertical_m": evidence.prediction.sigma_v_m},
         "noise_L": {"clear_road_missed": mech.outcomes["clear"][2], "false_roads_per_km2": 1e6 * mech.fp_road_per_m2},
         "noise_loc": {"sigma_m": mech.localization_sigma_m}, "noise_FoC": {"relative_sigma": mech.width_rel_sigma},
         "noise_bearing": {"sigma_deg": mech.bearing_sigma_deg}, "noise_center": {"sigma_m": mech.center_sigma_m},
         "noise_legs": {"count_right": mech.legs_exact},
     }  # fmt: skip
+
+    if previous is not None:
+        at = previous.waypoint
+        nodes["prev"] = {"lat_deg": round(at.lat, 7), "lon_deg": round(at.lon, 7), "height_m": at.height, "time_s": at.time,
+                         "sigma_east_m": math.sqrt(previous.covariance_enu[0, 0]),
+                         "sigma_north_m": math.sqrt(previous.covariance_enu[1, 1]),
+                         "probability_of_ids": previous.p_correct_association}  # fmt: skip
 
     detections = {}
     for i, r in roads.items():
@@ -106,6 +118,7 @@ def trace_slice(
             "segment": {"objectid": row, "street": k.landmark.name},
             "loc": {"distance_from_predicted_m": k.distance_m}, "FoC": {"recorded_m": k.width_m},
             "bearing": {"recorded_deg": k.bearing_deg},
+            "cause": dict(zip(("clear_prior", "partial_prior", "hidden_prior"), mech.occlusion_rates(k.width_m), strict=True)),
             "occ_hat": {"clear": occlusion.clear, "partial": occlusion.partial, "hidden": occlusion.hidden,
                         "in_view": occlusion.in_view},
             "presence": {"status": "detected" if shown else "in pieces" if near else "not detected",

@@ -31,7 +31,8 @@ def rows_right(answer: Iterable[str], truth: Mapping[str, float]) -> bool:
 
 @dataclass(frozen=True)
 class SliceScore:
-    """One slice's error for one ``source``: ``"prediction"`` (N1, before the update) or a solver mode.
+    """One slice's error in one ``run`` (noise set and solver), for one ``source``: ``"prediction"`` (N1,
+    before the update) or ``"updated"``.
 
     ``horizontal_m`` is unsigned; ``along_m``, ``cross_m`` (positive right of
     flight) and ``height_m`` are signed. ``nees`` is the squared horizontal
@@ -42,6 +43,7 @@ class SliceScore:
 
     track: int
     index: int
+    run: str
     source: str
     horizontal_m: float
     along_m: float
@@ -64,33 +66,33 @@ def _errors(belief: StateBelief, evidence: SliceEvidence, truth_enu: np.ndarray,
             "height_m": float(error[2]), "nees": float(error[:2] @ np.linalg.solve(cov[:2, :2], error[:2]))}  # fmt: skip
 
 
-def score_prediction(evidence: SliceEvidence, truth_enu: np.ndarray, heading_deg: float, track: int, index: int) -> SliceScore:
+def score_prediction(evidence: SliceEvidence, truth_enu: np.ndarray, heading_deg: float, track: int, index: int, run: str) -> SliceScore:
     """N1's own error. ``truth_enu`` is ``(east, north, height above the ellipsoid)`` in the slice frame, meters."""
-    return SliceScore(track, index, "prediction", **_errors(prior_belief(evidence.pose), evidence, truth_enu, heading_deg))
+    return SliceScore(track, index, run, "prediction", **_errors(prior_belief(evidence.pose), evidence, truth_enu, heading_deg))
 
 
 def score_solution(
     solution: SliceSolution, evidence: SliceEvidence, truth_enu: np.ndarray, heading_deg: float,
-    true_rows: Mapping[int, Mapping[str, float]], track: int, index: int,
+    true_rows: Mapping[int, Mapping[str, float]], track: int, index: int, run: str,
 ) -> SliceScore:  # fmt: skip
     """The solver's error. ``true_rows``: detection id -> `rows_under` (empty for a false positive)."""
     answers = solution.best.roads
     right = sum(rows_right(rows, true_rows.get(d, {})) for d, rows in answers.items())
-    return SliceScore(track, index, solution.mode, **_errors(solution.state, evidence, truth_enu, heading_deg),
+    return SliceScore(track, index, run, "updated", **_errors(solution.state, evidence, truth_enu, heading_deg),
                       ids_right=right, ids_given=len(answers), pieces=len(solution.pieces),
                       p_ca=solution.best.probability)  # fmt: skip
 
 
-def summarize(scores: Iterable[SliceScore]) -> dict[str, dict]:
-    """Per source: error quantiles, share of CSJ IDs right, mean NEES, and claimed against actual P(IDs right).
+def summarize(scores: Iterable[SliceScore]) -> dict[str, dict[str, dict]]:
+    """Per run and source: error quantiles, share of CSJ IDs right, mean NEES, and claimed against actual P(IDs right).
 
     The last two leave out slices where no detection was matched: they claim nothing.
     """
-    by_source: dict[str, list[SliceScore]] = {}
+    groups: dict[tuple[str, str], list[SliceScore]] = {}
     for s in scores:
-        by_source.setdefault(s.source, []).append(s)
-    out = {}
-    for source, group in by_source.items():
+        groups.setdefault((s.run, s.source), []).append(s)
+    out: dict[str, dict[str, dict]] = {}
+    for (run, source), group in groups.items():
         row: dict = {"slices": len(group)}
         for name in ("horizontal_m", "along_m", "cross_m", "height_m"):
             size = np.abs([getattr(s, name) for s in group])
@@ -105,7 +107,7 @@ def summarize(scores: Iterable[SliceScore]) -> dict[str, dict]:
             row["ids_given"] = given
             row["all_ids_right"] = round(float(np.mean([s.ids_right == s.ids_given for s in matched])), 4) if matched else None
             row["p_ca_mean"] = round(float(np.mean([s.p_ca for s in matched])), 4) if matched else None
-        out[source] = row
+        out.setdefault(run, {})[source] = row
     return out
 
 

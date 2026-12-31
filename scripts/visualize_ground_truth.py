@@ -63,8 +63,8 @@ in sync" section for the full sequence this fits into.
 Example (whole label set)::
 
     uv run python scripts/visualize_ground_truth.py \\
-        --labels-dir data/ground_truth/current \\
-        --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \\
+        --labels-dir data/ground_truth/streets_current_l21 \\
+        --imagery-dir data/raw/dpw_imagery_native/DPW_ImageryCached2025 \\
         --map out/viz/ground_truth_map.html \\
         --gallery-dir out/viz/ground_truth_gallery
 
@@ -72,8 +72,8 @@ Example (a representative 50-tile sample only, e.g. for a quick check or a
 memory-constrained environment)::
 
     uv run python scripts/visualize_ground_truth.py \\
-        --labels-dir data/ground_truth/current \\
-        --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \\
+        --labels-dir data/ground_truth/streets_current_l21 \\
+        --imagery-dir data/raw/dpw_imagery_native/DPW_ImageryCached2025 \\
         --sample 50 \\
         --map out/viz/ground_truth_map_sample.html \\
         --gallery-dir out/viz/ground_truth_gallery_sample

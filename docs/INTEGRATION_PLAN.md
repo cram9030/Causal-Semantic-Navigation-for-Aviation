@@ -11,7 +11,7 @@
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion (hand-set mechanisms). Not started: fitting the mechanisms, the integrity flag and the filter loop |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`. Not started: the DoWhy-GCM fits and the integrity flag |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -216,13 +216,14 @@ src/csnav/
 │   ├── expected.py            # candidate + x̂_t -> expected features
 │   └── slice_builder.py       # runs N1 -> N2 -> N3 for one slice
 ├── causal_model/
-│   ├── config.py              # SolverConfig (joint or two_stage, occlusion handling), Mechanisms
+│   ├── config.py              # SolverConfig (joint or two_stage, occlusion handling), Mechanisms, noise sets
 │   ├── association.py         # N4: CSJ IDs and hidden occlusion per row; solve_slice
 │   ├── localization.py        # N5: the Kalman update over the true position
 │   ├── slice_dag_spec.py      # SLICE_DAG: the slice's causal diagram, the source of every drawing of it
 │   ├── trace.py               # one solved slice written onto SLICE_DAG
 │   ├── fit_gcm.py             # planned: DoWhy-GCM fits of Mechanisms
-│   └── filter_loop.py         # planned: chains slices
+│   ├── noise_fit.py           # measure_noise's tables -> the `measured` noise set (stage fit_noise)
+│   └── filter_loop.py         # chains slices: each starts from the previous one's answer
 ├── viz/                       # folium maps, Plotly figures, reports
 │   ├── slice_inspector.py     # error distributions and each slice's filled-in diagram (page in static/)
 │   ├── window_imagery.py      # window imagery as JPEG, a basemap that zooms to it
@@ -432,7 +433,8 @@ Three decisions worth recording here, with the rationale in
 built, with DVC stages `calibrate_features`, `simulate_flights`,
 `build_sim_manifests`, `visualize_slices` (V4 at step-5 scope) and
 `solve_slices` (the N4/N5 solver and its slice inspector), `predict_labeled_windows` and
-`measure_noise` (the segmenter's noise on the hand-labeled windows), and
+`measure_noise` (the segmenter's noise on the hand-labeled windows),
+`fit_noise` (one value per mechanism from it), and
 `params.yaml`'s `causal_model:` block. Decisions that shape the rest:
 
 - **N3 is split at the predicted state.** Stage A (`segmentation/features.py`)
@@ -516,6 +518,8 @@ gets a row.
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
 | Running the segmenter over a window | `segmentation/window_prediction.py` `predict_window` | `calibrate_features`, `predict_labeled_windows` |
 | Which prediction shows a true road, or is a piece of it | `segmentation/feature_errors.py` `match_predictions` | `calibrate_features`, `measure_noise` |
+| When a detection is clean | `causal_model/config.py` `CleanRule` | solver, `fit_noise` |
+| Which values make up a noise set, and reading one | `causal_model/config.py` `NOISE_VALUES`, `load_noise_sets` | `solve_slices`, `fit_noise`, slice inspector |
 | When a detection's CSJ rows count as right | `sim/slice_scoring.py` `rows_right` | `solve_slices`, solver tests |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
@@ -1048,7 +1052,7 @@ class SliceDAGSpec {
 }
 class trace {
   <<module>>
-  +trace_slice(evidence, solution, mechanisms, config) Dict
+  +trace_slice(evidence, solution, mechanisms, config, previous) Dict
 }
 class slice_scoring {
   <<module>>
@@ -1057,8 +1061,14 @@ class slice_scoring {
   +summarize(scores) Dict
 }
 class SliceInspector {
-  +add(track, index, evidence, traces, scores, truth)
+  +add(track, index, image, runs, hidden_share)
   +save(path) Path
+}
+class RunView {
+  +SliceEvidence evidence
+  +Dict trace
+  +StateBelief belief
+  +Dict scores
 }
 class GCMFitter {
   <<planned>>
@@ -1107,16 +1117,29 @@ class Hypothesis {
   +Dict terms
 }
 class PosteriorState {
-  <<planned>>
-  +Waypoint x_t
+  +Waypoint waypoint
   +Array covariance_enu
-  +bool integrity_ok
   +float p_correct_association
-  +float protection_level_m
+  +integrity planned
+}
+class FilterStep {
+  +PosteriorState previous
+  +SliceEvidence evidence
+  +SliceSolution solution
+  +PosteriorState posterior
 }
 class FilterLoop {
-  <<planned>>
-  +run(trajectory_set, manifests, images) Iterator~PosteriorState~
+  +predict(previous, time_s) Prediction
+  +step(prediction, frame, previous) FilterStep
+  +run(start, frames) Iterator~FilterStep~
+}
+class noise_fit {
+  <<module>>
+  +fit_noise(roads, rows, junctions, area_m2, rule, whole_coverage) Values and counts
+}
+class load_noise_sets {
+  <<function>>
+  +load_noise_sets(causal_model, root) Dict~Mechanisms~
 }
 class SlamBaseline {
   <<planned>>
@@ -1156,14 +1179,20 @@ trace ..> SliceDAGSpec : node ids
 association ..> centerline_match : where a detection is measured (owner)
 slice_scoring ..> SliceSolution : against the truth, offline
 SliceInspector ..> SliceDAGSpec : diagram (owner)
-SliceInspector ..> trace : node values
+SliceInspector ..> RunView : one per noise set and solver
+RunView ..> trace : node values
 SliceInspector ..> slice_scoring : errors
 localization ..> SlicePose : N1 prior
-PosteriorState ..> SliceSolution : adds integrity
+PosteriorState ..> SliceSolution : from its state
 FilterLoop ..> ManifestBundle : window by arc length (SliceBuilder.manifest_for)
 FilterLoop ..> SliceBuilder : orchestrates
 FilterLoop ..> association : orchestrates
-FilterLoop --> PosteriorState : yields, feeds back
+FilterLoop --> FilterStep : yields
+FilterStep --> PosteriorState : fed to the next slice
+load_noise_sets --> Mechanisms : one per set, expert or measured
+noise_fit ..> Mechanisms : a value per noise field
+noise_fit ..> CleanRule : what counts as clean (owner)
+trace ..> PosteriorState : the state a slice started from
 MetricsComparator ..> FilterLoop : consumes
 MetricsComparator ..> SlamBaseline : consumes
 ```

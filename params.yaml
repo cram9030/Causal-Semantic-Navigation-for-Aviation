@@ -401,7 +401,7 @@ causal_model:
     beam_width: 100             # partial sets of IDs kept while searching
     max_hypotheses: 30          # complete sets scored in full
 
-  # PROVISIONAL, hand-set, except occlusion_prior: to be replaced by fits on measure_noise's tables.
+  # Shared by every noise set below.
   mechanisms:
     # Occlusion is a hidden state of every CSJ row in view. Its prior is measured: the pooled rates of
     # summarize_occlusion's occlusion_summary.json, by recorded curb-to-curb width (m), native_6cm.
@@ -411,40 +411,53 @@ causal_model:
       - {below_m: 12.5, clear: 0.42, partial: 0.57, hidden: 0.01}
       - {below_m: 18.5, clear: 0.41, partial: 0.56, hidden: 0.03}
       - {below_m: null, clear: 0.73, partial: 0.26, hidden: 0.01}
-    outcomes:                   # P(seen whole, a clean stretch, no clean detection | state)
-      clear: [0.90, 0.07, 0.03]
-      partial: [0.10, 0.45, 0.45]
-      hidden: [0.01, 0.01, 0.98]
-    piece_rate: {clear: 0.1, partial: 1.5, hidden: 0.05}  # mean pieces per row
-    localization_sigma_m: 1.0
-    bearing_sigma_deg: 2.0
-    piece_sigma_m: 3.0
-    center_sigma_m: 1.5
-    width_rel_sigma: 0.08
     width_range_m: [3.0, 33.0]
-    legs_exact: 0.8
-    junction_detect: 0.6
-    fp_road_per_m2: 5.0e-5
-    fp_junction_per_m2: 1.0e-5
     topology_penalty: 0.05
     min_visible_m: 10.0
     whole_coverage: 0.8
     end_tolerance_m: 6.0
 
+  # Named sets of noise values. solve_slices runs every set in `use` over the same frames and compares
+  # them; the first is the one the page opens on. A set must give every value. Add one by copying
+  # `expert` under a new name; at most three can be compared on one page.
+  noise_sets:
+    use: [expert, measured]
+    # First estimates by hand. PLACEHOLDERS until the project's own estimates replace them.
+    expert:
+      outcomes:                 # P(seen whole, a clean stretch, no clean detection | occlusion state)
+        clear: [0.90, 0.07, 0.03]
+        partial: [0.10, 0.45, 0.45]
+        hidden: [0.01, 0.01, 0.98]
+      piece_rate: {clear: 0.1, partial: 1.5, hidden: 0.05}  # mean pieces per row
+      localization_sigma_m: 1.0
+      bearing_sigma_deg: 2.0
+      piece_sigma_m: 3.0
+      center_sigma_m: 1.5
+      width_rel_sigma: 0.08
+      legs_exact: 0.8
+      junction_detect: 0.6
+      fp_road_per_m2: 5.0e-5
+      fp_junction_per_m2: 1.0e-5
+    # Written by fit_noise from the segmenter's errors on the hand-labeled windows.
+    measured: out/phase3/noise/measured.json
+
   # Solves simulated slices and writes the slice inspector (scripts/
   # solve_slices.py, csnav.viz.slice_inspector): error distributions and every
   # slice's causal diagram. Bounded: tracks are streamed and reading stops at
-  # max_slices. segmenter as in slice_view. occlusion cuts tree crowns out of
+  # max_slices. chain: each slice starts from the previous slice's answer (the
+  # filter loop); false = from the simulator's stored prediction, which starts
+  # from the previous true state. segmenter as in slice_view. occlusion cuts tree crowns out of
   # that share of the roads in each frame (0 = none). compare_modes also runs
   # the solver mode that solver.mode does not select.
   solve_slices:
-    tracks: [0, 1, 2, 3, 4]
-    every_n_slices: 2
-    max_slices: 60
+    tracks: [0, 1, 2]
+    every_n_slices: 1
+    max_slices: 72
+    chain: true
     segmenter: oracle
     seed: 0
     occlusion: {broken_share: 0.5, crowns: 5, crown_radius_m: 6.0}
-    compare_modes: true
+    compare_modes: false
     imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2025
     image_px: 640
 

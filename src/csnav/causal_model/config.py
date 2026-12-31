@@ -7,15 +7,22 @@ setting cannot silently fall back to a default.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 from typing import Any
 
 #: The hidden occlusion states of a CSJ row, in the order every table uses.
 OCCLUSION_STATES = ("clear", "partial", "hidden")
 #: What the segmenter shows of a row in view: a clean detection along it, along part of it, or none.
 OUTCOMES = ("whole", "stretch", "none")
+#: The `Mechanisms` a noise set must give, all of them. The other fields are shared by every set.
+NOISE_VALUES = (
+    "outcomes", "piece_rate", "localization_sigma_m", "bearing_sigma_deg", "piece_sigma_m", "center_sigma_m",
+    "width_rel_sigma", "legs_exact", "junction_detect", "fp_road_per_m2", "fp_junction_per_m2",
+)  # fmt: skip
 
 
 def _checked(cls, raw: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -41,6 +48,19 @@ class CleanRule:
     max_width_iqr: float = 0.25
     reject_poor_fit: bool = True
     max_width_error: float = 0.25
+
+    def shape_ok(self, length_m: float, width_m: float, width_iqr_m: float, n_width_samples: int, poor_fit: bool) -> bool:
+        """The part of the rule that needs only the detection (meters)."""
+        return bool(
+            n_width_samples >= self.min_width_samples
+            and length_m >= self.min_length_widths * width_m
+            and width_iqr_m <= self.max_width_iqr * width_m
+            and not (self.reject_poor_fit and poor_fit)
+        )
+
+    def width_ok(self, relative_error: float) -> bool:
+        """The part that compares with a CSJ row: ``measured / FOCWIDTH - 1``, nan for a row without a width."""
+        return not math.isfinite(relative_error) or abs(relative_error) <= self.max_width_error
 
 
 @dataclass(frozen=True)
@@ -127,7 +147,7 @@ def _default_piece_rate() -> dict[str, float]:
 
 @dataclass(frozen=True)
 class Mechanisms:
-    """Parameters of the slice model's mechanisms. Only ``occlusion_prior`` is measured; the rest is provisional.
+    """Parameters of the slice model's mechanisms: the shared settings plus one noise set (`load_noise_sets`).
 
     Occlusion is a hidden state of every CSJ row in view: ``occlusion_prior``
     is P(state) by road width, narrowest class first, from the hand labels
@@ -200,3 +220,30 @@ class Mechanisms:
         if "width_range_m" in raw:
             raw["width_range_m"] = tuple(raw["width_range_m"])
         return cls(**raw)
+
+
+def load_noise_sets(causal_model: Mapping[str, Any], root: str | Path) -> dict[str, Mechanisms]:
+    """The noise sets to run, first one first: name -> `Mechanisms`.
+
+    ``causal_model`` is that block of ``params.yaml``. ``noise_sets.use`` lists
+    the names; each set is a mapping of `NOISE_VALUES`, or the path (relative
+    to ``root``) of a JSON file with them under ``values``. A set must give
+    every noise value and nothing else, so a gap can never be filled silently
+    from another set.
+    """
+    sets, shared = dict(causal_model["noise_sets"]), dict(causal_model["mechanisms"])
+    if misplaced := sorted(set(shared) & set(NOISE_VALUES)):
+        raise ValueError(f"causal_model.mechanisms: {misplaced} belong in causal_model.noise_sets")
+    names = list(sets.pop("use"))
+    if not names or len(set(names)) != len(names) or not set(names) <= set(sets):
+        raise ValueError(f"noise_sets.use must name some of {sorted(sets)}, each once; got {names}")
+    out = {}
+    for name in names:
+        values = sets[name]
+        if isinstance(values, str):
+            values = json.loads((Path(root) / values).read_text(encoding="utf-8"))["values"]
+        if set(values) != set(NOISE_VALUES):
+            missing, extra = sorted(set(NOISE_VALUES) - set(values)), sorted(set(values) - set(NOISE_VALUES))
+            raise ValueError(f"noise set {name!r}: missing {missing}, not noise values {extra}")
+        out[name] = Mechanisms.from_dict(shared | dict(values))
+    return out
