@@ -225,6 +225,19 @@ being written down here.
   later got reconciled away (see `dvc.yaml`'s `fetch_imagery` stage and the
   README's "Why `dvc repro` doesn't go stale") had no record anywhere to
   recover from - not git, not a `.dvc` file, nothing.
+- **Every file that matters is in git or in DVC, never in neither.** `data/` and `out/` are
+  git-ignored, so a new file there is lost on a clone unless something tracks it. This went
+  unnoticed for the training metrics and for the street snapshot behind the occlusion labels.
+  - A stage output is cached by DVC, or, if small, marked `cache: false` and let through in
+    `.gitignore`. For `cache: false` DVC keeps only the hash: commit the file together with
+    `dvc.lock`, or `dvc repro` on a clone reruns the stage (for `train_segmentation`, retrains).
+    `tests/test_dvc_deps.py` checks this for every output in `dvc.yaml`.
+  - A file no stage produces but results depend on (a pinned download, hand-made data) is
+    invisible to that test. Track it when you add it: `dvc add` plus a `.gitignore` exception for
+    its `.dvc` file, or git if it is hand-made. Its fetch script must refuse to download again
+    when the `.dvc` file exists.
+  - Turning on caching for an output that already exists makes DVC see the stage as changed.
+    Run `uv run dvc commit <stage>` before the next `dvc repro`.
 - **A `dvc.yaml` stage's `deps:` must name the specific files a script
   actually imports, never a whole directory** like `src/csnav/data/arcgis`.
   DVC hashes a directory dependency by hashing everything inside it, so an
