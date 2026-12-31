@@ -483,7 +483,7 @@ gets a row.
 | Rule | Owner | Used by |
 |---|---|---|
 | WGS84 <-> local ENU, for points and whole geometries | `geometry/local_frame.py`, `geometry/shapes.py` | everything metric |
-| Origin of a tile's or window's ENU frame: the midpoint of its WGS84 bounds | `geometry/local_frame.py` `LocalFrame.centered_on` | labels and their street query, calibration windows and reference, tile area for false-positive rates |
+| Origin of a tile's or window's ENU frame: the midpoint of its WGS84 bounds | `geometry/local_frame.py` `LocalFrame.centered_on` | labels and their street query, calibration windows and reference, tile area for false-positive rates, occlusion labeling windows |
 | Camera pixel <-> ground, GSD, footprint | `geometry/camera.py`, `geometry/fov.py` | manifest, sim frames, N3 Stage B |
 | Raster pixel <-> ENU | `geometry/raster.py` | labels, calibration, review pages |
 | NAVD88 -> WGS84 ellipsoidal height | `geometry/vertical.py` | manifest AGL, sim tracks, V4 |
@@ -848,6 +848,7 @@ FrameObservation "1" *-- "*" IntersectionObservation
 features --> FrameObservation : creates
 occlusion_rows ..> WindowSite : over the bounds of
 occlusion_rows ..> street_topology : junction circles (owner)
+occlusion_rows ..> LocalFrame : origin at window midpoint (owner)
 occlusion_rows --> WindowRows : creates
 WindowLabel ..> occlusion_rows : covered shares (owner)
 LabelStore --> WindowLabel : reads and writes

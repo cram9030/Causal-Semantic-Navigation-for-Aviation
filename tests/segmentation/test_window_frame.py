@@ -12,6 +12,7 @@ from csnav.data.arcgis.streets import StreetSegment
 from csnav.data.ground_truth.rasterize import BUFFER_PAD_M, GroundTruthBuilder
 from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
+from csnav.occlusion_labels.rows import window_region
 from csnav.segmentation.confusion_matrix import tile_area_m2
 from csnav.segmentation.reference import build_reference
 from csnav.segmentation.windows import QUERY_PAD_SAFETY_FACTOR, query_pad_degrees, window_grid
@@ -64,3 +65,10 @@ def test_both_street_query_pads_are_measured_in_the_window_frame(window):
     assert query_pad_degrees(bounds) == pad
     tile = TileRef(level=21, row=0, col=0, bounds=Extent(*bounds))
     assert load_script("build_ground_truth")._query_pad_degrees(tile) == pad
+
+
+def test_occlusion_labels_are_measured_in_the_window_frame(window):
+    _, bounds, expected = window
+    frame, region = window_region(bounds)
+    assert _origin(frame) == _origin(expected)
+    assert region.equals(shapes.to_enu(box(*bounds), expected))
