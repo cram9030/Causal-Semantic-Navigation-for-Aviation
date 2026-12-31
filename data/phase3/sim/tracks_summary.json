@@ -1,0 +1,10 @@
+{
+  "scenario": "san_jose_dev_block",
+  "trajectory": "t_dev",
+  "tube_radius_m": 60.0,
+  "vertical_containment_m": 20.0,
+  "tracks": 20,
+  "slices": 496,
+  "dt_s": 1.0,
+  "vertical_crs": "WGS 84 (G2296)"
+}
