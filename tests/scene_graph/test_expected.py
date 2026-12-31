@@ -57,17 +57,18 @@ def test_road_without_a_manifest_width_has_nan_width(pose):
 def test_intersection_position_and_legs(pose):
     lon, lat = _lonlat(-12.0, 40.0)
     # Two rows, but one runs straight through: the manifest's geometric count (3), not len(segment_ids).
-    junction = ExpectedFeatures.for_candidate(ManifestIntersection(lat, lon, ("a", "b"), legs=3), pose)
+    junction = ExpectedFeatures.for_candidate(ManifestIntersection(lat, lon, ("a", "b"), legs=3, radius_m=6.0), pose)
     assert isinstance(junction, ExpectedIntersection)
     assert junction.position_enu == pytest.approx([-12.0, 40.0], abs=1e-3)
     assert junction.legs == 3
     assert junction.distance_m == pytest.approx(math.hypot(12.0, 40.0), abs=1e-3)
 
 
-def test_a_manifest_without_leg_counts_is_refused(pose):
+@pytest.mark.parametrize("known", [{}, {"legs": 3}, {"radius_m": 6.0}])
+def test_a_manifest_without_leg_counts_or_radii_is_refused(pose, known):
     lon, lat = _lonlat(-12.0, 40.0)
     with pytest.raises(ValueError, match="rebuild the manifest"):
-        ExpectedFeatures.for_candidate(ManifestIntersection(lat, lon, ("a", "b", "c")), pose)
+        ExpectedFeatures.for_candidate(ManifestIntersection(lat, lon, ("a", "b", "c"), **known), pose)
 
 
 def test_unknown_candidate_type_is_refused(pose):

@@ -6,7 +6,8 @@ relative height error. On flat ground a point the prediction projected to
 ``p`` is really at ``(e, n) + (1 + s) p`` (Phase 3 plan §6.4), which is linear
 in ``delta``, so for a straight road the update is exact, not linearized.
 
-`fuse` is N5's factor graph solve: the prior and every measurement at once.
+`fuse` updates the prior with every measurement of one slice. It stands in for N5,
+which is to be a factor graph over the chain (`docs/phase3_n4_design.md` §8, item 5).
 `update` adds one measurement and returns how probable it was, which is the
 position part of a match's probability.
 """

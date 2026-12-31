@@ -15,7 +15,12 @@ from typing import Any
 
 import numpy as np
 
-from csnav.causal_model.config import OCCLUSION_STATES, OUTCOMES, CleanRule
+from csnav.causal_model.config import (
+    JUNCTION_OUTCOMES,
+    OCCLUSION_STATES,
+    OUTCOMES,
+    CleanRule,
+)
 from csnav.scene_graph.predict import Z_90
 
 Line = Mapping[str, str]
@@ -26,6 +31,31 @@ def _spread(errors: Iterable[float], what: str) -> float:
     if not size.size:
         raise ValueError(f"no measurement to fit {what} on")
     return float(np.quantile(size, 0.9)) / Z_90
+
+
+def fit_center_noise(east_m: Iterable[float], north_m: Iterable[float], steps: int = 200) -> tuple[float, float, np.ndarray]:
+    """``(sigma whole, sigma part, P(whole) per disc)``: center errors as a mixture of a narrow and a wide normal.
+
+    Meters, per axis, both centered on zero. Whether a found disc was seen
+    whole is not recorded, so expectation-maximization infers it from the size
+    of the error. The wide part keeps at least twice the narrow one's sigma.
+    """
+    r2 = np.asarray(list(east_m), dtype=float) ** 2 + np.asarray(list(north_m), dtype=float) ** 2
+    if len(r2) < 2:
+        raise ValueError("need at least 2 matched junctions to fit center noise")
+    order = np.sort(r2)
+    narrow, wide, share = order[: len(r2) // 2 + 1].mean() / 2, order[-max(len(r2) // 4, 1) :].mean() / 2, 0.75
+    whole = np.ones(len(r2))
+    for _ in range(steps):
+        narrow, wide = max(narrow, 1e-4), max(wide, 4.0 * max(narrow, 1e-4))
+        a = share * np.exp(-r2 / (2 * narrow)) / narrow
+        b = (1.0 - share) * np.exp(-r2 / (2 * wide)) / wide
+        whole = a / (a + b)
+        share = (whole.sum() + 0.5) / (len(r2) + 1)
+        narrow = float(whole @ r2) / (2 * whole.sum())
+        wide = float((1 - whole) @ r2) / max(2 * (1 - whole).sum(), 1e-9)
+    narrow, wide = max(narrow, 1e-4), max(wide, 4.0 * max(narrow, 1e-4))
+    return float(np.sqrt(narrow)), float(np.sqrt(wide)), whole
 
 
 def _number(line: Line, name: str) -> float:
@@ -40,7 +70,9 @@ def fit_noise(
 
     The arguments are the lines of ``roads.csv``, ``rows.csv`` and
     ``junctions.csv`` (each read once) and the total of ``windows.csv``'s
-    ``area_m2``. Shares get one pseudo-count spread over the outcomes, so none is 0.
+    ``area_m2``. Shares get one pseudo-count spread over the outcomes, so none is 0; for
+    junctions it is spread as the outcomes of all junctions are, so a state no
+    junction was labeled with gets the overall rates.
     """
     clean: set[tuple[str, str]] = set()
     errors: dict[str, list[float]] = defaultdict(list)
@@ -76,14 +108,29 @@ def fit_noise(
         pieces[state] += sum(int(r["instance_id"] or 0) > 0 for r in lines) - len(good)
 
     status: Counter = Counter()
+    found: list[tuple[str, float, float]] = []  # state, east and north error
+    missed: Counter = Counter()  # by state
+    follow = [0.5, 1.0]  # pseudo-counts: not-clear junctions, and the mean share of their rows that are not clear
     for j in (j for j in junctions if j["source"] == "pred"):
         status[j["status"]] += 1
         if j["status"] == "scored":
-            errors["center"] += [_number(j, "east_error_m"), _number(j, "north_error_m")]
+            found.append((j["state"], _number(j, "east_error_m"), _number(j, "north_error_m")))
             status["legs_exact"] += j["legs"] == j["true_legs"]
+        elif j["status"] == "missed":
+            missed[j["state"]] += 1
+        around = [seen[j["key"], r][0]["state"] for r in j["segment_ids"].split("+") if (j["key"], r) in seen]
+        if j["state"] and around:
+            follow[0] += j["state"] != "clear"
+            follow[1] += sum(s != "clear" for s in around) / len(around)
+    center, center_part, whole_disc = fit_center_noise([f[1] for f in found], [f[2] for f in found])
+    shown = {s: np.array([0.0, 0.0, float(missed[s])]) for s in OCCLUSION_STATES}
+    for (state, _, _), w in zip(found, whole_disc):
+        if state in shown:  # a junction the labels leave out has none
+            shown[state] += [w, 1.0 - w, 0.0]
+    pooled = sum(shown.values()) + 1 / len(JUNCTION_OUTCOMES)
+    n_junctions = {s: int(round(c.sum())) for s, c in shown.items()}
 
     n_rows = {s: sum(outcomes[s].values()) for s in OCCLUSION_STATES}
-    in_view = status["scored"] + status["missed"]
     share = {s: [(outcomes[s][o] + 1 / len(OUTCOMES)) / (n_rows[s] + 1) for o in OUTCOMES] for s in OCCLUSION_STATES}
     values = {
         "outcomes": share,
@@ -91,10 +138,11 @@ def fit_noise(
         "localization_sigma_m": _spread(errors["offset_m"], "localization_sigma_m"),
         "bearing_sigma_deg": _spread(errors["bearing_error_deg"], "bearing_sigma_deg"),
         "piece_sigma_m": _spread(errors["piece"], "piece_sigma_m"),
-        "center_sigma_m": _spread(errors["center"], "center_sigma_m"),
+        "center_sigma_m": center, "center_part_sigma_m": center_part,
         "width_rel_sigma": _spread(errors["width_rel_error"], "width_rel_sigma"),
         "legs_exact": (status["legs_exact"] + 0.5) / (status["scored"] + 1),
-        "junction_detect": (status["scored"] + 0.5) / (in_view + 1),
+        "junction_outcomes": {s: list((c + pooled / pooled.sum()) / (c.sum() + 1)) for s, c in shown.items()},
+        "junction_follows_rows": min(follow[0] / follow[1], 1.0),
         "fp_road_per_m2": (false_roads + 0.5) / area_m2,
         "fp_junction_per_m2": (status["false_positive"] + 0.5) / area_m2,
     }
@@ -102,7 +150,9 @@ def fit_noise(
         **{f"outcomes.{s}": n for s, n in n_rows.items()}, **{f"piece_rate.{s}": n for s, n in n_rows.items()},
         "localization_sigma_m": len(errors["offset_m"]), "bearing_sigma_deg": len(errors["bearing_error_deg"]),
         "piece_sigma_m": len(errors["piece"]), "center_sigma_m": status["scored"],
-        "width_rel_sigma": len(errors["width_rel_error"]), "legs_exact": status["scored"], "junction_detect": in_view,
+        "center_part_sigma_m": status["scored"],
+        "width_rel_sigma": len(errors["width_rel_error"]), "legs_exact": status["scored"],
+        **{f"junction_outcomes.{s}": n for s, n in n_junctions.items()}, "junction_follows_rows": sum(n_junctions.values()),
         "fp_road_per_m2": false_roads, "fp_junction_per_m2": status["false_positive"],
     }  # fmt: skip
     return values, counts

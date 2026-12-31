@@ -13,11 +13,11 @@ definitions the notation pass of §6.1 had to supply were confirmed on
 
 | Node | Built | Missing |
 |---|---|---|
-| N1 Predict | `scene_graph/predict.py` | coasting when I_{t-1} = 0 (§12, item 1) |
+| N1 Predict | `scene_graph/predict.py`: previous estimate + planned velocity × time (§6.2) | coasting when I_{t-1} = 0 (§12, item 1) |
 | N2 Possible roads | `SliceBuilder.lookup_candidates` (dilated footprint over `LandmarkManifest.query`, `query_intersections`); expected features in `scene_graph/expected.py` | none |
 | N3 Features | Stage A, `segmentation/features.py`; Stage B, `scene_graph/metric.py` | none |
-| N4 Match | none | all |
-| N5 Posterior | none (integrity settings are in `conops`) | all |
+| N4 Match | `causal_model/association.py`; its formulas are in [`phase3_n4_math.md`](phase3_n4_math.md) | DoWhy-GCM fits |
+| N5 Posterior | a stand-in: a Kalman update of one slice (`causal_model/localization.py`) | the factor graph (`phase3_n4_design.md` §8, item 5), integrity |
 
 Module boundaries and class diagrams are in `INTEGRATION_PLAN.md` §6-§7. §9 here
 lists the same modules and must agree with them.
@@ -80,7 +80,7 @@ images still have the full graph.
 
 | Node | §3.4 name | Inputs (parents) | Outputs | Mechanism | Fitted? |
 |---|---|---|---|---|---|
-| N1 | Predict x(t) | x_{t-1}, P_{t-1}, I_{t-1} (previous slice); Δt; attitude a_t | x̂_t, Σ̂_t, arc length s_t | constant-velocity arc-length progress along the active trajectory (§6.2) | no (core decision 5) |
+| N1 | Predict x(t) | x_{t-1}, P_{t-1}, I_{t-1} (previous slice); Δt; attitude a_t | x̂_t, Σ̂_t, arc length s_t | previous estimate moved by the planned velocity × Δt (§6.2) | no (core decision 5) |
 | N2 | Possible roads | x̂_t, Σ̂_t; a_t; pinned manifest M_w | candidate set C_t with attributes and known geometry | lookup: M_w ∩ dilated FOV (§6.3) | no (core decision 3) |
 | N3 | Mask2Former (feature side) | camera image 𝓘_t; x̂_t, a_t | features f_t (metric, via ĥ_t); pixel observations u_d | Mask2Former + deterministic extraction (§5, §6.4) | no (network trained in Phase 2) |
 | N4 | Mask2Former match | f_t; C_t attributes; x̂_t, Σ̂_t; Phase 2 noise priors | per-detection identity posteriors π_{d,k}; K-best association hypotheses θ with P(θ \| f) | class-tied noise and detection mechanisms (§6.5) | **yes**: DoWhy-GCM |
@@ -565,14 +565,19 @@ distribution; $`\mathbf{1}[\cdot]`$ is 1 when its condition holds, else 0.
 
 ### 6.2 N1 Predict (deterministic)
 
-The previous estimate is first projected onto the active trajectory
-$`\tau`$, and then advanced at the scheduled speed:
+Simple kinematics: the previous estimate moves by the planned velocity times
+the elapsed time. The route $`\tau`$ only supplies the velocity:
 
 ```math
 s_{t-1} = \Pi_\tau\!\left(x_{t-1}\right), \qquad
 s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
-\hat{x}_t = \tau(s_t)
+\hat{x}_t = x_{t-1} + \big(\tau(s_t) - \tau(s_{t-1})\big)
 ```
+
+An offset from the route, to the side or in height, is kept. On a straight leg
+the bracket is velocity times time; across a turn it is the planned
+displacement. (Until 2026-12-31 this was $`\hat{x}_t = \tau(s_t)`$, which
+dropped the offset at every step.)
 
 ```math
 \hat{\Sigma}_t = \operatorname{diag}\!\left(\sigma_{\mathrm{lat}}^2,\ \sigma_{\mathrm{lat}}^2,\ \sigma_{\mathrm{v}}^2\right),\qquad
@@ -581,13 +586,13 @@ s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
 ```
 
 Where:
-- $`x_{t-1}`$ is the previous slice's state (WGS84). Only its horizontal
-  position is used, by the projection.
+- $`x_{t-1}`$ is the previous slice's state (WGS84). The addition is done in the
+  trajectory's local ENU frame.
 - $`\Pi_\tau`$ is `Trajectory.project`, the arc length of the nearest point of
   $`\tau`$; $`v_\tau`$ is `Trajectory.speed_at`, the scheduled ground speed
   (m/s); $`\tau(s)`$ is `Trajectory.point_at`, which includes the planned height.
 - $`\Delta t`$ is the time since slice $`t-1`$ (s).
-- $`\hat{x}_t`$ is computed in WGS84, and defines the slice frame: in it,
+- $`\hat{x}_t`$ is converted back to WGS84, and defines the slice frame: in it,
   $`\hat{x}_t = (0, 0, \hat{h}_t)`$.
 - $`\hat{\Sigma}_t`$ is diagonal in (east, north, up). $`\sigma_{\mathrm{lat}}`$
   makes $`r_{\mathrm{tube}}`$ the 95 % radius of a circular 2-D normal:
@@ -744,6 +749,11 @@ Where:
   $`o_d - o_k(\hat{x}_t) = \mathbf{n}_k^{\top}\Delta`$.
 
 ### 6.5 N4 Match / identity (fitted DoWhy-GCM mechanisms)
+
+> **What is built differs.** [`phase3_n4_math.md`](phase3_n4_math.md) has the
+> formulas the code evaluates: one CSJ row per landmark, occlusion as a hidden
+> state, partial detections, and intersections that link the rows. This section
+> is the original plan.
 
 **Latent identity.** Each detection $`d`$ has an identity
 $`\kappa_d \in C_t \cup \{\varnothing\}`$: the candidate landmark it is, or
@@ -939,6 +949,10 @@ Every noise model exposes a density (scipy-backed or KDE), never a bare
 
 ### 6.6 N5 Localization reconstruction = Posterior x(t)
 
+> **Not built as written.** Today's code is a Kalman update of one slice, a
+> stand-in. N5 is to become a factor graph over the chain with a choice of
+> solvers; `phase3_n4_design.md` §8 item 5 lists the differences.
+
 **Per-hypothesis solve.** For each $`\theta \in \Theta_K`$, the pixel
 observations are reprojected through a **candidate** state $`x`$, not through
 $`\hat{x}_t`$:
@@ -1060,6 +1074,10 @@ Where $`\perp\!\!\!\perp`$ reads "is independent of", and the internal nodes
 of a slice are everything N1-N5 compute in it (not its input state or output
 state). Given the state that enters a slice and the state that leaves it,
 nothing inside the slice depends on any other slice.
+
+As built, the state handed on also holds each row's occlusion probabilities,
+which change between slices at `occlusion_change_per_s`
+(`phase3_n4_math.md` §3).
 
 This is the regression test in §10 (testing priority 3) and the d-separation
 check shown in V2. The filter loop (`causal_model/filter_loop.py`) is the

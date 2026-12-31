@@ -138,7 +138,7 @@ def run_view(name: str, stored: StoredSlice, rendered: RenderedSlice, step: Filt
     heading, rows = loop.trajectory.heading_at(truth.arc_length_m), true_rows(review)
     at = (stored.track, truth.index, name)
     return RunView(
-        evidence, trace_slice(evidence, step.solution, loop.mechanisms, loop.config, previous=step.previous),
+        evidence, trace_slice(step, loop.mechanisms, loop.config),
         step.solution.state,
         {"prediction": score_prediction(evidence, truth_enu, heading, *at),
          "updated": score_solution(step.solution, evidence, truth_enu, heading, rows, *at)},

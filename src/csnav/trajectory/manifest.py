@@ -120,8 +120,9 @@ class ManifestIntersection:
     :attr:`ManifestLandmark.segment_id` values meeting there. ``legs`` is the
     number of ways out of the junction along those roads, counted from the
     geometry: a street running straight through on one segment adds two, so
-    it is not ``len(segment_ids)``. ``None`` only in a manifest built before
-    legs were recorded. Intersections are derived with the label builder's
+    it is not ``len(segment_ids)``. ``radius_m`` is the disc's radius in
+    meters. Both are ``None`` only in a manifest built before they were
+    recorded. Intersections are derived with the label builder's
     rules (`csnav.data.street_topology`) - they are a distinct landmark class
     for the Mask2Former match step (§3.4), which detects road and intersection
     instances separately.
@@ -131,11 +132,14 @@ class ManifestIntersection:
     lon: float
     segment_ids: tuple[str, ...]
     legs: int | None = None
+    radius_m: float | None = None
 
     def to_geojson_feature(self) -> dict[str, Any]:
         properties: dict[str, Any] = {"segment_ids": list(self.segment_ids)}
         if self.legs is not None:
             properties["legs"] = self.legs
+        if self.radius_m is not None:
+            properties["radius_m"] = self.radius_m
         return {
             "type": "Feature",
             "geometry": {"type": "Point", "coordinates": [self.lon, self.lat]},
@@ -146,9 +150,10 @@ class ManifestIntersection:
     def from_geojson_feature(cls, feature: dict[str, Any]) -> "ManifestIntersection":
         lon, lat = feature["geometry"]["coordinates"]
         properties = feature.get("properties", {})
-        legs = properties.get("legs")
+        legs, radius = properties.get("legs"), properties.get("radius_m")
         return cls(lat=lat, lon=lon, segment_ids=tuple(properties.get("segment_ids", ())),
-                   legs=None if legs is None else int(legs))  # fmt: skip
+                   legs=None if legs is None else int(legs),
+                   radius_m=None if radius is None else float(radius))  # fmt: skip
 
 
 @dataclass(frozen=True)

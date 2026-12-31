@@ -13,7 +13,8 @@ Full architecture and rationale: see `docs/INTEGRATION_PLAN.md` in this repo —
 of truth for design decisions and should be read before making structural changes. It includes
 the status of each phase and the UML class diagrams. Phase 3 (the slice SCM, in progress) is
 specified in `docs/phase3_feature_extraction_plan.md`: node equations, build order, and the choices
-still pending confirmation (§12). Update both when a step is finished.
+still pending confirmation (§12). Update both when a step is finished. The formulas the solver
+evaluates today are in `docs/phase3_n4_math.md`; a change to the solver changes them in the same commit.
 The UML (§7) is kept in step with the code: a new class or module, a new shared rule (a row in
 §7.0 and an arrow from each user to the `<<module>>` that owns it) or a moved responsibility
 updates it in the same commit.
@@ -40,14 +41,16 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
 4. **Tube radius is a configurable input, not a constant.** It will be swept across CONOPS/
    altitude scenarios. Never hardcode a radius value inside the manifest builder or containment
    check — it must be a parameter passed in from trajectory/CONOPS configuration.
-5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. The first
-   implementation selects a valid point along the active trajectory (or transition path) toward
-   the next waypoint under a constant-velocity assumption. Track arc-length progress along the
-   trajectory as an explicit value (not just derived from lat/lon) — it's what decides which
-   trajectory window's precomputed manifest applies next.
+5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. It is
+   simple kinematics: the previous estimate plus the velocity planned on the active trajectory (or
+   transition path) times the elapsed time. An offset from the route is kept; never snap the
+   prediction onto it. Track arc-length progress along the trajectory as an explicit value (not just
+   derived from lat/lon) — it's what decides which trajectory window's precomputed manifest applies
+   next.
 6. **DoWhy-GCM fits mechanisms within a slice; it does not chain slices itself.** The
    slice-to-slice filter loop (`causal_model/filter_loop.py`) is custom code that feeds the
-   previous posterior in as evidence and reads the new one back out. Don't try to make
+   previous posterior (position, and each row's occlusion) in as evidence and reads the new one
+   back out. Don't try to make
    GCM hold the whole flight's DAG at once. Within a slice (N1 Predict, N2 Possible roads,
    N3 Features, N4 Match, N5 Posterior) only N4, landmark identity, is fitted; N5 computes the MAP
    state and the integrity outputs deterministically from N4's hypotheses.

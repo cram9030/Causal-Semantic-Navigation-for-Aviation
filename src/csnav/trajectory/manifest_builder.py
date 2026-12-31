@@ -478,7 +478,8 @@ class ManifestBuilder:
             centre = frame.to_wgs84(junction.east, junction.north)
             out.append(
                 ManifestIntersection(
-                    lat=centre.lat, lon=centre.lon, segment_ids=junction.segment_ids, legs=junction.legs
+                    lat=centre.lat, lon=centre.lon, segment_ids=junction.segment_ids, legs=junction.legs,
+                    radius_m=round(junction.radius_m, 3),
                 )
             )
         return tuple(sorted(out, key=lambda junction: (junction.lat, junction.lon)))

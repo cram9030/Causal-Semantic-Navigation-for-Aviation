@@ -18,10 +18,13 @@ from typing import Any
 OCCLUSION_STATES = ("clear", "partial", "hidden")
 #: What the segmenter shows of a row in view: a clean detection along it, along part of it, or none.
 OUTCOMES = ("whole", "stretch", "none")
+#: What it shows of an intersection in view: the whole disc, a part of it (so its center is off), or nothing.
+JUNCTION_OUTCOMES = ("whole", "part", "none")
 #: The `Mechanisms` a noise set must give, all of them. The other fields are shared by every set.
 NOISE_VALUES = (
     "outcomes", "piece_rate", "localization_sigma_m", "bearing_sigma_deg", "piece_sigma_m", "center_sigma_m",
-    "width_rel_sigma", "legs_exact", "junction_detect", "fp_road_per_m2", "fp_junction_per_m2",
+    "center_part_sigma_m", "width_rel_sigma", "legs_exact", "junction_outcomes", "junction_follows_rows",
+    "fp_road_per_m2", "fp_junction_per_m2",
 )  # fmt: skip
 
 
@@ -74,7 +77,7 @@ class SolverConfig:
       position is the state.
     * ``two_stage`` - N4 matches detections to the manifest, judging each
       detection's position against the prediction on its own, and commits to
-      the best set; N5 then solves the factor graph for position from it.
+      the best set; N5 then solves for position from it.
 
     ``occluded_roads``: ``support`` (pieces affect the IDs, never the
     position), ``ignore`` (pieces are dropped) or ``localize`` (pieces are
@@ -141,6 +144,10 @@ def _default_outcomes() -> dict[str, tuple[float, float, float]]:
     return {"clear": (0.90, 0.07, 0.03), "partial": (0.10, 0.45, 0.45), "hidden": (0.01, 0.01, 0.98)}
 
 
+def _default_junction_outcomes() -> dict[str, tuple[float, float, float]]:
+    return {"clear": (0.60, 0.05, 0.35), "partial": (0.15, 0.35, 0.50), "hidden": (0.01, 0.04, 0.95)}
+
+
 def _default_piece_rate() -> dict[str, float]:
     return {"clear": 0.1, "partial": 1.5, "hidden": 0.05}
 
@@ -151,17 +158,26 @@ class Mechanisms:
 
     Occlusion is a hidden state of every CSJ row in view: ``occlusion_prior``
     is P(state) by road width, narrowest class first, from the hand labels
-    (`docs/occlusion_labeling.md`, both hold-out vintages pooled); ``outcomes`` P(`OUTCOMES` | state), ``piece_rate`` the mean
-    number of pieces a row in that state breaks into. The 3 % of ``clear`` rows
-    with outcome ``none`` is label noise: a visible road the network missed.
+    (`docs/occlusion_labeling.md`, both hold-out vintages pooled);
+    ``occlusion_change_per_s`` the probability that a row's state is drawn
+    afresh from that prior within one second instead of staying as it was;
+    ``outcomes`` P(`OUTCOMES` | state), ``piece_rate`` the mean number of
+    pieces a row in that state breaks into. The 3 % of ``clear`` rows with
+    outcome ``none`` is label noise: a visible road the network missed.
+
+    An intersection has the same three states. With probability
+    ``junction_follows_rows`` it is covered like one of the rows meeting
+    there, else it is clear; a disc that others overlap on the map by more
+    than ``state_cutoffs`` (the labels' shares) is at least ``partial`` or
+    ``hidden``. ``junction_outcomes`` is P(`JUNCTION_OUTCOMES` | state).
 
     ``localization_sigma_m`` is a detection's offset noise across the road and
     ``bearing_sigma_deg`` its bearing noise; ``piece_sigma_m`` the same for a
-    piece's centroid; ``center_sigma_m`` a junction centre's per axis.
+    piece's centroid; ``center_sigma_m`` a whole disc's center per axis and
+    ``center_part_sigma_m`` that of a disc seen only in part.
     ``width_rel_sigma`` is relative width noise; an unmatched detection's width
     is spread evenly over ``width_range_m``. ``legs_exact`` is
-    P(leg count right); a junction in view is detected with
-    ``junction_detect``. False positives per square meter of footprint:
+    P(leg count right). False positives per square meter of footprint:
     ``fp_road_per_m2``, ``fp_junction_per_m2``. ``topology_penalty`` is the
     plan's ε_T. A row counts as in view from ``min_visible_m`` of visible
     centerline, and as seen whole from ``whole_coverage`` of it.
@@ -169,16 +185,20 @@ class Mechanisms:
     """
 
     occlusion_prior: tuple[OcclusionClass, ...] = field(default_factory=_default_occlusion_prior)
+    occlusion_change_per_s: float = 0.1
+    junction_follows_rows: float = 0.25
+    state_cutoffs: tuple[float, float] = (0.15, 0.75)
     outcomes: dict[str, tuple[float, float, float]] = field(default_factory=_default_outcomes)
+    junction_outcomes: dict[str, tuple[float, float, float]] = field(default_factory=_default_junction_outcomes)
     piece_rate: dict[str, float] = field(default_factory=_default_piece_rate)
     localization_sigma_m: float = 1.0
     bearing_sigma_deg: float = 2.0
     piece_sigma_m: float = 3.0
     center_sigma_m: float = 1.5
+    center_part_sigma_m: float = 5.0
     width_rel_sigma: float = 0.08
     width_range_m: tuple[float, float] = (3.0, 33.0)
     legs_exact: float = 0.8
-    junction_detect: float = 0.6
     fp_road_per_m2: float = 5e-5
     fp_junction_per_m2: float = 1e-5
     topology_penalty: float = 0.05
@@ -187,15 +207,23 @@ class Mechanisms:
     end_tolerance_m: float = 6.0
 
     def __post_init__(self) -> None:
-        for name in ("outcomes", "piece_rate"):
+        for name in ("outcomes", "junction_outcomes", "piece_rate"):
             if set(getattr(self, name)) != set(OCCLUSION_STATES):
                 raise ValueError(f"{name} needs exactly the states {OCCLUSION_STATES}")
         edges = [c.below_m for c in self.occlusion_prior]
         if not edges or edges[-1] is not None or None in edges[:-1] or sorted(set(edges[:-1])) != edges[:-1]:
             raise ValueError("occlusion_prior needs classes of increasing below_m, the last one null")
-        for state, row in self.outcomes.items():
-            if len(row) != len(OUTCOMES) or min(row) <= 0.0 or not math.isclose(sum(row), 1.0, abs_tol=1e-9):
-                raise ValueError(f"outcomes[{state!r}] must be {len(OUTCOMES)} positive probabilities summing to 1")
+        for name in ("outcomes", "junction_outcomes"):
+            for state, row in getattr(self, name).items():
+                if len(row) != len(OUTCOMES) or min(row) <= 0.0 or not math.isclose(sum(row), 1.0, abs_tol=1e-9):
+                    raise ValueError(f"{name}[{state!r}] must be {len(OUTCOMES)} positive probabilities summing to 1")
+        for name in ("occlusion_change_per_s", "junction_follows_rows"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ValueError(f"{name} is a probability, got {getattr(self, name)}")
+        if not 0.0 < self.state_cutoffs[0] < self.state_cutoffs[1] < 1.0:
+            raise ValueError("state_cutoffs must be two increasing shares in (0, 1)")
+        if self.center_part_sigma_m < self.center_sigma_m:
+            raise ValueError("center_part_sigma_m must be at least center_sigma_m: a disc seen in part is measured worse")
         if min(self.piece_rate.values()) <= 0.0:
             raise ValueError("piece_rate values must be > 0")
 
@@ -209,16 +237,31 @@ class Mechanisms:
                 return c.rates
         return self.occlusion_prior[-1].rates
 
+    def occlusion_transition(self, width_m: float, dt_s: float) -> tuple[tuple[float, ...], ...]:
+        """P(state now | state ``dt_s`` seconds ago) of a row of width ``width_m`` (meters): one line per earlier state.
+
+        The state stays with probability ``(1 - occlusion_change_per_s) ** dt_s``
+        and is otherwise drawn from the width's prior, which this leaves unchanged.
+        """
+        if dt_s < 0.0:
+            raise ValueError(f"dt_s must be >= 0 seconds, got {dt_s}")
+        stay, prior = (1.0 - self.occlusion_change_per_s) ** dt_s, self.occlusion_rates(width_m)
+        return tuple(tuple(stay * (a == b) + (1.0 - stay) * p for b, p in enumerate(prior)) for a in range(len(prior)))
+
+    def overlap_state(self, covered_share: float) -> int:
+        """The least covered state (index into `OCCLUSION_STATES`) of a disc with ``covered_share`` under other discs."""
+        return sum(covered_share >= c for c in self.state_cutoffs)
+
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any] | None) -> Mechanisms:
         """From ``params.yaml`` ``causal_model.mechanisms``."""
         raw = _checked(cls, raw)
         if "occlusion_prior" in raw:
             raw["occlusion_prior"] = tuple(OcclusionClass(**_checked(OcclusionClass, c)) for c in raw["occlusion_prior"])
-        if "outcomes" in raw:
-            raw["outcomes"] = {k: tuple(v) for k, v in raw["outcomes"].items()}
-        if "width_range_m" in raw:
-            raw["width_range_m"] = tuple(raw["width_range_m"])
+        for name in {"outcomes", "junction_outcomes"} & set(raw):
+            raw[name] = {k: tuple(v) for k, v in raw[name].items()}
+        for name in {"width_range_m", "state_cutoffs"} & set(raw):
+            raw[name] = tuple(raw[name])
         return cls(**raw)
 
 

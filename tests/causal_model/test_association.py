@@ -13,6 +13,7 @@ import pytest
 import yaml
 from scipy.stats import norm
 
+from csnav.causal_model import association
 from csnav.causal_model.association import is_clean, solve_slice
 from csnav.causal_model.config import (
     NOISE_VALUES,
@@ -32,11 +33,15 @@ from csnav.causal_model.localization import (
 )
 from csnav.geometry.camera import Attitude
 from csnav.occlusion_labels.config import width_class
-from csnav.scene_graph.expected import ExpectedFeatures
-from csnav.scene_graph.metric import MetricObservation, MetricRoad
+from csnav.scene_graph.expected import ExpectedFeatures, ExpectedIntersection
+from csnav.scene_graph.metric import (
+    MetricIntersection,
+    MetricObservation,
+    MetricRoad,
+)
 from csnav.scene_graph.slice_builder import Candidates, SliceEvidence
 from csnav.scene_graph.slice_pose import SlicePose
-from csnav.trajectory.manifest import ManifestLandmark
+from csnav.trajectory.manifest import ManifestIntersection, ManifestLandmark
 from tests.causal_model.scenes import make_scene
 from tests.scene_graph.conftest import CAM, GROUND_M, TUBE_M, prediction, waypoint
 
@@ -61,10 +66,21 @@ def _detection(i: int, middle, bearing: float, length: float, width: float, iqr:
 ROWS = {"A1": ((0.0, 0.0), 150.0, 12.0), "A2": ((26.0, 15.0), 150.0, 12.0), "A3": ((-26.0, -15.0), 150.0, 12.0),
         "X": ((0.0, 5.0), 60.0, 9.0), "O": ((70.0, 40.0), 142.0, 8.0)}  # fmt: skip
 TRUE_DELTA = np.array([8.0, -5.0])
+# Intersections as (rows meeting there, legs, share under other discs on the map). A2-X is never detected.
+JUNCTIONS = ((("A1", "X"), 4, 0.0), (("A2", "X"), 4, 0.0), (("O", "X"), 3, 0.4))
 
 
-def _toy_evidence(pieces: bool = True) -> SliceEvidence:
-    """The worked example of docs/phase3_n4_design.md §4.1: height known, rows longer than the footprint."""
+def _crossing(a: str, b: str) -> np.ndarray:
+    (p, u, _), (q, v, _) = ROWS[a], ROWS[b]
+    along = np.linalg.solve(np.column_stack([_unit(u), -_unit(v)]), np.subtract(q, p))[0]
+    return np.array(p) + along * _unit(u)
+
+
+def _toy_evidence(pieces: bool = True, junctions: bool = False) -> SliceEvidence:
+    """The worked example of docs/phase3_n4_design.md §4.1: height known, rows longer than the footprint.
+
+    ``junctions`` adds `JUNCTIONS`, two of them detected: A1-X with its center 3.5 m off, and O-X, which piece 3 touches.
+    """
     hat = prediction(waypoint(0.0, 0.0, 260.0))
     cov = hat.covariance_enu.copy()
     cov[2, 2] = 1e-6
@@ -82,13 +98,33 @@ def _toy_evidence(pieces: bool = True) -> SliceEvidence:
     dets = [_detection(1, *seen("A1", 10.0, 0.4, 0.5), 50.0, 12.3), _detection(2, *seen("X", -20.0, -0.3), 45.0, 9.1)]
     if pieces:
         dets += [_detection(3, *seen("O", 30.0, 1.5, 9.0), 9.0, 6.0, 0.6), _detection(4, *seen("O", -35.0, -2.0), 8.0, 7.4, 0.6)]
+    known, found = (), ()
+    if junctions:
+        at = [_crossing(*rows) for rows, _, _ in JUNCTIONS]
+        known = tuple(
+            ExpectedIntersection(ManifestIntersection(0.0, 0.0, rows, legs, 7.0), xy, legs, float(np.hypot(*xy)), 7.0, share)
+            for xy, (rows, legs, share) in zip(at, JUNCTIONS)
+        )
+        found = (MetricIntersection(11, 1.0, at[0] - TRUE_DELTA + [3.5, 0.0], 7.0, 4, (), False, False),
+                 MetricIntersection(12, 1.0, at[2] - TRUE_DELTA + [0.5, 1.0], 7.0, 4, (), False, False))  # fmt: skip
+        if pieces:
+            dets[2] = replace(dets[2], intersection_ids=(12,))
     footprint = pose.footprint_enu()
-    cands = Candidates(pose, "toy", TUBE_M, footprint, footprint.buffer(TUBE_M), footprint, tuple(roads), ())
-    return SliceEvidence(hat, pose, cands, MetricObservation(pose, tuple(dets), (), None))
+    cands = Candidates(pose, "toy", TUBE_M, footprint, footprint.buffer(TUBE_M), footprint, tuple(roads), known)
+    return SliceEvidence(hat, pose, cands, MetricObservation(pose, tuple(dets), found, None))
 
 
-def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict]:
-    """P(IDs) and P(occlusion state) by summing the model over a grid of true positions and every occlusion state.
+def _shown_of_junction(mech: Mechanisms, rows, share: float, state_of: dict[str, str]) -> np.ndarray:
+    """P(whole, part, none) of an intersection given its rows' states: the definition, written out."""
+    states = ("clear", "partial", "hidden")
+    least = sum(share >= c for c in mech.state_cutoffs)
+    copies = [("clear", 1.0 - mech.junction_follows_rows)] + [(state_of[r], mech.junction_follows_rows / len(rows)) for r in rows]
+    return sum(p * np.array(mech.junction_outcomes[states[max(states.index(s), least)]]) for s, p in copies)
+
+
+def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict, dict]:
+    """P(IDs), P(occlusion state of O) and P(piece 3 comes from each row), by summing the model over a grid of true
+    positions and every occlusion state. IDs are the row of each road detection, then the junction of each disc.
 
     Written from the model's definition, sharing no code with the solver.
     """
@@ -116,22 +152,46 @@ def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict]
     middle = {d.instance_id: d.polyline_enu[4] for d in dets}
     uniform = 1.0 / 180.0 / (mech.width_range_m[1] - mech.width_range_m[0])
     states = ("clear", "partial", "hidden")
-    weights, by_state = {}, {}
+    weights, by_state, of_piece = {}, {}, {}
+    found, known = evidence.observation.intersections, evidence.candidates.intersections
+    inside = [np.minimum.reduce([c.position_enu[0] - e - x0, x1 - c.position_enu[0] + e,
+                                 c.position_enu[1] - n - y0, y1 - c.position_enu[1] + n]) > mech.min_visible_m for c in known]  # fmt: skip
+    centers = {}
+    for a, q in enumerate(found):
+        for b, c in enumerate(known):
+            dx, dy = q.position_enu[0] + e - c.position_enu[0], q.position_enu[1] + n - c.position_enu[1]
+            legs = mech.legs_exact if q.legs == c.legs else (1 - mech.legs_exact) / 4
+            centers[a, b] = [legs * norm.pdf(dx, 0, s) * norm.pdf(dy, 0, s) for s in (mech.center_sigma_m, mech.center_part_sigma_m)]
+    discs = [ids for ids in product([None, *range(len(known))], repeat=len(found))
+             if len({b for b in ids if b is not None}) == sum(b is not None for b in ids)]  # fmt: skip
     choices = [[None, *(r for r in names if abs(d.width_m_median / ROWS[r][2] - 1) <= 0.25
                         and abs((d.bearing_deg - ROWS[r][1] + 90) % 180 - 90) < 5.9)]
                if d.width_m_iqr < 1.0 else [None] for d in dets]  # fmt: skip
-    for ids in product(*choices):
+    for ids, disc_ids in product(product(*choices), discs):
         taken = [r for r in ids if r]
         if len(set(taken)) < len(taken):
             continue
         base = prior.copy()
+        for a, b in enumerate(disc_ids):  # an upper bound; the exact split into whole and part comes below
+            base = base * (mech.fp_junction_per_m2 / 5 if b is None else sum(centers[a, b]))
+
+        def touch(d, row, disc_ids=disc_ids):
+            of = [known[b].segment_ids for q, b in zip(found, disc_ids) if b is not None and q.instance_id in d.intersection_ids]
+            return math.prod(mech.topology_penalty if row not in rows else 1.0 for rows in of)
+
         for d, r in zip(dets, ids):
             if r:
                 _, bearing, width = ROWS[r]
                 base *= norm.pdf(across[r](middle[d.instance_id]), 0, mech.localization_sigma_m)
                 base *= norm.pdf((d.bearing_deg - bearing + 90) % 180 - 90, 0, mech.bearing_sigma_deg)
                 base *= norm.pdf(d.width_m_median / width - 1, 0, mech.width_rel_sigma) / width / np.maximum(length[r], d.length_m)
-        keep = base > 1e-12 * base.max()
+        if base.max() < 1e-10 * weights.get("top", 0.0):
+            continue
+        weights["top"] = max(weights.get("top", 0.0), base.max())
+        keep = base > 1e-9 * base.max()
+        for a, b in enumerate(disc_ids):
+            base = base / (1.0 if b is None else np.maximum(sum(centers[a, b]), 1e-300))
+        base = base * math.prod(touch(d, r) for d, r in zip(dets, ids) if r)
         base = base[keep]
         near = {(d.instance_id, k): norm.pdf(across[k](middle[d.instance_id]), 0, mech.piece_sigma_m)[keep]
                 / np.maximum(length[k][keep], 1.0) for d in dets for k in names}  # fmt: skip
@@ -143,23 +203,41 @@ def _brute_force(evidence: SliceEvidence, mech: Mechanisms) -> tuple[dict, dict]
                 p = outcome * math.exp(-mech.piece_rate[state])
                 w *= mech.occlusion_rates(ROWS[name][2])[states.index(state)] * np.where(seen, p, 1e-9 if name in taken else 1.0)
                 rate[name] = np.where(seen, mech.piece_rate[state], 0.0)
+            for b, c in enumerate(known):
+                shown = _shown_of_junction(mech, c.segment_ids, c.covered_share, dict(zip(names, combo)))
+                if b in disc_ids:
+                    whole, part = (p[keep] for p in centers[disc_ids.index(b), b])
+                    w *= shown[0] * whole + shown[1] * part
+                else:
+                    w *= np.where(inside[b][keep], shown[2], 1.0)
+            sources = {}
             for d, r in zip(dets, ids):
                 if not r:
-                    w *= uniform * (mech.fp_road_per_m2 + sum(rate[k] * near[d.instance_id, k] for k in names))
-            weights[ids] = weights.get(ids, 0.0) + w.sum()
+                    by_row = {k: rate[k] * near[d.instance_id, k] * touch(d, k) for k in names}
+                    w *= uniform * (mech.fp_road_per_m2 + sum(by_row.values()))
+                    sources[d.instance_id] = by_row
+            key = (*ids, *disc_ids)
+            weights[key] = weights.get(key, 0.0) + w.sum()
             by_state[combo[names.index("O")]] = by_state.get(combo[names.index("O")], 0.0) + w.sum()
+            if 3 in sources:
+                every = mech.fp_road_per_m2 + sum(sources[3].values())
+                for k in names:
+                    of_piece[k] = of_piece.get(k, 0.0) + (w * sources[3][k] / every).sum()
+    weights.pop("top")
     total = sum(weights.values())
-    return {k: v / total for k, v in weights.items()}, {k: v / total for k, v in by_state.items()}
+    return tuple({k: v / total for k, v in table.items()} for table in (weights, by_state, of_piece))
 
 
+@pytest.mark.parametrize("junctions", [False, True])
 @pytest.mark.parametrize("pieces", [True, False])
-def test_joint_solution_is_the_models_posterior(pieces):
-    evidence = _toy_evidence(pieces)
-    ids, occlusion = _brute_force(evidence, MECH)
+def test_joint_solution_is_the_models_posterior(pieces, junctions):
+    evidence = _toy_evidence(pieces, junctions)
+    ids, occlusion, of_piece = _brute_force(evidence, MECH)
     solution = solve_slice(evidence, MECH, SolverConfig())
     solved = {}
     for h in solution.hypotheses:
         key = tuple(h.roads.get(d.instance_id, (None,))[0] for d in evidence.observation.roads)
+        key += tuple(h.junctions.get(q.instance_id) for q in evidence.observation.intersections)
         solved[key] = solved.get(key, 0.0) + h.probability
     for key, p in ids.items():
         assert solved.get(key, 0.0) == pytest.approx(p, abs=0.01), key
@@ -167,6 +245,82 @@ def test_joint_solution_is_the_models_posterior(pieces):
     assert row.in_view > 0.95
     for state, p in occlusion.items():
         assert getattr(row, state) == pytest.approx(p, abs=0.02), state
+    if pieces:  # which row a partial detection comes from, though it never sets position
+        for name, p in of_piece.items():
+            assert solution.row_probability(3).get(name, 0.0) == pytest.approx(p, abs=0.02), name
+
+
+def test_a_partial_detection_can_be_taken_out_again():
+    """What one partial detection says about the IDs, against solving without it."""
+    evidence = _toy_evidence(junctions=True)
+    solution = solve_slice(evidence, MECH, SolverConfig())
+    fewer = replace(evidence, observation=replace(evidence.observation, roads=evidence.observation.roads[:3]))
+    again = solve_slice(fewer, MECH, SolverConfig())
+    after = {(str(h.roads), str(h.junctions)): h.probability for h in again.hypotheses}
+    for h, p in zip(solution.hypotheses, solution.without([4])):
+        if p > 0.01:
+            assert p == pytest.approx(after[str(h.roads), str(h.junctions)], abs=0.02)
+    assert solution.without()[0] < solution.best.probability
+
+
+def test_occlusion_reaches_other_rows_through_their_intersection():
+    """Nothing was detected of O itself. Whether its intersection with X was still changes what is known about O."""
+    evidence = _toy_evidence(pieces=False, junctions=True)
+    known = tuple(replace(c, covered_share=0.0) for c in evidence.candidates.intersections)
+    seen = replace(evidence, candidates=replace(evidence.candidates, intersections=known))
+    unseen = replace(seen, observation=replace(seen.observation, intersections=seen.observation.intersections[:1]))
+    certain = {"clear": (0.98, 0.01, 0.01), "partial": (0.10, 0.40, 0.50), "hidden": (0.01, 0.04, 0.95)}
+    clear = {}
+    for follow in (0.0, 0.9):
+        mech = replace(MECH, junction_outcomes=certain, junction_follows_rows=follow)
+        clear[follow] = [solve_slice(e, mech, SolverConfig()).occlusion["O"].clear for e in (seen, unseen)]
+    assert clear[0.0][0] == pytest.approx(clear[0.0][1], abs=0.01)  # not linked: no difference
+    assert clear[0.9][0] > 1.5 * clear[0.9][1]
+
+
+def test_evidence_passes_from_row_to_row_along_a_chain_of_intersections():
+    """Rows 0-1 and 1-2 each share an intersection and row 2 has a piece. Every row's state must equal the exact sum."""
+    rng = np.random.default_rng(4)
+    prior = rng.dirichlet(np.ones(3), size=(2, 3))  # (positions, rows, states)
+    links = [((0, 1), rng.uniform(0.1, 1.0, (2, 2, 3)) ** 4), ((1, 2), rng.uniform(0.1, 1.0, (2, 2, 3)) ** 4), ((2,), rng.uniform(0.5, 9.0, (2, 1, 3)))]
+    factors = [association._Factor(np.array(rows), np.full(2, 0.05), gain) for rows, gain in links]
+    exact, total = np.zeros((2, 3, 3)), np.zeros(2)
+    for states in product(range(3), repeat=3):
+        p = np.prod([prior[:, k, s] for k, s in enumerate(states)], axis=0)
+        for rows, gain in links:
+            p = p * (0.05 + sum(gain[:, i, states[k]] for i, k in enumerate(rows)))
+        total += p
+        for k, s in enumerate(states):
+            exact[:, k, s] += p
+    log_p, first, messages = association._absorb(prior, factors)
+    settled, _ = association._settle(first, factors, messages)
+    np.testing.assert_allclose(np.exp(log_p), total)
+    np.testing.assert_allclose(settled, exact / total[:, None, None])
+    assert np.abs(first[:, 0] - settled[:, 0]).max() > 0.001  # one pass alone would leave row 0 without the piece
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_disc_seen_in_part_hardly_moves_the_state(cut):
+    """A1-X's center is 7 m off. The roads disagree, so the model reads the disc as seen in part; no threshold."""
+    evidence = _toy_evidence(junctions=True)
+    first, second = evidence.observation.intersections
+    off = replace(first, position_enu=first.position_enu + [3.5, 0.0], cut=cut)
+    solution = solve_slice(replace(evidence, observation=replace(evidence.observation, intersections=(off, second))), MECH, SolverConfig())
+    assert solution.best.junctions == {11: 0, 12: 2} and solution.best.whole[11] <= (0.0 if cut else 0.2)
+    alone = solve_slice(_toy_evidence(), MECH, SolverConfig())
+    assert np.hypot(*(solution.state.mean - alone.state.mean)[:2]) < 0.7
+
+
+def test_occlusion_carries_over_and_fades():
+    now = np.array(MECH.occlusion_transition(10.0, 1.0))
+    prior = np.array(MECH.occlusion_rates(10.0))
+    np.testing.assert_allclose(now.sum(axis=1), 1.0)
+    np.testing.assert_allclose(prior @ now, prior)  # nothing known before: the prior stays
+    np.testing.assert_allclose(now @ now, MECH.occlusion_transition(10.0, 2.0))  # two short steps are one long one
+    np.testing.assert_allclose(MECH.occlusion_transition(10.0, 0.0), np.eye(3))
+    np.testing.assert_allclose(replace(MECH, occlusion_change_per_s=1.0).occlusion_transition(10.0, 1.0), [prior] * 3)
+    known = solve_slice(_toy_evidence(pieces=False), MECH, SolverConfig(), {"O": (0.01, 0.01, 0.98)})
+    assert known.occlusion["O"].hidden > 0.95 > solve_slice(_toy_evidence(pieces=False), MECH, SolverConfig()).occlusion["O"].hidden
 
 
 def test_an_occluded_road_settles_the_ids_and_never_moves_the_state():
@@ -271,6 +425,7 @@ def test_occlusion_prior_is_the_hand_labeled_rates():
     summary = json.loads((REPO / "out/phase3/features/occlusion_summary.json").read_text(encoding="utf-8"))
     mech, edges = Mechanisms.from_dict(params["causal_model"]["mechanisms"]), summary["width_class_edges_m"]
     assert [c.below_m for c in mech.occlusion_prior] == [*edges, None]
+    assert list(mech.state_cutoffs) == params["occlusion_labels"]["state_cutoffs"]
     for width in (6.0, float("nan"), *edges, 25.0):  # a width on an edge belongs to the wider class
         group = summary["pooled"][width_class(6.0 if math.isnan(width) else width, tuple(edges))]
         rates = [group["rates"][state]["mean"] for state in OCCLUSION_STATES]

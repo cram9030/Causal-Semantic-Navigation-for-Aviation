@@ -374,7 +374,7 @@ causal_model:
   # solve_slices.
   solver:
     # joint     = one inference: the roads constrain each other through one shared position
-    # two_stage = N4 matches detections to the manifest, then N5 solves the factor graph
+    # two_stage = N4 matches detections to the manifest, then N5 solves position
     mode: joint
     # Detections of a road that are not clean:
     # support = weigh on the CSJ IDs, never on position; ignore = dropped; localize = treated as clean
@@ -399,6 +399,13 @@ causal_model:
       - {below_m: 12.5, clear: 0.42, partial: 0.57, hidden: 0.01}
       - {below_m: 18.5, clear: 0.41, partial: 0.56, hidden: 0.03}
       - {below_m: null, clear: 0.73, partial: 0.26, hidden: 0.01}
+    # P(a row's occlusion state is drawn afresh from the prior above within one second, instead of staying
+    # as it was in the previous slice). PLACEHOLDER: nothing measured here says how long an occlusion
+    # lasts from a moving aircraft, so this is an expert value for every noise set. 1 = no memory.
+    occlusion_change_per_s: 0.1
+    # Covered share from which a disc under other discs on the map counts as partial, hidden: the
+    # labels' cut-offs (occlusion_labels.state_cutoffs; a test keeps them equal).
+    state_cutoffs: [0.15, 0.75]
     width_range_m: [3.0, 33.0]
     topology_penalty: 0.05
     min_visible_m: 10.0
@@ -420,10 +427,15 @@ causal_model:
       localization_sigma_m: 1.0
       bearing_sigma_deg: 2.0
       piece_sigma_m: 3.0
-      center_sigma_m: 1.5
+      center_sigma_m: 1.5       # an intersection seen whole
+      center_part_sigma_m: 5.0  # ... or only in part (covered, under another disc, cut by the frame edge)
       width_rel_sigma: 0.08
       legs_exact: 0.8
-      junction_detect: 0.6
+      junction_outcomes:        # P(seen whole, seen in part, not detected | the intersection's state)
+        clear: [0.60, 0.05, 0.35]
+        partial: [0.15, 0.35, 0.50]
+        hidden: [0.01, 0.04, 0.95]
+      junction_follows_rows: 0.25  # P(covered like one of its rows, picked at random; else clear)
       fp_road_per_m2: 5.0e-5
       fp_junction_per_m2: 1.0e-5
     # Written by fit_noise from the segmenter's errors on the hand-labeled windows.

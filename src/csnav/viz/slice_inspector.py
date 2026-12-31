@@ -2,10 +2,11 @@
 
 One self-contained page. The top half shows the error distribution over every
 solved slice; each dot is a slice, and clicking it opens that slice below:
-the camera frame with its detections, the slice's causal diagram with the
-value of every node for a chosen CSJ row, the occlusion state of each row and
-the competing sets of IDs. Slices solved in a chain can be followed through the
-state one passes to the next, and runs with different noise sets compared.
+the camera frame with its detections, where the slice sits in the chain, how
+its CSJ rows are connected through intersections, the slice's causal diagram
+with every node's value and probability tables, what the partial detections
+changed, and the competing sets of IDs. Runs with different noise sets can be
+compared.
 ``static/slice_inspector.js`` draws it.
 
 The solver's values come from `csnav.causal_model.trace` and hold no truth;
@@ -29,7 +30,8 @@ from PIL import Image
 
 from csnav.causal_model.config import NOISE_VALUES, Mechanisms
 from csnav.causal_model.localization import StateBelief
-from csnav.causal_model.slice_dag_spec import SLICE_DAG, SliceDAGSpec
+from csnav.causal_model.slice_dag_spec import PLATES, SLICE_DAG, SliceDAGSpec
+from csnav.causal_model.tables import mechanism_tables, within_table
 from csnav.scene_graph.slice_builder import SliceEvidence
 from csnav.scene_graph.slice_pose import SlicePose
 from csnav.sim.slice_scoring import SliceScore, as_row
@@ -40,28 +42,27 @@ MAX_NOISE_SETS = 3
 
 #: Column, row of every node. Columns run from the world (left) to the answer (right).
 LAYOUT: dict[str, tuple[float, float]] = {
-    "noise_x": (0, 0), "xprev": (0, 1), "attitude": (0, 2), "prev": (0, 3), "cause": (0, 4.6), "segment": (0, 7.5),
-    "x": (1, 0.5), "FoV": (2, 1), "pred": (1, 3), "occ": (1, 4.6),
-    "Image": (3, 1), "noise_L": (3, 0), "hat_FoV": (2, 3), "occ_hat": (3, 4),
-    "Label": (4, 1), "presence": (4, 3),
-    "loc": (2, 5.3), "FoC": (2, 6.4), "bearing": (2, 7.5), "inter": (1, 9.2),
-    "center": (2, 8.6), "legs": (2, 9.7), "radius": (2, 10.8),
-    "noise_loc": (3, 4.9), "noise_FoC": (3, 6.0), "noise_bearing": (3, 7.1), "noise_center": (3, 8.2),
-    "noise_legs": (3, 9.3), "noise_radius": (3, 10.4),
-    "loc_hat": (4, 5.3), "FoC_hat": (4, 6.4), "bearing_hat": (4, 7.5), "center_hat": (4, 8.6), "legs_hat": (4, 9.7),
-    "radius_hat": (4, 10.8),
-    "upd": (5, 5.3),
+    "noise_x": (0, 0), "xprev": (0, 1), "attitude": (0, 2), "prev": (0, 3),
+    "x": (1, 0.5), "FoV": (2, 1), "pred": (1, 3), "hat_FoV": (2, 3), "noise_L": (3, 0), "Image": (3, 1), "Label": (4, 1),
+    "occ_prev": (0, 4.7), "noise_O": (0, 5.7), "segment": (0, 7.7), "occ": (1, 4.7), "occ_hat_prev": (1, 5.7), "occ_hat": (2, 5.7),
+    "presence": (4, 5.0),
+    "loc": (2, 6.8), "FoC": (2, 7.8), "bearing": (2, 8.8), "noise_loc": (3, 6.4), "noise_FoC": (3, 7.4), "noise_bearing": (3, 8.4),
+    "loc_hat": (4, 6.8), "FoC_hat": (4, 7.8), "bearing_hat": (4, 8.8),
+    "inter": (0, 11.8), "occ_j": (1, 10.6), "occ_j_hat": (2, 10.6), "presence_j": (4, 10.6),
+    "center": (2, 11.8), "legs": (2, 12.8), "radius": (2, 13.8), "noise_center": (3, 11.4), "noise_legs": (3, 12.4), "noise_radius": (3, 13.4),
+    "center_hat": (4, 11.8), "legs_hat": (4, 12.8), "radius_hat": (4, 13.8),
+    "upd": (5, 7.3),
 }  # fmt: skip
 
 
 def diagram(spec: SliceDAGSpec = SLICE_DAG) -> dict[str, Any]:
-    """The causal diagram as the page draws it: nodes with a position, and edges."""
+    """The causal diagram as the page draws it: nodes with a position, edges, and what each plate is called."""
     nodes = [
-        {"id": n.id, "label": n.label, "kind": n.kind, "per_row": n.per_row, "mechanism": n.mechanism,
+        {"id": n.id, "symbol": n.symbol, "label": n.label, "kind": n.kind, "plate": n.plate, "mechanism": n.mechanism,
          "x": LAYOUT[n.id][0], "y": LAYOUT[n.id][1]}
         for n in spec.nodes.values()
     ]  # fmt: skip
-    return {"nodes": nodes, "edges": [list(e) for e in spec.edges]}
+    return {"nodes": nodes, "edges": [list(e) for e in spec.edges], "plates": {k: v for k, v in PLATES.items() if v}}
 
 
 def _jpeg(rgb: np.ndarray, width_px: int) -> str:
@@ -136,7 +137,14 @@ class RunView:
             "rows": {str(d): {k: round(m, 1) for k, m in rows.items() if m >= 1.0} for d, rows in self.true_rows.items()},
             "right": {str(d): bool(ok) for d, ok in self.right.items()},
         }  # fmt: skip
-        return {"trace": self.trace, "lines": lines, "scores": scores, "truth": truth}
+        before, after = self.evidence.prediction.sigma_lat_m, self.trace["nodes"]["upd"]
+        spread = [within_table("P(true position within a distance of the prediction)", (before, before))]
+        tables = {
+            "pred": spread, "noise_x": spread,
+            "upd": [within_table("P(true position within a distance of the answer), if the IDs are right",
+                                 (after["sigma_east_m"], after["sigma_north_m"]))],
+        }  # fmt: skip
+        return {"trace": self.trace, "lines": lines, "scores": scores, "truth": truth, "tables": tables}
 
 
 class SliceInspector:
@@ -154,6 +162,7 @@ class SliceInspector:
             raise ValueError(f"the page compares at most {MAX_NOISE_SETS} noise sets, got {len(noise_sets)}")
         self.title, self.notes, self.image_px, self.chained = title, tuple(notes), image_px, chained
         self.noise = {name: {k: getattr(m, k) for k in NOISE_VALUES} for name, m in noise_sets.items()}
+        self.tables = {name: mechanism_tables(m) for name, m in noise_sets.items()}
         self.slices: list[dict[str, Any]] = []
 
     def add(self, track: int, index: int, image: np.ndarray, runs: Mapping[str, RunView], hidden_share: Mapping[str, float]) -> None:
@@ -178,7 +187,7 @@ class SliceInspector:
         """The page as HTML."""
         if not self.slices:
             raise ValueError("no slices to show")
-        data = {"dag": diagram(), "runs": list(self.slices[0]["runs"]), "noise": self.noise, "chained": self.chained, "slices": self.slices}
+        data = {"dag": diagram(), "runs": list(self.slices[0]["runs"]), "noise": self.noise, "tables": self.tables, "chained": self.chained, "slices": self.slices}
         payload = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
         page = (_STATIC / "slice_inspector.html").read_text(encoding="utf-8")
         parts = {

@@ -1,16 +1,17 @@
 """The filter loop: solves slices in flight order, each starting from the previous slice's answer.
 
 This is the custom code of core decision 6. One slice is N1 to N5; the only
-thing handed to the next slice is the updated state (Phase 3 plan §6.7), which
-N1 projects onto the trajectory and advances at constant speed. The predicted
+thing handed to the next slice is the updated state (Phase 3 plan §6.7): the
+position, which N1 moves on by velocity times time, and each CSJ row's
+occlusion, which stays or changes (`Mechanisms.occlusion_transition`). The predicted
 covariance is the tube's in every slice; the updated covariance is reported,
 not carried forward (`docs/phase3_n4_design.md` §8, open question 1).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -33,11 +34,14 @@ class PosteriorState:
     ``waypoint`` is WGS84 (degrees; meters above the ellipsoid; seconds).
     ``covariance_enu`` is 3x3 in the slice's ENU frame (m^2).
     ``p_correct_association`` is the claimed probability of the chosen IDs.
+    ``occlusion`` is P(clear), P(partial), P(hidden) of each CSJ row that was a
+    candidate. A row that drops out of the candidates is forgotten.
     """
 
     waypoint: Waypoint
     covariance_enu: np.ndarray
     p_correct_association: float
+    occlusion: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -51,19 +55,35 @@ class Frame:
 
 @dataclass(frozen=True)
 class FilterStep:
-    """One solved slice. ``previous`` is the state it started from (``None`` for the first slice)."""
+    """One solved slice. ``previous`` is the state it started from (``None`` for the first slice).
+
+    ``occlusion_prior`` is what that state said about the rows' occlusion at
+    this slice's time, for the rows it knew.
+    """
 
     previous: PosteriorState | None
     evidence: SliceEvidence
     solution: SliceSolution
     posterior: PosteriorState
+    occlusion_prior: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
 
 
-def posterior_state(evidence: SliceEvidence, solution: SliceSolution, time_s: float) -> PosteriorState:
-    """The solver's belief as a WGS84 state."""
+def posterior_state(
+    evidence: SliceEvidence, solution: SliceSolution, time_s: float, mechanisms: Mechanisms,
+    occlusion_prior: Mapping[str, tuple[float, ...]],
+) -> PosteriorState:  # fmt: skip
+    """The solver's belief as a WGS84 state. What was not in view keeps the occlusion it had (``occlusion_prior``)."""
+    occlusion = {}
+    for k in evidence.candidates.roads:
+        o = solution.occlusion[k.segment_id]
+        before = occlusion_prior.get(k.segment_id, mechanisms.occlusion_rates(k.width_m))
+        occlusion[k.segment_id] = tuple(
+            o.in_view * now + (1.0 - o.in_view) * was for now, was in zip((o.clear, o.partial, o.hidden), before)
+        )
     position, cov = position_enu(solution.state, evidence.pose)
     lon, lat = evidence.pose.to_wgs84(position[None, :2])[0]
-    return PosteriorState(Waypoint(float(lat), float(lon), float(position[2]), time_s), cov, solution.best.probability)
+    return PosteriorState(Waypoint(float(lat), float(lon), float(position[2]), time_s), cov,
+                          solution.best.probability, occlusion)
 
 
 class FilterLoop:
@@ -82,15 +102,31 @@ class FilterLoop:
 
     def predict(self, previous: PosteriorState, time_s: float) -> Prediction:
         """N1 from the previous updated state to ``time_s`` (seconds)."""
-        at = previous.waypoint
-        return self.builder.predict(at.lat, at.lon, self.trajectory, time_s - at.time)
+        return self.builder.predict(previous.waypoint, self.trajectory, time_s - previous.waypoint.time)
+
+    def occlusion_now(self, previous: PosteriorState | None, evidence: SliceEvidence, time_s: float) -> dict[str, tuple[float, ...]]:
+        """Each candidate row's occlusion probabilities at ``time_s`` (seconds), before looking at the frame.
+
+        Rows the previous slice did not have are left out: they start from the prior.
+        """
+        if previous is None:
+            return {}
+        dt = time_s - previous.waypoint.time
+        out = {}
+        for k in evidence.candidates.roads:
+            if k.segment_id in previous.occlusion:
+                change = self.mechanisms.occlusion_transition(k.width_m, dt)
+                out[k.segment_id] = tuple(float(p) for p in np.asarray(previous.occlusion[k.segment_id]) @ np.array(change))
+        return out
 
     def step(self, prediction: Prediction, frame: Frame, previous: PosteriorState | None = None) -> FilterStep:
         """N2 to N5 for one slice whose prediction is given."""
         manifest = self.builder.manifest_for(self.manifests, prediction)
         evidence = self.builder.build(prediction, frame.attitude, manifest, frame.panoptic)
-        solution = solve_slice(evidence, self.mechanisms, self.config)
-        return FilterStep(previous, evidence, solution, posterior_state(evidence, solution, frame.time_s))
+        occlusion = self.occlusion_now(previous, evidence, frame.time_s)
+        solution = solve_slice(evidence, self.mechanisms, self.config, occlusion)
+        after = posterior_state(evidence, solution, frame.time_s, self.mechanisms, occlusion)
+        return FilterStep(previous, evidence, solution, after, occlusion)
 
     def run(self, start: Prediction, frames: Iterable[Frame]) -> Iterator[FilterStep]:
         """Solve ``frames`` in order, one at a time. ``start`` is the first slice's prediction."""

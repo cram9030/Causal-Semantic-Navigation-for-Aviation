@@ -28,11 +28,15 @@ td.num,th.num{text-align:right}tr.click{cursor:pointer}tr.click:hover td{backgro
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:18px;margin-top:10px}.pair>div{min-width:0}.pair h3{margin-top:0}
 .toggles{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:6px}
 #frame svg{border-radius:8px}#frame text{fill:#fff;font-weight:600;paint-order:stroke;stroke:#000;stroke-width:3px}
-.dagwrap{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px}@media (max-width:900px){.dagwrap{grid-template-columns:minmax(0,1fr)}}
-#dag{max-height:none;background:var(--surface);border:1px solid var(--line);border-radius:8px}#dag svg{min-width:980px}
+.dagwrap{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:14px}@media (max-width:900px){.dagwrap{grid-template-columns:minmax(0,1fr)}}
+#dag{max-height:none;background:var(--surface);border:1px solid var(--line);border-radius:8px}#dag svg{min-width:860px}
 .nodebox{cursor:pointer}.nodebox rect{stroke:var(--ink2);stroke-width:1;fill:var(--surface)}.nodebox.hidden rect{fill:var(--hidden)}.nodebox.noise rect{fill:var(--noise);stroke-dasharray:3 2}.nodebox.state rect{fill:var(--state)}.nodebox.computed rect{fill:var(--computed)}
 .nodebox text{fill:var(--ink);font-size:12px}.nodebox text.v{font-weight:600}.nodebox.on rect{stroke:var(--pick);stroke-width:2.5}.nodebox.off{opacity:.35}
+.nodebox text.sym{font:italic 15px Cambria,"Times New Roman",serif}.nodebox text.sym tspan.sub{font-size:10px;font-style:normal}
+.plate{fill:none;stroke:var(--ink2);stroke-dasharray:6 4;opacity:.6}.band{fill:var(--computed)}
+#chainview,#graph{max-height:none;background:var(--surface);border:1px solid var(--line);border-radius:8px}#chainview svg{min-width:980px}#graph svg{min-width:760px}#graph{max-height:620px}
+.card rect{fill:var(--surface);stroke:var(--line)}.card{cursor:pointer}.card.on rect{stroke:var(--pick);stroke-width:2.5}.card text.h{fill:var(--ink);font-weight:600;font-size:13px}.link{fill:none;stroke:var(--line)}.link.on{stroke:var(--s1)}.gnode{cursor:pointer}.gnode rect{fill:var(--surface);stroke:var(--ink2)}.gnode.on rect{stroke:var(--pick);stroke-width:2.5}.gnode.near rect{stroke:var(--s1);stroke-width:2}.gnode text{fill:var(--ink)}
 .edge{fill:none;stroke:var(--ink2);stroke-width:1;opacity:.28}.edge.in{stroke:var(--s1);stroke-width:2;opacity:1}.edge.out{stroke:var(--s2);stroke-width:2;opacity:1}
-aside{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}aside h4{margin:0 0 4px;font-size:15px}aside h5{margin:12px 0 2px;font-size:13px;color:var(--ink2)}aside td{white-space:normal}aside button{padding:1px 7px;margin:2px 3px 0 0;font-size:12px}
+aside{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}aside h4{margin:0 0 4px;font-size:15px}aside h5{margin:12px 0 2px;font-size:13px;color:var(--ink2)}aside td,aside th{white-space:normal;padding:3px 6px}aside .scroll{max-height:none}aside caption,.cap{color:var(--ink2);font-size:12.5px;margin:8px 0 2px;text-align:left}aside button{padding:1px 7px;margin:2px 3px 0 0;font-size:12px}
 .ok::before{content:"✓ ";color:var(--good)}.no::before{content:"✗ ";color:var(--bad)}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;max-width:280px;white-space:pre-line;margin:0}#tip[hidden]{display:none}

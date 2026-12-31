@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
 from csnav.causal_model.config import NOISE_VALUES, CleanRule
-from csnav.causal_model.noise_fit import fit_noise
+from csnav.causal_model.noise_fit import fit_center_noise, fit_noise
 from tests.scripts.test_visualize_slices import _script
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,8 +38,8 @@ def test_values_worked_out_by_hand():
     ]  # fmt: skip
     rows = [_row("a", 1, "48"), _row("b", 2, "20"), _row("b", 3, "4"), _row("c", 0, "0"),
             _row("d", 4, "50", "partial"), _row("e", 1, "50", unsure="True"), _row("f", 1, "50", left_out="short")]  # fmt: skip
-    q = {"source": "pred", "status": "scored", "east_error_m": "1", "north_error_m": "-1", "legs": "4", "true_legs": "4"}
-    junctions = [q, q | {"legs": "3"}, q | {"status": "missed"}, q | {"status": "false_positive"}, q | {"source": "gt"}]
+    q = {"key": "w", "state": "clear", "segment_ids": "a+d", "source": "pred", "status": "scored", "east_error_m": "1", "north_error_m": "-1", "legs": "4", "true_legs": "4"}
+    junctions = [q, q | {"legs": "3"}, q | {"status": "missed"}, q | {"status": "false_positive", "state": "", "segment_ids": ""}, q | {"source": "gt"}]
     values, counts = fit_noise(iter(roads), iter(rows), iter(junctions), 1000.0, CleanRule(), 0.8)
     assert set(values) == set(NOISE_VALUES)
     third = 1 / 3
@@ -49,8 +50,22 @@ def test_values_worked_out_by_hand():
     assert values["localization_sigma_m"] == pytest.approx(1 / 1.6449, rel=1e-4)
     assert values["bearing_sigma_deg"] == pytest.approx(2 / 1.6449, rel=1e-4)
     assert values["piece_sigma_m"] == pytest.approx(4 / 1.6449, rel=1e-4) and counts["piece_sigma_m"] == 2
-    assert (values["legs_exact"], values["junction_detect"]) == (0.5, 2.5 / 4)
+    assert values["legs_exact"] == 0.5 and values["center_sigma_m"] == pytest.approx(1.0)
+    shown = values["junction_outcomes"]["clear"]
+    assert shown[2] == pytest.approx((1 + 4 / 12) / 4) and sum(shown) == pytest.approx(1.0)  # 2 found, 1 missed
+    assert values["junction_outcomes"]["hidden"][2] == pytest.approx(4 / 12)  # none labeled: the overall rate
+    assert values["junction_follows_rows"] == pytest.approx(0.5 / 2.5)  # one of the two rows is covered, the disc never
     assert (values["fp_road_per_m2"], values["fp_junction_per_m2"]) == (0.0015, 0.0015)
+
+
+def test_center_noise_separates_whole_discs_from_partly_seen_ones():
+    rng = np.random.default_rng(0)
+    e = np.concatenate([rng.normal(0, 0.5, (300, 2)), rng.normal(0, 4.0, (100, 2))])
+    whole, part, p = fit_center_noise(e[:, 0], e[:, 1])
+    assert (whole, part) == (pytest.approx(0.5, rel=0.1), pytest.approx(4.0, rel=0.15))
+    assert p.mean() == pytest.approx(0.75, abs=0.05)
+    whole, part, p = fit_center_noise([1.0, 1.0], [1.0, -1.0])
+    assert part >= 2 * whole * 0.999 and np.isfinite(p).all()
 
 
 def test_the_stored_set_is_the_fit_of_the_stored_tables(tmp_path):

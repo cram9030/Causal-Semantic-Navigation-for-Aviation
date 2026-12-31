@@ -48,7 +48,7 @@ def flight(tmp_path_factory):
 
 def _answer(step):
     w = step.posterior.waypoint
-    return w.lat, w.lon, w.height, step.solution.best.roads
+    return w.lat, w.lon, w.height, step.solution.best.roads, step.posterior.occlusion
 
 
 def test_the_chain_follows_the_aircraft(flight):
@@ -82,3 +82,20 @@ def test_a_slice_depends_on_the_past_only_through_the_state_before_it(flight):
     before = steps[2].posterior
     alone = loop.step(loop.predict(before, frames[3].time_s), frames[3], before)
     assert _answer(alone) == _answer(steps[3])
+
+
+def test_occlusion_is_handed_on_and_can_be_forgotten(flight):
+    """A row keeps what the slice before found of it, faded by the time between; with no memory each starts from the prior."""
+    loop, start, frames, _ = flight
+    first, second = list(loop.run(start, frames[:2]))
+    assert first.occlusion_prior == {} and second.occlusion_prior
+    for row, now in second.occlusion_prior.items():
+        width = next(k.width_m for k in second.evidence.candidates.roads if k.segment_id == row)
+        change = np.array(loop.mechanisms.occlusion_transition(width, frames[1].time_s - frames[0].time_s))
+        assert now == pytest.approx(np.array(first.posterior.occlusion[row]) @ change)
+        assert sum(second.posterior.occlusion[row]) == pytest.approx(1.0)
+    forgetful = FilterLoop(loop.builder, loop.manifests, loop.trajectory, replace(loop.mechanisms, occlusion_change_per_s=1.0), loop.config)
+    _, again = list(forgetful.run(start, frames[:2]))
+    for row, now in again.occlusion_prior.items():
+        width = next(k.width_m for k in again.evidence.candidates.roads if k.segment_id == row)
+        assert now == pytest.approx(loop.mechanisms.occlusion_rates(width))

@@ -356,48 +356,58 @@ including its "Status" section for the run order on a GPU machine.
 Each camera frame is one time slice. The model below says how the true position,
 the mapped roads and what hides them cause what the segmenter shows; solving it
 gives the CSJ rows in view, how occluded each one is, and the updated position.
-Nodes under "CSJ Row" have one copy per row.
+Each box has one copy of its nodes per CSJ row or per intersection; rows reach each
+other through the intersections where they meet. The formulas are in
+[`docs/phase3_n4_math.md`](docs/phase3_n4_math.md).
 
 <!-- slice-dag -->
 ```mermaid
 flowchart TD
-  prev([Updated State, slice t-1])
-  pred([Predicted State])
-  noise_x[Motion Noise]
-  xprev(x_t-1)
-  x(x_t)
-  attitude(Attitude, ground height)
-  FoV(FoV_t)
-  segment(CSJ Row)
-  cause[Trees, paint, lean]
-  occ(Occlusion of the row)
-  Image(Image)
-  noise_L[Label Noise]
-  Label([Label])
-  hat_FoV([FoV Estimate])
-  occ_hat([Occlusion State])
-  presence([Object Presence])
-  loc(Centerline)
-  FoC(Face of Curb Distance)
-  bearing(Bearing)
-  inter(Intersection)
-  radius(Intersection Radius)
-  legs(Number of Legs)
-  center(Intersection Center)
-  noise_loc[Localization Noise]
-  noise_FoC[FoC Noise]
-  noise_bearing[Bearing Noise]
-  noise_center[Center Noise]
-  noise_radius[Radius Noise]
-  noise_legs[Legs Noise]
-  loc_hat([Centerline Estimate])
-  FoC_hat([FoC Estimate])
-  bearing_hat([Bearing Estimate])
-  center_hat([Center Estimate])
-  radius_hat([Radius Estimate])
-  legs_hat([Number of Legs Estimate])
-  upd([Updated State, slice t])
-  meas{{"for every estimate: Label, Object Presence, Predicted State"}}
+  prev(["x̂<sub>t-1|t-1</sub><br>Updated State"])
+  pred(["x̂<sub>t|t-1</sub><br>Predicted State"])
+  noise_x["w<sub>t</sub><br>Motion Noise"]
+  xprev("x<sub>t-1</sub><br>True State")
+  x("x<sub>t</sub><br>True State")
+  attitude("a<sub>t</sub><br>Attitude, ground")
+  FoV("F<sub>t</sub><br>FoV")
+  Image("Image")
+  noise_L["ε<sub>L,t</sub><br>Label Noise"]
+  Label(["D<sub>t</sub><br>Label"])
+  hat_FoV(["F̂<sub>t</sub><br>FoV Estimate"])
+  upd(["x̂<sub>t|t</sub><br>Updated State"])
+  subgraph plate_row["for each CSJ row k"]
+  segment("k<br>CSJ Row")
+  occ_prev("O<sub>k,t-1</sub><br>Row Occlusion")
+  noise_O["c<sub>k,t</sub><br>Occlusion Change"]
+  occ("O<sub>k,t</sub><br>Row Occlusion")
+  occ_hat_prev(["Ô<sub>k,t-1</sub><br>Row State"])
+  occ_hat(["Ô<sub>k,t</sub><br>Row State"])
+  presence(["κ<sub>k,t</sub><br>Object Presence"])
+  loc("C<sub>k</sub><br>Centerline")
+  FoC("W<sub>k</sub><br>Face of Curb Distance")
+  bearing("β<sub>k</sub><br>Bearing")
+  noise_loc["ε<sub>o,k</sub><br>Localization Noise"]
+  noise_FoC["ε<sub>W,k</sub><br>FoC Noise"]
+  noise_bearing["ε<sub>β,k</sub><br>Bearing Noise"]
+  loc_hat(["Ĉ<sub>k,t</sub><br>Centerline Estimate"])
+  FoC_hat(["Ŵ<sub>k,t</sub><br>FoC Estimate"])
+  bearing_hat(["β̂<sub>k,t</sub><br>Bearing Estimate"])
+  end
+  subgraph plate_junction["for each intersection j"]
+  inter("j<br>Intersection")
+  occ_j("O<sub>j,t</sub><br>Intersection Occlusion")
+  occ_j_hat(["Ô<sub>j,t</sub><br>Intersection State"])
+  presence_j(["κ<sub>j,t</sub><br>Intersection Presence"])
+  center("q<sub>j</sub><br>Center")
+  legs("L<sub>j</sub><br>Number of Legs")
+  radius("r<sub>j</sub><br>Radius")
+  noise_center["ε<sub>q,j</sub><br>Center Noise"]
+  noise_legs["ε<sub>L,j</sub><br>Legs Noise"]
+  noise_radius["ε<sub>r,j</sub><br>Radius Noise"]
+  center_hat(["q̂<sub>j,t</sub><br>Center Estimate"])
+  legs_hat(["L̂<sub>j,t</sub><br>Legs Estimate"])
+  radius_hat(["r̂<sub>j,t</sub><br>Radius Estimate"])
+  end
   prev --> pred
   xprev --> x
   noise_x --> x
@@ -405,22 +415,37 @@ flowchart TD
   attitude --> FoV
   FoV --> Image
   segment --> Image
-  cause --> occ
+  inter --> Image
+  occ_prev --> occ
+  noise_O --> occ
+  segment --> occ
   occ --> Image
+  segment --> inter
+  occ --> occ_j
+  inter --> occ_j
+  occ_j --> Image
   Image --> Label
   noise_L --> Label
   pred --> hat_FoV
   attitude --> hat_FoV
+  occ_hat_prev --> occ_hat
+  segment --> occ_hat
+  hat_FoV --> occ_hat
+  occ_hat --> occ_j_hat
+  inter --> occ_j_hat
+  hat_FoV --> occ_j_hat
   hat_FoV --> presence
   segment --> presence
   Label --> presence
-  segment --> occ_hat
-  hat_FoV --> occ_hat
   occ_hat --> presence
+  hat_FoV --> presence_j
+  inter --> presence_j
+  Label --> presence_j
+  occ_j_hat --> presence_j
+  presence_j --> presence
   segment --> loc
   segment --> FoC
   segment --> bearing
-  segment --> inter
   FoC --> radius
   inter --> radius
   inter --> legs
@@ -441,17 +466,20 @@ flowchart TD
   center_hat --> upd
   FoC_hat --> upd
   presence --> upd
+  presence_j --> upd
   pred --> upd
-  Label --> meas
-  presence --> meas
-  pred --> meas
-  meas --> loc_hat & FoC_hat & bearing_hat & center_hat & radius_hat & legs_hat
+  meas0{{"for each estimate: Label, Object Presence, Predicted State"}}
+  Label & presence & pred --> meas0
+  meas0 --> loc_hat & FoC_hat & bearing_hat
+  meas1{{"for each estimate: Label, Intersection Presence, Predicted State"}}
+  Label & presence_j & pred --> meas1
+  meas1 --> center_hat & legs_hat & radius_hat
   classDef noise fill:#eeeeee,stroke:#777777,color:#000
-  class noise_x,cause,noise_L,noise_loc,noise_FoC,noise_bearing,noise_center,noise_radius,noise_legs noise
+  class noise_x,noise_L,noise_O,noise_loc,noise_FoC,noise_bearing,noise_center,noise_legs,noise_radius noise
   classDef state fill:#dff0d8,stroke:#3c763d,color:#000
   class prev,pred,upd state
   classDef hidden fill:#fff3cd,stroke:#997404,color:#000
-  class x,occ hidden
+  class x,occ,occ_j hidden
 ```
 
 The diagram is generated from `csnav.causal_model.slice_dag_spec`. To see it filled
@@ -463,8 +491,10 @@ uv run dvc repro solve_slices   # then open out/phase3/slices/inspector.html
 
 The page shows the distribution of the position error before and after the update,
 for each set of noise values. The slices form a chain, each starting from the previous
-answer, and the page lets you follow it from slice to slice. Click any slice to see its frame, its causal diagram with every
-node's value, the occlusion state of each road and the competing sets of CSJ rows.
+answer, and the page lets you follow it from slice to slice. Click any slice to see its frame, the slices around it, how its rows are
+connected through intersections, and its causal diagram with every node's value. Clicking a node
+shows its conditional probability tables. Below are what each partial detection changed and the
+competing sets of CSJ rows.
 `causal_model.solve_slices` in `params.yaml` picks the slices and how much
 occlusion to simulate; `causal_model.noise_sets` holds the noise values, `expert` (by hand) and
 `measured`, and which of them to compare. Design: `docs/phase3_n4_design.md`.
