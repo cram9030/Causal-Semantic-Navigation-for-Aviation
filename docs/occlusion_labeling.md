@@ -298,15 +298,16 @@ image?** If not, it is covered. Never use the 2025 basemap or your memory of the
 3. **Shadow.** Not covered while you can still follow the curb or the lane markings. W Santa Clara St
    (top left) lies entirely in shadow with readable markings: **clear**. Covered only where the shadow is
    so dark that neither can be followed.
-4. **Vehicles.** *(Decided.)* Every vehicle counts, moving or parked, cars included. A row of parked
+4. **Vehicles.** ** Every vehicle counts, moving or parked, cars included. A row of parked
    cars may be one polygon where the gaps are shorter than a car.
 5. **Buildings, bridges, awnings, tents.** Covered wherever they hide the surface, including by the
    camera's lean.
-6. **Paint, patches, puddles, roadworks.** Not covered: the surface is visible, it only looks different.
-7. **Precision.** About half a meter at the road's edge is enough. Outside the outlines it doesn't matter.
-8. **Unsure.** When you can't tell whether the surface is visible, not when the share is merely near a
+6. **Lamp posts and garbage bins** Covered whenever they hid the surface.
+7. **Paint, patches, puddles, roadworks.** Not covered: the surface is visible, it only looks different.
+8. **Precision.** About half a meter at the road's edge is enough. Outside the outlines it doesn't matter.
+9. **Unsure.** When you can't tell whether the surface is visible, not when the share is merely near a
    cut-off. Add a note.
-9. **Map outline first, polygons second.** `shifted` from about 1 m: move the outline, and the row counts.
+10. **Map outline first, polygons second.** `shifted` from about 1 m: move the outline, and the row counts.
    `wrong width` from about a quarter of the width: give the real width, and move the outline if it is
    off-centre too; the row then counts, in the class of its recorded width, which is what the causal model
    knows. Left out of the rates, because a share of the wrong outline means nothing: `wrong width` without
