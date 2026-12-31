@@ -251,10 +251,15 @@ reruns only the affected stage(s). For a one-off run without touching the
 file, use `uv run dvc exp run --set-param manifest.tube_radius_m=500 ...`
 (or `aoi.min_lon=-121.90`, etc.) to sweep a value without a code change.
 
-`data/raw/`, `data/manifests/`, `out/`, and `*.tif` stay gitignored as
-before - that's unaffected by and compatible with DVC, which tracks the
-actual bytes separately via its own content-addressed cache, referenced
+`data/raw/`, `data/manifests/`, most of `out/`, and `*.tif` are gitignored:
+DVC tracks the actual bytes via its own content-addressed cache, referenced
 from git only through `dvc.yaml`/`dvc.lock`.
+
+The exception is the small result files marked `cache: false` in `dvc.yaml`
+(metrics, the training log). DVC stores only their hash, so **commit them
+together with `dvc.lock`**. Without them a clone sees the stage as changed, and
+`dvc repro` would run it again - retraining the model, for `train_segmentation`.
+`.gitignore` lets exactly these files through; `tests/test_dvc_deps.py` checks it.
 
 ```bash
 uv run dvc push / uv run dvc pull   # sync tracked data with the configured remote

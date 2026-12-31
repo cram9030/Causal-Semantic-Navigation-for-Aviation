@@ -444,9 +444,7 @@ stages:
           persist: true
       - ${segmentation.output.out_dir}/tb:
           persist: true
-          cache: false
-      - ${segmentation.output.out_dir}/train/dataset_preview.png:
-          cache: false
+      - ${segmentation.output.out_dir}/train/dataset_preview.png
     metrics:
       - ${segmentation.output.out_dir}/train/train_metrics.json:
           cache: false
