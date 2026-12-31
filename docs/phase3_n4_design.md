@@ -566,7 +566,9 @@ measured on the calibration windows.
    now part of the causal model (§3) and needs no threshold.
 3. **Resolved: N1 forgot the offset from the route.** It put the prediction on the route, which
    dropped any known offset to the side at every step. It now adds the planned displacement to the
-   previous estimate.
+   previous estimate, so it moves parallel to the route. Aiming at the next waypoint was considered
+   and not chosen (2026-12-31): beside a waypoint it predicts a sharp turn, and on a transition,
+   whose points are samples of a curve, it would pull the prediction back onto the path.
 4. **Not used yet:** detection scores, and the place along a road where its width changes.
 5. **N5 is not a factor graph yet. Return to this when N5 is built.** `localization.fuse` is a
    Kalman update of one slice. The plan is a factor graph over the chain of slices in the sense of

@@ -43,8 +43,10 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
    check — it must be a parameter passed in from trajectory/CONOPS configuration.
 5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. It is
    simple kinematics: the previous estimate plus the velocity planned on the active trajectory (or
-   transition path) times the elapsed time. An offset from the route is kept; never snap the
-   prediction onto it. Track arc-length progress along the trajectory as an explicit value (not just
+   transition path) times the elapsed time. Its purpose is to let the direction we should be flying
+   inform where the FoV is projected. Any point inside the tube is a valid state, so an offset from
+   the route is kept: the prediction moves parallel to the route, and is never snapped onto it or
+   aimed at the next waypoint. Track arc-length progress along the trajectory as an explicit value (not just
    derived from lat/lon) — it's what decides which trajectory window's precomputed manifest applies
    next.
 6. **DoWhy-GCM fits mechanisms within a slice; it does not chain slices itself.** The

@@ -54,7 +54,9 @@ s_{t-1} = \Pi_\tau(\hat x_{t-1|t-1}),\qquad s_t = s_{t-1} + v_\tau(s_{t-1})\,\De
 ```
 
 The bracket is velocity times time on a straight leg, and the planned displacement across a turn.
-An offset to the side of the route, or in height, is kept. $`s_t`$ is used only for the velocity
+Any point inside the tube is a valid state, so an offset to the side of the route, or in height, is
+kept: the prediction moves parallel to the route. The planned direction sets where the footprint
+is centered; its rotation comes from the measured attitude. $`s_t`$ is used only for the velocity
 and to pick the manifest window.
 
 ```math

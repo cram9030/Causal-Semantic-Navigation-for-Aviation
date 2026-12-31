@@ -13,9 +13,9 @@ trajectory (ENU meters along its arc length) and ``dt`` in seconds:
 
 On a straight leg the last term is the planned velocity times ``dt``, in all
 three axes. The estimate is not pulled onto the trajectory: an offset to the
-side or in height is kept. The arc length only says how fast and which way
-the plan flies here,
-and the prior covariance is set by the CONOPS containment, not fitted:
+side or in height is kept, because any point inside the tube is a valid state.
+The arc length only says how fast and which way the plan flies here, and the
+prior covariance is set by the CONOPS containment, not fitted:
 ``sigma_lat = r_tube / 2.448`` (95 % of a 2-D Gaussian inside the tube radius)
 and ``sigma_v = r_vert / 1.960`` (95 % two-sided vertically). The arc length
 ``s_t`` is carried explicitly (core decision 5): it also picks the trajectory
