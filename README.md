@@ -87,7 +87,8 @@ the geometry, not segmentation accuracy.
 | On request (`manual.yml`: Actions tab, "Manual checks", "Run workflow") | the `live` and `slow` tests, and the suite on Python 3.13 |
 
 CI installs the versions in `uv.lock` with the CPU build of torch
-(`.github/actions/setup`). It has no access to the DVC remote or the trained checkpoint.
+(`.github/actions/setup`), and Playwright with Chromium for the labeling page and
+feature-map tests, which skip locally when `node` cannot load `playwright`. It has no access to the DVC remote or the trained checkpoint.
 
 ## Running the pipeline
 
@@ -185,6 +186,12 @@ AOI's measured per-tile sizes):
 | `build_ground_truth@<vintage>` | Rasterize panoptic ground-truth labels for one imagery vintage. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `check_ground_truth@<vintage>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `make_splits` | Assign every labeled tile to train, val, test or hold-out, by place and vintage. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
+| `train_segmentation` | Fine-tune Mask2Former (GPU). | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
+| `evaluate_segmentation`, `build_noise_priors`, `visualize_segmentation` | Score the model on the hold-outs, fit the noise priors, render the report and gallery. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
+| `calibrate_features` | Measure road features on held-out windows against CSJ geometry; writes `feature_map.html`. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
+| `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
+| `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 
 ### Why `dvc repro` doesn't go stale the way a manual script sequence can
 
@@ -244,10 +251,15 @@ reruns only the affected stage(s). For a one-off run without touching the
 file, use `uv run dvc exp run --set-param manifest.tube_radius_m=500 ...`
 (or `aoi.min_lon=-121.90`, etc.) to sweep a value without a code change.
 
-`data/raw/`, `data/manifests/`, `out/`, and `*.tif` stay gitignored as
-before - that's unaffected by and compatible with DVC, which tracks the
-actual bytes separately via its own content-addressed cache, referenced
+`data/raw/`, `data/manifests/`, most of `out/`, and `*.tif` are gitignored:
+DVC tracks the actual bytes via its own content-addressed cache, referenced
 from git only through `dvc.yaml`/`dvc.lock`.
+
+The exception is the small result files marked `cache: false` in `dvc.yaml`
+(metrics, the training log). DVC stores only their hash, so **commit them
+together with `dvc.lock`**. Without them a clone sees the stage as changed, and
+`dvc repro` would run it again - retraining the model, for `train_segmentation`.
+`.gitignore` lets exactly these files through; `tests/test_dvc_deps.py` checks it.
 
 ```bash
 uv run dvc push / uv run dvc pull   # sync tracked data with the configured remote
@@ -335,3 +347,30 @@ Open `out/segmentation/viz/report.html` for the one-page run summary and
 `out/segmentation/viz/gallery/index.html` for flaggable prediction spot
 checks. See [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) -
 including its "Status" section for the run order on a GPU machine.
+
+### Phase 3: hand-labeled road occlusion
+
+`scripts/count_occlusion_groups.py --fetch-streets` reports how many held-out windows and street rows
+are available to label, per road width class; `scripts/fetch_occlusion_imagery.py` then downloads their
+imagery in batches (the page can do that too). Set `occlusion_labels.width_class_edges_m` in
+`params.yaml`, then start the labeling page and open the address it prints:
+
+```
+uv run python scripts/label_occlusion.py --params params.yaml
+```
+
+Commit `annotations/occlusion/`: labels cannot be regenerated. The street snapshot they were drawn on
+(`data/occlusion_labels/streets.geojson`) decides which windows count, so DVC tracks it as a file, not as a stage
+output: `dvc repro` never downloads it again. On a new clone get it with `uv run dvc pull`, not `--fetch-streets`.
+After downloading it for the first time:
+
+```
+uv run dvc add data/occlusion_labels/streets.geojson
+git add data/occlusion_labels/streets.geojson.dvc data/occlusion_labels/streets.source.json
+uv run dvc push data/occlusion_labels/streets.geojson.dvc
+```
+
+`uv run dvc repro summarize_occlusion` writes the
+rates to `out/phase3/features/occlusion_summary.json` and adds the labels to `feature_map.html`.
+
+See [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md).

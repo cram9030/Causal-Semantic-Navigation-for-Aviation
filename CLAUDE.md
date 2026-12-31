@@ -87,12 +87,15 @@ src/csnav/
   trajectory/           trajectories, tube model, generated transitions, scenario config, offline manifests
   segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
                         (N3 Stage A) and its scoring against CSJ geometry
+  occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
+                        data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
   sim/                  offline only: simulated tracks, camera frames, segmentation sources
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         (planned) N4 match with DoWhy-GCM, N5 localization and integrity, filter loop
   viz/                  folium maps, Plotly figures, review pages
   baseline_slam/        (planned) modified SLAM baseline, RANSAC removed
   eval/                 (planned) Integrity Risk / Time-to-Alert / Availability comparison
+annotations/occlusion/  hand-made occlusion labels, one JSON file per window; tracked by git, not DVC
 configs/scenarios/      versioned trajectory sets and CONOPS (tube radius, camera, integrity limits)
 docs/                   integration plan, Phase 3 plan, one design note per phase
 tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose windows. tests/integration runs
@@ -104,7 +107,9 @@ tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose w
 - Imports point one way: `geometry` <- `data`/`trajectory` <- `segmentation` <- `scene_graph` <-
   `causal_model`. `viz` sits on top: nothing below imports it. If lower code needs a picture, the
   calling script passes the drawing function in, as `train(render_canary=...)` does.
-- `scene_graph` and `causal_model` never import `sim`, `segmentation.reference`,
+- `occlusion_labels` sits beside `scene_graph`, above `segmentation`, which never imports it: hand labels
+  must not reach training.
+- `scene_graph` and `causal_model` never import `sim`, `occlusion_labels`, `segmentation.reference`,
   `segmentation.feature_errors`, the label rasterizer or the streets client. Those know the truth
   or bypass the pinned manifest.
 - Put a new pixel, ENU or WGS84 conversion in `geometry/`, not beside its first caller.
@@ -220,6 +225,19 @@ being written down here.
   later got reconciled away (see `dvc.yaml`'s `fetch_imagery` stage and the
   README's "Why `dvc repro` doesn't go stale") had no record anywhere to
   recover from - not git, not a `.dvc` file, nothing.
+- **Every file that matters is in git or in DVC, never in neither.** `data/` and `out/` are
+  git-ignored, so a new file there is lost on a clone unless something tracks it. This went
+  unnoticed for the training metrics and for the street snapshot behind the occlusion labels.
+  - A stage output is cached by DVC, or, if small, marked `cache: false` and let through in
+    `.gitignore`. For `cache: false` DVC keeps only the hash: commit the file together with
+    `dvc.lock`, or `dvc repro` on a clone reruns the stage (for `train_segmentation`, retrains).
+    `tests/test_dvc_deps.py` checks this for every output in `dvc.yaml`.
+  - A file no stage produces but results depend on (a pinned download, hand-made data) is
+    invisible to that test. Track it when you add it: `dvc add` plus a `.gitignore` exception for
+    its `.dvc` file, or git if it is hand-made. Its fetch script must refuse to download again
+    when the `.dvc` file exists.
+  - Turning on caching for an output that already exists makes DVC see the stage as changed.
+    Run `uv run dvc commit <stage>` before the next `dvc repro`.
 - **A `dvc.yaml` stage's `deps:` must name the specific files a script
   actually imports, never a whole directory** like `src/csnav/data/arcgis`.
   DVC hashes a directory dependency by hashing everything inside it, so an
@@ -246,6 +264,9 @@ being written down here.
 - Don't hardcode a tube radius anywhere; it's a swept experimental parameter.
 - Don't author transition geometry into a scenario or a `TrajectorySet` — declare the rule and let
   the model generate it (`TrajectorySet` rejects a `role: transition` trajectory outright).
+- Don't edit, regenerate or delete files in `annotations/occlusion/`, or replace the street snapshot they
+  were drawn on (`occlusion_labels.streets`): labels are made by hand, and the snapshot decides which
+  windows count. Changes go through the labeling page.
 - Don't resume a training run whose config changed: `models/mask2former/` is `persist: true` so
   interrupted runs resume, and `csnav.segmentation.train.run_fingerprint` is what stops a
   different experiment from silently continuing an old `last.pt` - keep it covering every

@@ -1,0 +1,21 @@
+{
+  "gates_passed": true,
+  "blocks": 70,
+  "holdout/pooled/tiles": 6136,
+  "holdout/pooled/intersections": 374,
+  "holdout/v2016/tiles": 3068,
+  "holdout/v2016/intersections": 187,
+  "holdout/v2026/tiles": 3068,
+  "holdout/v2026/intersections": 187,
+  "holdout_strict/pooled/tiles": 852,
+  "holdout_strict/pooled/intersections": 68,
+  "holdout_strict/v2016/tiles": 426,
+  "holdout_strict/v2016/intersections": 34,
+  "holdout_strict/v2026/tiles": 426,
+  "holdout_strict/v2026/intersections": 34,
+  "test_id/tiles": 4686,
+  "test_id/intersections": 374,
+  "val/tiles": 6424,
+  "val/intersections": 352,
+  "train/tiles": 18216
+}

@@ -258,8 +258,9 @@ widened is mislabelled. How this is handled:
 | Split manifest (JSON lines, one `TileRecord` per tile) | `data/segmentation/splits.jsonl` | DVC out |
 | Split stats | `data/segmentation/split_stats.json` | DVC out |
 | Checkpoints | `models/mask2former/{best,last}.pt` | DVC out, `persist: true` |
-| Per-epoch log, train metrics, dataset preview | `out/segmentation/train/` | DVC plots / metrics |
-| TensorBoard | `out/segmentation/tb/` | DVC out (persisted, not cached) |
+| Per-epoch log, train metrics | `out/segmentation/train/` | git (DVC plots / metrics) |
+| Dataset preview | `out/segmentation/train/dataset_preview.png` | DVC out |
+| TensorBoard | `out/segmentation/tb/` | DVC out (persisted) |
 | Evaluation | `out/segmentation/eval/` | DVC outs / metrics |
 | **Noise priors** | `data/segmentation/noise_priors.json` | DVC out |
 

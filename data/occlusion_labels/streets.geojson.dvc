@@ -1,0 +1,5 @@
+outs:
+- md5: 0ab326d2da3b44df1021c6dead983bf8
+  size: 7128272
+  hash: md5
+  path: streets.geojson
