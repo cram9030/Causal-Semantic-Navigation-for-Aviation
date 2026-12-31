@@ -257,8 +257,14 @@ widened is mislabelled. How this is handled:
 
 ### Storage and versioning
 
+Imagery is read through `csnav.data.imagery`: native JPEG/PNG tiles are
+reprojected on load, onto the grid the labels were built on. That costs about
+13 ms of CPU per tile, in the DataLoader workers, against 1.2 ms for a stored
+GeoTIFF ([measured](phase0_arcgis_tile_client.md#stored-as-served-reprojected-on-read)).
+
 | Artifact | Path | Tracked by |
 |---|---|---|
+| Imagery, as served | `data/raw/dpw_imagery_native/<service>/` | DVC (`fetch_imagery`) |
 | Labels, per street snapshot and level | `data/ground_truth/<label set>/` | DVC (`build_ground_truth@<label set>`) |
 | Split manifest (JSON lines, one `TileRecord` per tile) | `data/segmentation/splits.jsonl` | DVC out |
 | Split stats | `data/segmentation/split_stats.json` | DVC out |

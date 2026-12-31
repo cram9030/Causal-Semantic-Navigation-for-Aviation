@@ -78,7 +78,8 @@ tree, class diagrams and current status are in `docs/INTEGRATION_PLAN.md` §6-§
 ```
 src/csnav/
   data/arcgis/          San Jose imagery tiles, CSJ Streets and intersections clients - output in EPSG:4326
-  data/imagery.py       the one reader of imagery pixels (training, evaluation, simulation, review pages)
+  data/imagery.py       the one reader of imagery pixels, native tiles or GeoTIFFs (training, evaluation, simulation,
+                        review pages)
   data/lidar.py         USGS 3DEP elevation (NAVD88); convert with geometry/vertical.py before use
   data/street_topology.py  junctions, disc radius and legs between CSJ centerlines; StreetRules (their settings)
   data/ground_truth/    CSJ street geometry + widths -> panoptic training labels, built without imagery: one set
@@ -132,9 +133,13 @@ declared in each stage's `params:`. Never let a script fall back to the code def
 
 ## Data sources (pilot AOI: City of San José, CA)
 
-- **Imagery:** `DPW_ImageryCached2025` — ArcGIS cached tile service, native EPSG:3857
-  (reproject to 4326 at fetch time; the projection is datum-free, just a formula), ~1.9 cm/px
-  at max zoom.
+- **Imagery:** `DPW_ImageryCached2025` — ArcGIS cached tile service, native EPSG:3857, ~1.9 cm/px
+  at max zoom. Tiles are stored as the server's own JPEG/PNG bytes in `data/raw/dpw_imagery_native/`
+  and reprojected to 4326 in memory by `data/imagery.py`, the only reader (the projection is
+  datum-free, just a formula). Never build a tile path or open a tile elsewhere: use its `find_tile`
+  and `read_tile`. `data/raw/dpw_imagery/` is a frozen archive of reprojected GeoTIFFs that only
+  occlusion labeling reads (`occlusion_labels.geotiff_dir`); label fingerprints hash its bytes, so
+  never write to it, convert it or delete it.
 - **Streets:** CSJ `Streets` FeatureServer/Hub dataset — centerlines with width/lane attributes,
   refreshed weekly. Manifests built from this are pinned per flight-planning cycle and are not
   rebuilt mid-cycle on the weekly refresh.

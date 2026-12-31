@@ -30,7 +30,12 @@ aoi:
   max_lat: 37.342
 
 imagery:
-  output_dir: data/raw/dpw_imagery
+  # The server's own JPEG/PNG bytes, one folder per service, reprojected when
+  # read (csnav.data.imagery). Not data/raw/dpw_imagery: that is the frozen
+  # archive of reprojected GeoTIFFs, see occlusion_labels.geotiff_dir.
+  output_dir: data/raw/dpw_imagery_native
+  # Parallel downloads. A public city server: keep this small.
+  workers: 4
   base_url: https://geo.sanjoseca.gov/server/rest/services
   # DPW_ImageryCached matches every yearly vintage San Jose caches under
   # that name (confirmed via direct discovery: 14 services, 2001-2026) -
@@ -48,7 +53,7 @@ imagery:
   # while every other vintage reaches 21 - pinning 21 globally would
   # silently skip 2011 every run). Pinning per-vintage instead of
   # re-probing live on every `dvc repro` also keeps output filenames
-  # (`<level>_<row>_<col>.tif`) stable run to run, so
+  # (`<level>_<row>_<col>.jpg` or `.png`) stable run to run, so
   # fetch_historic_imagery.py's per-tile resume (skip a tile already on
   # disk) actually works instead of a different live-detected level making
   # previously-downloaded tiles invisible to the skip check. See
@@ -190,59 +195,59 @@ ground_truth:
   # `uv run dvc repro`.
   vintages:
     current:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2025
       label_set: streets_current_l21
       year: 2025
     v2001:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2001
       label_set: streets_current_l21
       year: 2001
     v2006:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2006
       label_set: streets_current_l21
       year: 2006
     v2011:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2011
       label_set: streets_current_l19
       year: 2011
     v2016:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2016
       label_set: streets_current_l21
       year: 2016
     v2017:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2017
       label_set: streets_current_l21
       year: 2017
     v2018:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2018
       label_set: streets_current_l21
       year: 2018
     v2019:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2019
       label_set: streets_current_l21
       year: 2019
     v2020:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2020
       label_set: streets_current_l21
       year: 2020
     v2021:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2021
       label_set: streets_current_l21
       year: 2021
     v2022:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2022
       label_set: streets_current_l21
       year: 2022
     v2023:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2023
       label_set: streets_current_l21
       year: 2023
     v2024:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2024
       label_set: streets_current_l21
       year: 2024
     v2026:
-      imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+      imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2026
       label_set: streets_current_l21
       year: 2026
   # Fallback roadway width (meters) when a street segment carries none of
@@ -440,7 +445,7 @@ causal_model:
     seed: 0
     occlusion: {broken_share: 0.5, crowns: 5, crown_radius_m: 6.0}
     compare_modes: true
-    imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+    imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2025
     image_px: 640
 
   # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
@@ -504,7 +509,7 @@ causal_model:
     max_slices: 30
     segmenter: oracle
     seed: 0
-    imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+    imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2025
     image_px: 640
     width_statistic: p75
 
@@ -542,7 +547,11 @@ occlusion_labels:
   # Polygons are stored, so changing these needs no relabeling.
   state_cutoffs: [0.15, 0.75]
   labels_dir: annotations/occlusion           # tracked by git: hand-made, cannot be regenerated
-  imagery_dir: data/occlusion_labels/imagery  # tiles fetched for labeling only; never fetch_imagery's output
+  # The archived GeoTIFFs the first labels were drawn on, one folder per service. No stage writes them
+  # (data/raw/dpw_imagery.dvc records them). Label fingerprints hash these files' bytes: never point
+  # this at imagery.output_dir, whose tiles are stored differently.
+  geotiff_dir: data/raw/dpw_imagery
+  imagery_dir: data/occlusion_labels/imagery  # tiles fetched for labeling only, as GeoTIFFs too
   min_window_coverage: 0.98     # a window with less imagery is skipped, visibly
   tile_estimate_kb: 90          # size on disk of one tile, for the estimate shown before a fetch
   fetch_batch_windows: 10       # windows the page offers to download at a time

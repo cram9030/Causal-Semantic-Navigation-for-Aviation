@@ -41,7 +41,7 @@ from csnav.data.arcgis.models import LevelOfDetail, TileInfo
 from csnav.data.arcgis.streets import StreetSegment, segment_geometry
 from csnav.data.ground_truth.labels import PanopticClass, SegmentInfo
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder, LabelShape
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import find_tile, read_tile
 from csnav.geometry import shapes
 from csnav.geometry.camera import Attitude, Camera
 from csnav.geometry.local_frame import LocalFrame
@@ -201,7 +201,7 @@ def render_label_frame(
 
 
 class TileMosaic:
-    """Reads imagery tiles ``{level}_{row}_{col}.tif`` (EPSG:4326 GeoTIFFs) from ``imagery_dir`` on demand.
+    """Reads imagery tiles (see `csnav.data.imagery`) from ``imagery_dir`` on demand.
 
     Tiles under a footprint are found from the tile scheme (``tile_info``,
     default `standard_web_mercator_tile_info`) - the directory is never
@@ -221,14 +221,8 @@ class TileMosaic:
         if stem in self._cache:
             self._cache.move_to_end(stem)
             return self._cache[stem]
-        path = self.imagery_dir / f"{stem}.tif"
-        value = None
-        if path.exists():
-            import rasterio
-
-            with rasterio.open(path) as src:
-                transform = src.transform
-            value = (read_imagery_rgb(path), transform)
+        path = find_tile(self.imagery_dir, stem)
+        value = None if path is None else read_tile(path)
         self._cache[stem] = value
         if len(self._cache) > self.cache_tiles:
             self._cache.popitem(last=False)

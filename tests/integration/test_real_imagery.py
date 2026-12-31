@@ -20,12 +20,12 @@ import rasterio
 from pyproj import CRS, Transformer
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import read_imagery_rgb, read_tile
 from csnav.geometry.camera import Attitude, Camera
 from csnav.geometry.fov import FieldOfView
 from csnav.segmentation.noise_priors import NoisePriors
 from csnav.segmentation.splits import read_split_manifest
-from csnav.segmentation.windows import fill_seam_gaps, paste_nearest, read_tile, window_grid
+from csnav.segmentation.windows import fill_seam_gaps, paste_nearest, window_grid
 from csnav.sim.frames import TileMosaic, camera_view, render_imagery_frame
 from csnav.trajectory.waypoints import Waypoint
 from tests.geoid import needs_grid

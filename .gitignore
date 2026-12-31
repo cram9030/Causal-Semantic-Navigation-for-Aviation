@@ -8,7 +8,11 @@ dist/
 # Generated or downloaded data: DVC tracks it, git does not. Only the top-level directory:
 # src/csnav/data and tests/data are code.
 /data/*
-# Except what records the pinned street snapshot of the occlusion labels
+# Except what records the frozen GeoTIFF imagery the occlusion labels were drawn on
+!/data/raw/
+/data/raw/*
+!/data/raw/dpw_imagery.dvc
+# ... and what records their pinned street snapshot
 !/data/occlusion_labels/
 /data/occlusion_labels/*
 !/data/occlusion_labels/*.dvc

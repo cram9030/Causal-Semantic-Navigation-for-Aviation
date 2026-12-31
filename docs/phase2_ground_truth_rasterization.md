@@ -880,7 +880,7 @@ first for reasons unrelated to their actual level/position.
 The map and the gallery apply `--limit`/`--sample` to two different pools,
 though: the map's `N` comes from every label in `--labels-dir`, but the
 gallery's `N` comes only from labels that currently have a matching file
-under `--imagery-dir` (`_paths_with_imagery`, applied *before* the
+under `--imagery-dir`, in any format `csnav.data.imagery` reads (`_paths_with_imagery`, applied *before* the
 limit/sample cut) - see "Keeping a labels directory in sync" above for why
 a labels directory can otherwise carry tiles with no matching imagery at
 all, which would otherwise make a limited/sampled gallery run pick tiles

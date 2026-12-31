@@ -131,7 +131,7 @@ commitment, not a config tweak.
 before you run `fetch_imagery` at that scale**: per "Why `dvc repro`
 doesn't go stale" below, DVC reconciles a stage's output directory to
 *exactly* what that run produced - every time. `fetch_imagery` treats
-`data/raw/dpw_imagery` as one output it fully owns; if a run discovers
+`data/raw/dpw_imagery_native` as one output it fully owns; if a run discovers
 fewer vintages than a previous run did (a narrower `--name-contains`, a
 vintage the live catalog stopped serving, or simply killing the run before
 it reaches every vintage), the next time DVC checks out that stage's
@@ -169,10 +169,14 @@ AOI's measured per-tile sizes):
   tracked file, run `uv run dvc unprotect <path>` first. After cloning or
   changing `cache.type`, `uv run dvc checkout --relink` converts existing
   copies to links.
-- **Rasters are written as lossless DEFLATE-compressed GeoTIFFs**
-  (imagery ~2.2x smaller, label rasters ~140x smaller, bit-identical on
-  read). Tiles fetched before this change stay uncompressed until
-  re-fetched/rebuilt; both read the same.
+- **Imagery is stored as the server's own JPEG/PNG bytes** and reprojected
+  when read (`csnav.data.imagery`), smaller than the GeoTIFFs used before.
+  Those stay in `data/raw/dpw_imagery` as a frozen archive for
+  the occlusion labels; see
+  [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md).
+- **Labels are built once per street snapshot and tile level**, not per
+  vintage, as lossless DEFLATE-compressed GeoTIFFs (~140x smaller than
+  uncompressed).
 - **`visualize_ground_truth` renders a bounded sample**
   (`ground_truth.viz_sample`, default 500 tiles per vintage) rather than
   every tile - unbounded, its gallery alone is ~35 GB and ~770k files per
@@ -180,7 +184,7 @@ AOI's measured per-tile sizes):
 
 | Stage | What it does | Details |
 | --- | --- | --- |
-| `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
+| `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI, stored as the server sends them. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
 | `fetch_streets` | Pull CSJ Streets centerlines for the AOI. | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `fetch_lidar` | Pull a ground-elevation raster for the AOI (USGS 3DEP). | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `visualize_trajectories` | Render the trajectory set's structural/spatial review maps. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |

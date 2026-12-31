@@ -32,7 +32,7 @@ import numpy as np
 from PIL import Image
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import read_tile
 
 #: Matches `csnav.viz.style.LANDMARK_COLOR` ("#F0C808") / `INTERSECTION_COLOR`
 #: ("#FFFFFF") as RGB, so the gallery reads consistently with the folium map.
@@ -139,7 +139,7 @@ def render_tile_images(
     if already_rendered and not overwrite:
         return gallery_tile
 
-    imagery_rgb = read_imagery_rgb(Path(imagery_path))
+    imagery_rgb = read_tile(imagery_path)[0]
     imagery_img = Image.fromarray(imagery_rgb, mode="RGB")
     label_img = Image.fromarray(_label_rgba(label), mode="RGBA")
     imagery_img.save(output_dir / imagery_rel)

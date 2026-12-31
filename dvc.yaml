@@ -32,6 +32,7 @@ stages:
       --base-url ${imagery.base_url}
       --name-contains ${imagery.name_contains}
       --coverage-sample-size ${imagery.coverage_sample_size}
+      --workers ${imagery.workers}
       --levels-file params.yaml
     deps:
       - scripts/fetch_historic_imagery.py
@@ -41,6 +42,7 @@ stages:
       - src/csnav/data/arcgis/projections.py
       - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/tiles.py
+      - src/csnav/data/imagery.py
       - src/csnav/geometry/tile_grid.py
     params:
       - aoi.min_lon
@@ -313,6 +315,7 @@ stages:
         - scripts/visualize_ground_truth.py
         - src/csnav/data/arcgis/models.py
         - src/csnav/data/arcgis/projections.py
+        - src/csnav/data/arcgis/reproject.py
         - src/csnav/data/arcgis/tiles.py
         - src/csnav/data/ground_truth/labels.py
         - src/csnav/data/imagery.py
@@ -321,6 +324,7 @@ stages:
         - src/csnav/geometry/local_frame.py
         - src/csnav/geometry/polyline.py
         - src/csnav/geometry/shapes.py
+        - src/csnav/geometry/tile_grid.py
         - src/csnav/geometry/vertical.py
         - src/csnav/trajectory/config.py
         - src/csnav/trajectory/coverage.py
@@ -371,6 +375,11 @@ stages:
       --metrics ${segmentation.output.out_dir}/split_metrics.json
     deps:
       - scripts/make_splits.py
+      - src/csnav/data/arcgis/models.py
+      - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/reproject.py
+      - src/csnav/data/imagery.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/splits.py
       - ${ground_truth.output_dir}
@@ -407,6 +416,7 @@ stages:
       - scripts/train_mask2former.py
       - src/csnav/data/arcgis/models.py
       - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/imagery.py
@@ -415,6 +425,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/confusion_matrix.py
@@ -470,6 +481,7 @@ stages:
       - scripts/evaluate_segmentation.py
       - src/csnav/data/arcgis/models.py
       - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/imagery.py
@@ -478,6 +490,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/confusion_matrix.py
@@ -562,6 +575,7 @@ stages:
       - scripts/visualize_segmentation.py
       - src/csnav/data/arcgis/models.py
       - src/csnav/data/arcgis/projections.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
       - src/csnav/data/imagery.py
@@ -570,6 +584,7 @@ stages:
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/confusion_matrix.py
@@ -629,6 +644,7 @@ stages:
       - src/csnav/data/arcgis/models.py
       - src/csnav/data/arcgis/projections.py
       - src/csnav/data/arcgis/query.py
+      - src/csnav/data/arcgis/reproject.py
       - src/csnav/data/arcgis/streets.py
       - src/csnav/data/arcgis/tiles.py
       - src/csnav/data/ground_truth/labels.py
@@ -643,6 +659,7 @@ stages:
       - src/csnav/geometry/polyline.py
       - src/csnav/geometry/raster.py
       - src/csnav/geometry/shapes.py
+      - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/segmentation/config.py
       - src/csnav/segmentation/confusion_matrix.py

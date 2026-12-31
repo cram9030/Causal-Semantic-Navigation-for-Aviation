@@ -22,7 +22,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -30,7 +29,7 @@ import torch.nn.functional as F
 from torch.utils.data import Dataset
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import read_stored_tile
 from csnav.segmentation.config import VintageSpec
 from csnav.segmentation.splits import TileRecord
 
@@ -41,17 +40,11 @@ IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 NUM_CLASSES = len(PanopticClass)
 
 
-def tile_paths(record: TileRecord, vintages: Mapping[str, VintageSpec]) -> tuple[Path, Path]:
-    """``(imagery_path, label_raster_path)`` for a manifest record."""
-    spec = vintages[record.vintage]
-    return spec.imagery_dir / f"{record.stem}.tif", spec.labels_dir / f"{record.stem}.tif"
-
-
 def load_tile(record: TileRecord, vintages: Mapping[str, VintageSpec]) -> tuple[np.ndarray, PanopticLabel]:
     """One tile's ``(imagery RGB uint8 (H, W, 3), PanopticLabel)``, checked for pixel alignment."""
-    imagery_path, label_path = tile_paths(record, vintages)
-    image = read_imagery_rgb(imagery_path)
-    label = PanopticLabel.load(label_path)
+    spec = vintages[record.vintage]
+    image, _ = read_stored_tile(spec.imagery_dir, record.stem)
+    label = PanopticLabel.load(spec.labels_dir / f"{record.stem}.tif")
     if image.shape[:2] != label.semantic.shape:
         raise ValueError(
             f"{record.key}: imagery {image.shape[:2]} and label {label.semantic.shape} are not pixel-aligned"

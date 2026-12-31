@@ -6,7 +6,7 @@ Phase 0 data collection: ``fetch_historic_imagery.py`` fetches every
 service's own finest LOD with real cached coverage, live, on every run (see
 ``docs/phase0_arcgis_tile_client.md``'s "Auto-detected level" section). That
 auto-detection is exactly what should be *pinned* rather than re-probed on
-every ``dvc repro``: output filenames are ``<level>_<row>_<col>.tif``, and if
+every ``dvc repro``: output filenames start with ``<level>_<row>_<col>``, and if
 a rerun's live probe happens to pick a different level than an earlier run
 did - plausible across a live server over hours or days - every
 already-downloaded tile becomes invisible to that script's own per-tile

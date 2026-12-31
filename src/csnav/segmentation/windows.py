@@ -58,7 +58,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-import rasterio
 from rasterio.transform import Affine
 from shapely.geometry import box
 from shapely.strtree import STRtree
@@ -67,7 +66,7 @@ from csnav.data.arcgis.models import Extent
 from csnav.data.arcgis.streets import StreetSegment, segment_geometry, segments_from_geojson
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
 from csnav.data.ground_truth.rasterize import BUFFER_PAD_M, GroundTruthBuilder
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import find_tile, read_tile
 from csnav.geometry.local_frame import LocalFrame
 from csnav.geometry.raster import equal_area_scale_m, pixel_jacobian_enu
 from csnav.segmentation.config import SplitConfig
@@ -693,20 +692,11 @@ def count_seam_breaks(
     return out
 
 
-def read_tile(path: str | Path) -> tuple[np.ndarray, Affine]:
-    """An imagery tile's ``(H, W, 3)`` uint8 RGB (as the segmenter reads it) and its WGS84 transform."""
-    with rasterio.open(path) as src:
-        if str(src.crs) != "EPSG:4326":
-            raise ValueError(f"{path} is {src.crs}, expected EPSG:4326")
-        transform = src.transform
-    return read_imagery_rgb(Path(path)), transform
-
-
 def iter_window_tiles(window: CalibrationWindow, imagery_dir: Path) -> Iterator[tuple[TileRecord, np.ndarray, Affine]]:
     """The window's tiles as ``(record, rgb, transform)``, read one at a time; missing files are skipped."""
     for rec in window.tiles:
-        path = Path(imagery_dir) / f"{rec.stem}.tif"
-        if path.exists():
+        path = find_tile(imagery_dir, rec.stem)
+        if path is not None:
             rgb, transform = read_tile(path)
             yield rec, rgb, transform
 

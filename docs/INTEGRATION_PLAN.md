@@ -30,7 +30,7 @@ must agree.
 | CSJ `Streets` | Road centerlines with width/lane attributes, refreshed weekly | ArcGIS Hub dataset (FeatureServer / GeoJSON export) | Replaces OSMnx as the road-network prior; also the source for buffer widths in label rasterization |
 | USGS 3DEP `3DEPElevation` | Ground elevation (national seamless DEM mosaic) | Live ArcGIS ImageServer, `elevation.nationalmap.gov` — **not** San Jose's own data; San Jose's "Imagery & Elevation" LIDAR product (Valley Water) turned out to be contour lines, not a raster DEM, on inspection of a real download — see `docs/phase0_csj_streets_lidar.md` | Altitude correction — converts GPS-derived height to AGL, and supports FOV occlusion modeling (buildings/terrain blocking a road from view at low altitude) |
 
-**Reprojection note:** the imagery service is EPSG:3857 (Web Mercator), a direct, datum-free projection of WGS84 — reproject at tile-fetch time, no datum transform needed. Streets exports typically support requesting output directly in EPSG:4326 via ArcGIS FeatureServer. The USGS 3DEP ImageServer also reprojects server-side (`bboxSR`/`imageSR`/`sr` = 4326), so no client-side warp is needed for elevation either.
+**Reprojection note:** the imagery service is EPSG:3857 (Web Mercator), a direct, datum-free projection of WGS84 — no datum transform needed. Tiles are stored as served and reprojected when read (`data/imagery.py`). Streets exports typically support requesting output directly in EPSG:4326 via ArcGIS FeatureServer. The USGS 3DEP ImageServer also reprojects server-side (`bboxSR`/`imageSR`/`sr` = 4326), so no client-side warp is needed for elevation either.
 
 ---
 
@@ -174,7 +174,7 @@ rather than add to it.
 src/csnav/
 ├── data/
 │   ├── arcgis/                # San Jose tile, streets and intersection clients (-> EPSG:4326)
-│   ├── imagery.py             # the one reader of imagery pixels
+│   ├── imagery.py             # the one reader of imagery pixels: native JPEG/PNG (reprojected on read) or GeoTIFF
 │   ├── lidar.py               # 3DEP client; DemRaster reads the archived NAVD88 DEM
 │   ├── street_topology.py     # junctions, disc radius, legs; StreetRules (owner, see §7.0)
 │   └── ground_truth/          # street geometry + widths -> panoptic labels, one set per streets and level
@@ -271,7 +271,7 @@ src/csnav/data/
 │   │                     # service, e.g. CSJ Streets) - no hardcoded service names
 │   ├── tiles.py         # ArcGIS tileInfo-based tile bounds / row-col-for-extent math
 │   ├── client.py         # ArcGISTileClient: imagery via WMTS / /tile / /export
-│   ├── reproject.py       # warp fetched imagery tiles from EPSG:3857 to EPSG:4326 (rasterio)
+│   ├── reproject.py       # warp imagery tiles from EPSG:3857 to EPSG:4326 (rasterio), called when a tile is read
 │   ├── query.py            # ArcGISFeatureLayerClient + paginated /query mechanics shared by
 │   │                       # every CSJ feature-layer client below (not San Jose-specific itself -
 │   │                       # the HTTP/pagination/bbox/error-handling shape is standard ArcGIS
@@ -493,7 +493,7 @@ gets a row.
 | Origin of a tile's or window's ENU frame: the midpoint of its WGS84 bounds | `geometry/local_frame.py` `LocalFrame.centered_on` | labels and their street query, calibration windows and reference, tile area for false-positive rates, occlusion labeling windows |
 | Camera pixel <-> ground, GSD, footprint | `geometry/camera.py`, `geometry/fov.py` | manifest, sim frames, N3 Stage B |
 | Raster pixel <-> ENU | `geometry/raster.py` | labels, calibration, review pages |
-| An imagery tile's raster grid: (level, row, col) -> width, height, WGS84 transform, bounds | `geometry/tile_grid.py` | `build_ground_truth`, reprojection of tiles (`data/arcgis/reproject.py`) |
+| An imagery tile's raster grid: (level, row, col) -> width, height, WGS84 transform, bounds | `geometry/tile_grid.py` | `build_ground_truth`, reprojection of tiles (`data/arcgis/reproject.py`), reading native tiles (`data/imagery.py`), the fetch's grid check |
 | Which tiles of San Jose's scheme touch an area, without asking the server | `data/arcgis/imagery_scheme.py` (constants from `geometry/tile_grid.py`) | `build_ground_truth` |
 | NAVD88 -> WGS84 ellipsoidal height | `geometry/vertical.py` | manifest AGL, sim tracks, V4 |
 | Compass bearing (0-360) and axial bearing (0-180) of an ENU direction | `geometry/polyline.py` `bearing_deg`, `axial_bearing_deg` | trajectory heading, reference, feature scoring, N3 Stage B |
@@ -510,7 +510,7 @@ gets a row.
 | Stitching a window's tiles into one image | `segmentation/windows.py` `stitch_tiles` | calibration, labeling page |
 | Window imagery as JPEG; a basemap that zooms to it | `viz/window_imagery.py` | feature map, labeling page |
 | Colors of occlusion states and window statuses; the layer file's name | `viz/occlusion_layer.py` | labeling page, feature map (the name is pinned by a test) |
-| Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
+| Reading imagery pixels; how a tile's file is named, its format, and which file wins | `data/imagery.py` (`read_tile`, `find_tile`, `check_native`) | fetch, splits, training, evaluation, sim, review pages, labeling page (GeoTIFFs only) |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
@@ -618,6 +618,13 @@ class imagery_scheme {
   <<module>>
   +imagery_tile_info(level) TileInfo
   +imagery_tiles_covering(aoi, level) Iterator
+}
+class imagery {
+  <<module>>
+  +find_tile(imagery_dir, stem) Path
+  +read_tile(path) RgbAndTransform
+  +read_stored_tile(imagery_dir, stem) RgbAndTransform
+  +check_native(data) str
 }
 class reproject {
   <<module>>
@@ -736,7 +743,11 @@ GroundTruthBuilder ..> imagery_scheme : tiles of the AOI (owner, in the script)
 tile_grid ..> RasterGrid : returns
 imagery_scheme ..> tile_grid : constants (owner)
 reproject ..> tile_grid : grid of a tile (owner)
-ArcGISTileClient ..> reproject : tile bytes to WGS84
+imagery ..> reproject : native tile to WGS84 (owner)
+imagery ..> tile_grid : where a native tile is (owner)
+ArcGISTileClient ..> imagery : bytes checked and named by, in the fetch script
+train ..> imagery : pixels from (owner)
+splits ..> imagery : whether a tile exists (owner)
 train ..> GroundTruthBuilder : labels from
 train ..> splits : train/val/hold-out tiles
 train ..> Mask2FormerModel : fits
@@ -934,6 +945,7 @@ Sampler ..> WindowSite : in hash order
 Sampler ..> WindowLabel : counts states of
 Sampler ..> RateModel : stopping rule, forecast
 LabelImagery ..> WindowSite : tiles of
+LabelImagery ..> reproject : fetched tiles stored as GeoTIFFs
 LabelingProject *-- LabelStore
 LabelingProject *-- LabelImagery : one per vintage
 LabelingProject --> Sampler : creates
@@ -966,6 +978,7 @@ TrackWriter ..> OrthometricGround : ground under each slice
 frames ..> SliceTruth : renders at true state
 frames ..> Camera : pixel grid
 frames ..> GroundTruthBuilder : ideal labels
+frames ..> imagery : tiles under a footprint (owner)
 frames --> CameraFrameLabel : creates
 SegmentationSource <|.. OracleSource
 SegmentationSource <|.. NoisyOracleSource
