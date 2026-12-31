@@ -1,0 +1,13 @@
+{
+  "fetched_utc": "2026-12-28T23:27:23+00:00",
+  "layer_url": "https://geo.sanjoseca.gov/server/rest/services/OPN/OPN_OpenDataService/MapServer/60",
+  "where": "FEATURECLASS='StreetCenterline'",
+  "bbox": [
+    -121.95112835662154,
+    37.29887164337846,
+    -121.84887164337846,
+    37.361128356621535
+  ],
+  "rows": 5401,
+  "sha256": "7ce3f156a5289ec13d00b9d5e924bcbc6c6f85d6c1204a926de322c9e5c23c3a"
+}

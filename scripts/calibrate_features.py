@@ -98,11 +98,9 @@ from csnav.segmentation.windows import (  # noqa: E402
     blank_uncovered,
     count_seam_breaks,
     crop_origins,
-    fill_seam_gaps,
     iter_window_tiles,
-    paste_nearest,
     select_windows,
-    window_grid,
+    stitch_tiles,
 )
 from csnav.viz.feature_map import (  # noqa: E402
     FeatureMapBuilder,
@@ -248,14 +246,7 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
     tiles = list(iter_window_tiles(window, spec.imagery_dir))  # this window's tiles only (~100 at 6 cm/px)
     if not tiles:
         return None
-    grid = window_grid(window.bounds, [(t.a, t.e) for _, _, t in tiles])
-    image = np.zeros((grid.height, grid.width, 3), dtype=np.uint8)
-    covered = np.zeros(grid.shape, dtype=bool)
-    for _, rgb, transform in tiles:
-        written = paste_nearest(image, grid.transform, rgb, transform)
-        if written is not None:
-            covered[written] = True
-    covered = fill_seam_gaps(covered, image)  # 1 px rounding gaps between tiles; missing tiles stay uncovered
+    grid, image, covered = stitch_tiles(window.bounds, [(rgb, transform) for _, rgb, transform in tiles])
     coverage = float(covered.mean())
     if coverage < cal_cfg.min_window_coverage:
         logger.warning("skipping %s: imagery covers %.1f%% < min_window_coverage %.1f%%",

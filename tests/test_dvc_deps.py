@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 from functools import cache
 from pathlib import Path
 
@@ -41,8 +42,11 @@ OPTIONAL = {
 
 #: Non-Python files under ``src/`` and the module that reads them: a stage using the module depends on them too.
 DATA_FILES = {
+    "src/csnav/viz/feature_map.py": {"src/csnav/viz/static/occlusion_layer.js"},
     "src/csnav/viz/window_selector.py": {"src/csnav/viz/static/window_selector.js"},
     "src/csnav/viz/slice_inspector.py": {f"src/csnav/viz/static/slice_inspector.{e}" for e in ("html", "css", "js")},
+    "src/csnav/viz/occlusion_labeler.py": {"src/csnav/viz/static/occlusion_labeler.css",
+                                           "src/csnav/viz/static/occlusion_labeler.js"},  # fmt: skip
 }
 
 
@@ -147,3 +151,34 @@ def test_the_import_rule_counts_submodules_not_their_package():
     used = _direct(SRC / "csnav" / "segmentation" / "reference.py")
     assert SRC / "csnav" / "geometry" / "shapes.py" in used
     assert SRC / "csnav" / "geometry" / "__init__.py" not in used
+
+
+def _outputs(pipeline, params):
+    """``{path: cached}`` for every output declared in ``dvc.yaml``."""
+    found = {}
+    for stage in pipeline["stages"].values():
+        stage = stage.get("do", stage)
+        for entry in (e for key in ("outs", "metrics", "plots") for e in stage.get(key, [])):
+            path, options = next(iter(entry.items())) if isinstance(entry, dict) else (entry, {})
+            for name in re.findall(r"\$\{([^}]+)\}", path):
+                node = params
+                for part in name.split("."):
+                    node = node.get(part, "x") if isinstance(node, dict) else "x"  # foreach key: any name will do
+                path = path.replace("${" + name + "}", str(node))
+            found[path] = options.get("cache", True)
+    return found
+
+
+def test_git_tracks_exactly_the_outputs_dvc_does_not_cache():
+    """An output in neither git nor the DVC cache is lost on a clone, and its stage runs again."""
+    stages, params = (yaml.safe_load((ROOT / f).read_text(encoding="utf-8")) for f in ("dvc.yaml", "params.yaml"))
+    outputs = _outputs(stages, params)
+    assert sum(not cached for cached in outputs.values()) >= 9
+    run = subprocess.run(["git", "check-ignore", "--no-index", "--stdin"], input="\n".join(outputs),
+                         cwd=ROOT, capture_output=True, text=True)  # fmt: skip
+    assert run.returncode in (0, 1), run.stderr
+    ignored = set(run.stdout.splitlines())
+    lost = sorted(p for p, cached in outputs.items() if not cached and p in ignored)
+    doubled = sorted(p for p, cached in outputs.items() if cached and p not in ignored)
+    assert not lost, f"neither git nor DVC keeps these; let them through in .gitignore: {lost}"
+    assert not doubled, f"DVC caches these; .gitignore should hide them: {doubled}"

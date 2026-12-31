@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import base64
 import html
-import io
 import json
 import math
 from collections import Counter
@@ -61,7 +60,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from branca.element import MacroElement, Template
 from rasterio.features import shapes as rio_shapes
 from rasterio.transform import Affine
 from shapely.geometry import LineString, MultiLineString, Point, mapping
@@ -83,6 +82,7 @@ from csnav.segmentation.features import (
 )
 from csnav.segmentation.reference import ReferenceIntersection, ReferenceRoad, WindowReference
 from csnav.viz.style import INTERSECTION_COLOR, LANDMARK_COLOR, TILE_COLOR
+from csnav.viz.window_imagery import deep_zoom_map, encode_jpeg
 
 #: Width-error colour bands: (upper bound on |measured / recorded - 1|, colour, label).
 WIDTH_ERROR_BANDS: tuple[tuple[float, str, str], ...] = (
@@ -99,9 +99,6 @@ LEG_COLOR = "#00e5ff"
 REFERENCE_COLOR = "#ffe600"  # the true features, from CSJ geometry
 PRED_ROAD_FILL = "#0072B2"
 PRED_INTERSECTION_FILL = "#56B4E9"
-
-#: Deepest map zoom (basemaps are upscaled past their native levels; ~1 cm/px on screen).
-MAX_ZOOM = 24
 
 #: Width ticks drawn per road, evenly spaced over its width samples.
 TICKS_PER_ROAD = 6
@@ -246,6 +243,27 @@ class _ReferenceFeature:
     def to_feature(self) -> dict[str, Any]:
         shared = [("vintages", ", ".join(sorted(self.vintages)))]
         return _feature(self.geometry, _table(self.title, shared + self.rows), **self.style)
+
+
+class _OcclusionLayerLoader(MacroElement):
+    """Loads the hand-labeled occlusion layer if its file is beside the page (`csnav.viz.occlusion_layer`).
+
+    Only the file name is shared with that module: importing it would tie the calibration to the labels.
+    """
+
+    _template = Template(
+        """
+        {% macro script(this, kwargs) %}
+            {{ this.script }}
+            csnavLoadOcclusionLayer({{ this._parent.get_name() }}, "occlusion_layer.js");
+        {% endmacro %}
+        """
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._name = "OcclusionLayerLoader"
+        self.script = (Path(__file__).parent / "static" / "occlusion_layer.js").read_text(encoding="utf-8")
 
 
 class FeatureMapBuilder:
@@ -587,13 +605,7 @@ class FeatureMapBuilder:
         return out
 
     def _jpeg(self, image: np.ndarray) -> str:
-        img = Image.fromarray(np.ascontiguousarray(image[..., :3]).astype(np.uint8))
-        scale = min(1.0, self.imagery_px / max(img.size))
-        if scale < 1.0:
-            img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.BILINEAR)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=80)
-        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        return "data:image/jpeg;base64," + base64.b64encode(encode_jpeg(image, self.imagery_px)).decode("ascii")
 
     # ------------------------------------------------------------------ render
 
@@ -604,16 +616,8 @@ class FeatureMapBuilder:
         folium = _folium()
         from folium.plugins import GroupedLayerControl
 
-        from csnav.viz.map_view import base_map
-
         xmin, ymin, xmax, ymax = self._bounds
-        fmap = base_map(((ymin + ymax) / 2, (xmin + xmax) / 2), zoom=18, include_imagery=True)
-        # Native imagery is ~6 cm/px: allow zooming past the basemaps' native levels (upscaled).
-        fmap.options["max_zoom"] = MAX_ZOOM
-        for child in fmap._children.values():
-            if isinstance(child, folium.TileLayer):
-                child.options["max_native_zoom"] = child.options.get("max_native_zoom") or child.options.get("max_zoom", 18)
-                child.options["max_zoom"] = MAX_ZOOM
+        fmap = deep_zoom_map(((ymin + ymax) / 2, (xmin + xmax) / 2), zoom=18)
         # Fixed stacking, whatever order layers are toggled in (Leaflet re-adds a toggled layer on top):
         # imagery < masks < footprints < reference widths and junctions < Stage A features (default
         # overlay pane, z 400) < reference centerlines. The junction circles stay below Stage A so
@@ -664,6 +668,7 @@ class FeatureMapBuilder:
         GroupedLayerControl(groups=groups, exclusive_groups=False, collapsed=False, position="topright").add_to(fmap)
         fmap.get_root().html.add_child(folium.Element(self._legend(title)))
         fmap.fit_bounds([[ymin, xmin], [ymax, xmax]])
+        fmap.add_child(_OcclusionLayerLoader())
         return fmap
 
     @staticmethod

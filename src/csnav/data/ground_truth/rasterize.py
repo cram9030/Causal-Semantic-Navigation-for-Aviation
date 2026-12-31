@@ -401,9 +401,7 @@ class GroundTruthBuilder:
         """
         bounds = tile.bounds
         tile_box = box(bounds.xmin, bounds.ymin, bounds.xmax, bounds.ymax)
-        frame = LocalFrame(
-            origin_lat=(bounds.ymin + bounds.ymax) / 2.0, origin_lon=(bounds.xmin + bounds.xmax) / 2.0
-        )
+        frame = LocalFrame.centered_on((bounds.xmin, bounds.ymin, bounds.xmax, bounds.ymax))
         tile_box_enu = shapes.to_enu(tile_box, frame)
         label_shapes = self.build_shapes_enu(streets, frame, tile_box_enu, street_intersections)
 

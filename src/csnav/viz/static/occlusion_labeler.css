@@ -1,0 +1,59 @@
+.folium-map { position: absolute !important; left: 400px !important; right: 0; top: 0; bottom: 0; width: auto !important; }
+#ol-panel {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 400px; box-sizing: border-box; overflow-y: auto;
+  padding: 12px 14px; background: #fff; color: #222; border-right: 1px solid #bbb;
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#ol-panel h1 { font-size: 17px; margin: 0 0 6px; font-weight: 650; }
+#ol-panel h2 { font-size: 13px; margin: 16px 0 5px; font-weight: 650; }
+#ol-panel p { margin: 4px 0; }
+#ol-panel button, #ol-panel select, #ol-panel input, #ol-panel textarea { font: inherit; }
+#ol-panel button {
+  padding: 4px 10px; border: 1px solid #888; border-radius: 4px; background: #f6f6f6; color: #222; cursor: pointer;
+}
+#ol-panel button:hover:not(:disabled) { background: #e9e9e9; }
+#ol-panel button:disabled { opacity: .45; cursor: default; }
+#ol-panel button.ol-main { background: #0b5cad; border-color: #0b5cad; color: #fff; }
+#ol-panel button.ol-main:hover:not(:disabled) { background: #094b8d; }
+#ol-panel button.ol-on { background: #d9e8f7; border-color: #0b5cad; }
+#ol-panel :focus-visible { outline: 2px solid #0b5cad; outline-offset: 1px; }
+#ol-panel label { cursor: pointer; }
+.ol-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.ol-dim { color: #5c5c5c; }
+.ol-vintage { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.ol-warn { background: #fff3d6; border: 1px solid #d9a520; border-radius: 4px; padding: 6px 8px; margin: 6px 0; }
+.ol-error { background: #fde4e1; border: 1px solid #c0392b; border-radius: 4px; padding: 6px 8px; margin: 6px 0; }
+.ol-group { border-top: 1px solid #ddd; padding: 5px 0; }
+.ol-grouphead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.ol-group table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ol-group td { padding: 0 4px 0 0; }
+.ol-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; border: 1px solid #555; }
+.ol-item { border: 1px solid #ddd; border-radius: 4px; margin: 4px 0; padding: 5px 7px; }
+.ol-item.ol-picked { border-color: #0089a0; box-shadow: 0 0 0 1px #0089a0; }
+.ol-item.ol-uncounted { background: #f5f5f5; }
+.ol-itemhead {
+  display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
+  border: 0 !important; background: none !important; padding: 0 !important;
+}
+.ol-share { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+.ol-item textarea { width: 100%; box-sizing: border-box; height: 42px; margin-top: 4px; }
+.ol-item input[type=number] { width: 76px; }
+.ol-keys { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; }
+.ol-keys kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: #eee; color: #222; border-radius: 3px; padding: 0 4px;
+  align-self: start; justify-self: start; } /* color: the basemap page's Bootstrap makes keys white */
+.ol-map { margin-top: 3px; }
+.ol-map.ol-off { font-weight: 600; }
+.ol-groups { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+.ol-groups th, .ol-groups td { text-align: left; vertical-align: top; padding: 2px 6px 2px 0; border-bottom: 1px solid #ddd; }
+.ol-vertex, .ol-middle { border-radius: 50%; box-sizing: border-box; background: #fff; border: 2px solid #7b1fa2; }
+.ol-middle { opacity: .65; }
+.ol-shift { box-sizing: border-box; border-radius: 50%; background: #00e5ff; border: 3px solid #111; cursor: move; }
+.ol-badge {
+  display: flex; align-items: center; justify-content: center; width: max-content; padding: 0 6px; transform: translate(-50%, -50%);
+  font: 600 12px/18px system-ui, sans-serif; color: #111; background: #fff; border: 1px solid #111; border-radius: 9px;
+}
+.ol-badge.ol-next { background: #0b5cad; color: #fff; border-color: #fff; }
+.ol-banner {
+  background: rgba(17, 17, 17, .85); color: #fff; padding: 4px 12px; border-radius: 4px; font: 600 16px system-ui, sans-serif;
+}
+.ol-drawing .leaflet-interactive, .ol-drawing.leaflet-container { cursor: crosshair !important; }

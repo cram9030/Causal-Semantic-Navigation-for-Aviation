@@ -45,9 +45,8 @@ SCHEMA_VERSION = 1
 
 def tile_area_m2(bounds: tuple[float, float, float, float]) -> float:
     """Ground area (m^2) of a WGS84 ``(min_lon, min_lat, max_lon, max_lat)`` box, via a local ENU frame at its centre."""
-    xmin, ymin, xmax, ymax = bounds
-    frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
-    return float(to_enu(box(xmin, ymin, xmax, ymax), frame).area)
+    frame = LocalFrame.centered_on(bounds)
+    return float(to_enu(box(*bounds), frame).area)
 
 
 def _hist_index(values: float, bins: int) -> int:

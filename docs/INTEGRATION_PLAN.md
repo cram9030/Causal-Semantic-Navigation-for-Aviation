@@ -150,7 +150,7 @@ These manifests are consumed both by the ground-truth builder (to scope which im
   block split; priors are fitted on hold-out-vintage x spatial-test tiles.)
 
 **Phase 3 — Slice-local SCM** *(in progress)*
-- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`)
+- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`); a tool for hand-labeling how often roads are occluded (`csnav.occlusion_labels`, `docs/occlusion_labeling.md`)
 - *Next:* encode the per-slice DAG (§3.4) in DoWhy-GCM and fit N4's mechanisms
 - *Then:* N5 localization and integrity; the filter loop that chains slices via `x(t-1) → x(t)`
 
@@ -195,6 +195,16 @@ src/csnav/
 │   ├── reference.py           # true features from CSJ geometry: the yardstick
 │   ├── feature_errors.py      # Stage A on true and predicted masks, against the reference
 │   └── feature_calibration.py # width records and summary
+├── occlusion_labels/          # hand-labeled road occlusion: evaluation data only (docs/occlusion_labeling.md)
+│   ├── config.py              # settings, width classes, states
+│   ├── rows.py                # the CSJ rows and junctions a window shows, outlines, covered share
+│   ├── statistics.py          # rates per group, stopping rule, forecast (numbers only)
+│   ├── storage.py             # one JSON file per window and vintage, replaced atomically
+│   ├── sampler.py             # which windows count, which comes next
+│   ├── tiles.py               # a window's imagery: reused, or fetched into the tool's own directory
+│   ├── project.py             # the above, set up from params.yaml; what changed under a label
+│   ├── summary.py             # rates per vintage and pooled, precision, agreement (stage summarize_occlusion)
+│   └── server.py              # the labeling page's local JSON API (page: viz/occlusion_labeler.py)
 ├── sim/                       # offline only: true tracks, camera frames, segmentation sources, scoring of solved slices
 ├── scene_graph/
 │   ├── predict.py             # N1
@@ -211,7 +221,10 @@ src/csnav/
 │   ├── fit_gcm.py             # planned: DoWhy-GCM fits of Mechanisms
 │   └── filter_loop.py         # planned: chains slices
 ├── viz/                       # folium maps, Plotly figures, reports
-│   └── slice_inspector.py     # error distributions and each slice's filled-in diagram (page in static/)
+│   ├── slice_inspector.py     # error distributions and each slice's filled-in diagram (page in static/)
+│   ├── window_imagery.py      # window imagery as JPEG, a basemap that zooms to it
+│   ├── occlusion_labeler.py   # the occlusion labeling page
+│   └── occlusion_layer.py     # finished labels as a layer of the V5 feature map
 ├── baseline_slam/             # planned (Phase 4)
 └── eval/                      # planned (Phase 4)
 ```
@@ -222,7 +235,8 @@ src/csnav/
 1. Dependencies point one way: `geometry` <- `data` / `trajectory` <-
    `segmentation` <- `scene_graph` <- `causal_model` <- `eval`. `viz` and
    `scripts` sit on top, and nothing below imports them.
-2. `sim`, `segmentation.reference` and `segmentation.feature_errors` know the
+2. `occlusion_labels` sits above `segmentation`, which therefore cannot import it: hand labels never
+   reach training. It, `sim`, `segmentation.reference` and `segmentation.feature_errors` know the
    truth. The runtime path (`scene_graph`, `causal_model`) never imports them.
    `sim` may import the runtime path, so it sits above `causal_model`: simulated predictions come from the real
    N1, not a copy of it.
@@ -472,6 +486,7 @@ gets a row.
 | Rule | Owner | Used by |
 |---|---|---|
 | WGS84 <-> local ENU, for points and whole geometries | `geometry/local_frame.py`, `geometry/shapes.py` | everything metric |
+| Origin of a tile's or window's ENU frame: the midpoint of its WGS84 bounds | `geometry/local_frame.py` `LocalFrame.centered_on` | labels and their street query, calibration windows and reference, tile area for false-positive rates, occlusion labeling windows |
 | Camera pixel <-> ground, GSD, footprint | `geometry/camera.py`, `geometry/fov.py` | manifest, sim frames, N3 Stage B |
 | Raster pixel <-> ENU | `geometry/raster.py` | labels, calibration, review pages |
 | NAVD88 -> WGS84 ellipsoidal height | `geometry/vertical.py` | manifest AGL, sim tracks, V4 |
@@ -482,6 +497,13 @@ gets a row.
 | The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
 | Which true object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5; sim sources use only the first so far |
+| Which blocks carry a held-out window, their order and ring | `segmentation/windows.py` (`is_window_block`, `window_rank`, `check_margin`) | calibration windows (`select_windows`), occlusion labeling (`windows_in_aoi`) |
+| Which CSJ rows and junctions a window shows, their outline and covered share; width class; state cut-offs | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
+| Whether a labeled row or junction counts, and why not | `occlusion_labels/sampler.py` `not_counted_because` | group samples, labeling page, feature-map layer |
+| The tile service of a vintage; what a blank tile is | `occlusion_labels/tiles.py` (`vintage_client`, `is_blank`) | labeling downloads, `scripts/count_occlusion_groups.py` |
+| Stitching a window's tiles into one image | `segmentation/windows.py` `stitch_tiles` | calibration, labeling page |
+| Window imagery as JPEG; a basemap that zooms to it | `viz/window_imagery.py` | feature map, labeling page |
+| Colors of occlusion states and window statuses; the layer file's name | `viz/occlusion_layer.py` | labeling page, feature map (the name is pinned by a test) |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
@@ -567,6 +589,7 @@ class Junction {
 class LocalFrame {
   +float origin_lat
   +float origin_lon
+  +centered_on(bounds) LocalFrame
   +to_enu(lat, lon, height) Point
   +to_wgs84(x, y, up) LatLon
 }
@@ -670,12 +693,13 @@ street_topology --> Junction : creates
 GroundTruthBuilder ..> StreetRules : same settings (copy, tested)
 ManifestBuilder --> ManifestBundle : creates
 Camera ..> LocalFrame : ENU positions
-GroundTruthBuilder ..> LocalFrame : uses
+GroundTruthBuilder ..> LocalFrame : origin at tile midpoint (owner)
 train ..> GroundTruthBuilder : labels from
 train ..> splits : train/val/hold-out tiles
 train ..> Mask2FormerModel : fits
 Mask2FormerModel --> PanopticResult : produces
 ConfusionMatrix ..> PanopticResult : scored against labels
+ConfusionMatrix ..> LocalFrame : tile area, origin at tile midpoint (owner)
 ConfusionMatrix --> NoisePriors : posteriors + CIs
 ```
 
@@ -714,6 +738,65 @@ class CalibrationWindow {
   +str vintage
   +Tuple block
   +List tiles
+}
+class WindowSite {
+  +Tuple block
+  +Tuple bounds
+  +float rank
+}
+class occlusion_rows {
+  <<module>>
+  +window_rows(streets, bounds, rules) WindowRows
+  +row_outline(found, row, shift_m, width_m) Polygon
+  +covered_share(outline, covering) float
+}
+class WindowLabel {
+  +str vintage
+  +Tuple block
+  +List polygons
+  +List rows
+  +List junctions
+  +str status
+  +states(cutoffs) States
+}
+class LabelStore {
+  +load(vintage, block) WindowLabel
+  +save(label)
+}
+class RateModel {
+  +posterior(counts) RatePosterior
+  +is_done(posterior) bool
+}
+class Sampler {
+  +progress(unavailable) List~GroupProgress~
+  +needed(progress, unavailable) List
+}
+class LabelingProject {
+  +load(params_path) LabelingProject
+  +sampler() Sampler
+  +labeled(vintage, block, repeat) LabeledWindow
+  +repeat_pairs(vintage) List
+  +fresh_label(vintage, block) WindowLabel
+  +changes(label) List
+}
+class occlusion_summary {
+  <<module>>
+  +summarize(project) dict
+}
+class LabelingApp {
+  +overview() dict
+  +window(vintage, block, repeat) dict
+  +save(body) dict
+  +download(windows) dict
+}
+class LabelImagery {
+  +window(site) WindowTiles
+  +fetch(client, site) int
+}
+class WindowRows {
+  +List rows
+  +List junctions
+  +List whole_junctions
 }
 class WindowGroundTruth {
   +label(window, grid, level) PanopticLabel
@@ -777,10 +860,28 @@ class Mask2FormerSource
 FrameObservation "1" *-- "*" RoadObservation
 FrameObservation "1" *-- "*" IntersectionObservation
 features --> FrameObservation : creates
+occlusion_rows ..> WindowSite : over the bounds of
+occlusion_rows ..> street_topology : junction circles (owner)
+occlusion_rows ..> LocalFrame : origin at window midpoint (owner)
+occlusion_rows --> WindowRows : creates
+WindowLabel ..> occlusion_rows : covered shares (owner)
+LabelStore --> WindowLabel : reads and writes
+Sampler ..> WindowSite : in hash order
+Sampler ..> WindowLabel : counts states of
+Sampler ..> RateModel : stopping rule, forecast
+LabelImagery ..> WindowSite : tiles of
+LabelingProject *-- LabelStore
+LabelingProject *-- LabelImagery : one per vintage
+LabelingProject --> Sampler : creates
+LabelingApp --> LabelingProject : serves to the page
+occlusion_summary ..> LabelingProject : reads finished labels
+occlusion_summary ..> Sampler : each group's sample
 WindowGroundTruth ..> CalibrationWindow : labels
 WindowGroundTruth ..> GroundTruthBuilder : rasterizes with
 WindowGroundTruth --> WindowReference : CSJ geometry
 WindowReference ..> street_topology : true legs (owner)
+WindowReference ..> LocalFrame : origin at window midpoint (owner)
+WindowGroundTruth ..> LocalFrame : street query pad, origin at window midpoint (owner)
 StitchedPrediction ..> PanopticResult : joins tiles of
 OverlapPrediction ..> PanopticResult : votes over crops of
 features ..> OverlapPrediction : predicted mask

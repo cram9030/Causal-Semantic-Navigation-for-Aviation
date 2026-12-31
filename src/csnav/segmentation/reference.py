@@ -197,8 +197,7 @@ def build_reference(
     ``streets`` must be the candidates the label was rasterized from, in the
     same order, and ``builder`` the same builder: instance ids then match.
     """
-    xmin, ymin, xmax, ymax = bounds
-    frame = LocalFrame(origin_lat=(ymin + ymax) / 2.0, origin_lon=(xmin + xmax) / 2.0)
+    frame = LocalFrame.centered_on(bounds)
     window = shapes.to_enu(box(*bounds), frame)
     label_shapes = builder.build_shapes_enu(streets, frame, window)
     lines = {_segment_id(s, i): shapes.to_enu(segment_geometry(s), frame) for i, s in enumerate(streets)}

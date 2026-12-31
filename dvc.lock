@@ -36,8 +36,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -332,8 +332,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -430,8 +430,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -463,8 +463,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -475,8 +475,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -560,8 +560,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -647,8 +647,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -741,8 +741,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -774,8 +774,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -786,8 +786,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -844,8 +844,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -877,8 +877,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -889,8 +889,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -947,8 +947,8 @@ stages:
       nfiles: 224
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -980,8 +980,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -992,8 +992,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1050,8 +1050,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1083,8 +1083,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1095,8 +1095,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1153,8 +1153,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1186,8 +1186,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1198,8 +1198,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1256,8 +1256,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1289,8 +1289,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1301,8 +1301,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1359,8 +1359,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1392,8 +1392,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1404,8 +1404,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1462,8 +1462,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1495,8 +1495,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1507,8 +1507,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1565,8 +1565,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1598,8 +1598,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1610,8 +1610,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1668,8 +1668,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1701,8 +1701,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1713,8 +1713,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1771,8 +1771,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1804,8 +1804,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1816,8 +1816,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1874,8 +1874,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -1907,8 +1907,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -1919,8 +1919,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -1977,8 +1977,8 @@ stages:
       nfiles: 3068
     - path: scripts/build_ground_truth.py
       hash: md5
-      md5: 93c61c9c7f4c96649734181df88153cc
-      size: 12151
+      md5: da8db6b1392460d2938d22466dbd9816
+      size: 12103
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -2010,8 +2010,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/geometry/camera.py
       hash: md5
       md5: 876548ccadbe0e5252e31bd644d59a28
@@ -2022,8 +2022,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2107,8 +2107,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2187,8 +2187,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2267,8 +2267,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2347,8 +2347,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2427,8 +2427,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2507,8 +2507,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2587,8 +2587,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2667,8 +2667,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2747,8 +2747,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2827,8 +2827,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2907,8 +2907,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -2987,8 +2987,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3067,8 +3067,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3280,8 +3280,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3408,8 +3408,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3536,8 +3536,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3664,8 +3664,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3792,8 +3792,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -3920,8 +3920,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4048,8 +4048,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4176,8 +4176,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4304,8 +4304,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4432,8 +4432,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4560,8 +4560,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4688,8 +4688,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4816,8 +4816,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4947,8 +4947,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -4967,8 +4967,8 @@ stages:
       size: 9424
     - path: src/csnav/segmentation/confusion_matrix.py
       hash: md5
-      md5: 597cebf67c068915d746de88cbb8149d
-      size: 10643
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
     - path: src/csnav/segmentation/dataset.py
       hash: md5
       md5: dc3f09e558c649b1c40a1fff41df9774
@@ -5155,8 +5155,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -5175,8 +5175,8 @@ stages:
       size: 9424
     - path: src/csnav/segmentation/confusion_matrix.py
       hash: md5
-      md5: 597cebf67c068915d746de88cbb8149d
-      size: 10643
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
     - path: src/csnav/segmentation/dataset.py
       hash: md5
       md5: dc3f09e558c649b1c40a1fff41df9774
@@ -5289,8 +5289,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -5309,8 +5309,8 @@ stages:
       size: 9424
     - path: src/csnav/segmentation/confusion_matrix.py
       hash: md5
-      md5: 597cebf67c068915d746de88cbb8149d
-      size: 10643
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
     - path: src/csnav/segmentation/metrics.py
       hash: md5
       md5: a917f3804a4832e0d454cfc65f09c8bf
@@ -5450,8 +5450,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -5470,8 +5470,8 @@ stages:
       size: 9424
     - path: src/csnav/segmentation/confusion_matrix.py
       hash: md5
-      md5: 597cebf67c068915d746de88cbb8149d
-      size: 10643
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
     - path: src/csnav/segmentation/dataset.py
       hash: md5
       md5: dc3f09e558c649b1c40a1fff41df9774
@@ -5590,8 +5590,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -5690,8 +5690,8 @@ stages:
       size: 189931751
     - path: scripts/calibrate_features.py
       hash: md5
-      md5: 7a824432694257149857ab7481b9784d
-      size: 13577
+      md5: 47d67a7dca5a3a1ca78cc5cab079a107
+      size: 13172
       isexec: true
     - path: src/csnav/data/arcgis/intersections.py
       hash: md5
@@ -5723,8 +5723,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/data/imagery.py
       hash: md5
       md5: 758f91522a67967c0b8b5abbc7bcdc45
@@ -5747,8 +5747,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -5771,8 +5771,8 @@ stages:
       size: 9424
     - path: src/csnav/segmentation/confusion_matrix.py
       hash: md5
-      md5: 597cebf67c068915d746de88cbb8149d
-      size: 10643
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
     - path: src/csnav/segmentation/dataset.py
       hash: md5
       md5: dc3f09e558c649b1c40a1fff41df9774
@@ -5803,16 +5803,16 @@ stages:
       size: 11464
     - path: src/csnav/segmentation/reference.py
       hash: md5
-      md5: 9bf9d334f4074e31499d18ce801b5216
-      size: 11240
+      md5: 091461c6ee79ac97096f87bc2362d83c
+      size: 11160
     - path: src/csnav/segmentation/splits.py
       hash: md5
       md5: 694aa5869982372e80d4a0e0f459135e
       size: 20087
     - path: src/csnav/segmentation/windows.py
       hash: md5
-      md5: 95861db5893755d455ee5c04ff913302
-      size: 27015
+      md5: 850ed28c575491e28697530d9c5f29c5
+      size: 30449
     - path: src/csnav/trajectory/config.py
       hash: md5
       md5: 04a124b2755a0ce8b185b636e3c33775
@@ -5843,8 +5843,8 @@ stages:
       size: 2326
     - path: src/csnav/viz/feature_map.py
       hash: md5
-      md5: d655a70da6ed0859faaf2a49ccec5676
-      size: 39007
+      md5: 75b00d078da4566c88c47b587afa6256
+      size: 38931
     - path: src/csnav/viz/feature_view.py
       hash: md5
       md5: 7031ee73f60cb852915aadc75a365db1
@@ -5857,6 +5857,10 @@ stages:
       hash: md5
       md5: 4ebc414de0cd3631f5a24c9a9b2630aa
       size: 32522
+    - path: src/csnav/viz/static/occlusion_layer.js
+      hash: md5
+      md5: 9dc1bc560637ca93c74998d32f456b8c
+      size: 2240
     - path: src/csnav/viz/static/window_selector.js
       hash: md5
       md5: 4f482a6c3efc0d100ce07e6f354b9215
@@ -5865,6 +5869,10 @@ stages:
       hash: md5
       md5: 055f7210de0a31317853f399688c9336
       size: 2716
+    - path: src/csnav/viz/window_imagery.py
+      hash: md5
+      md5: 728d6ea641c272c432d7744430944db2
+      size: 1604
     - path: src/csnav/viz/window_selector.py
       hash: md5
       md5: d1cec539978f89458ea257900454d3d1
@@ -5990,8 +5998,8 @@ stages:
     outs:
     - path: out/phase3/features/feature_map.html
       hash: md5
-      md5: 7b9f2256826073cf01df4775e4770455
-      size: 118925288
+      md5: be4793b6dbe9e0d8a52cca2d1879bf02
+      size: 118927652
     - path: out/phase3/features/intersection_errors.csv
       hash: md5
       md5: 032a6a5b8c7aa930ac59bd369480a9f2
@@ -6002,7 +6010,7 @@ stages:
       size: 181338
     - path: out/phase3/features/width_calibration.html
       hash: md5
-      md5: b120d47da58f0d7e2d450787271883e1
+      md5: 9b023d2342d85505f66f447ece210636
       size: 4496504
     - path: out/phase3/features/width_records.csv
       hash: md5
@@ -6079,8 +6087,8 @@ stages:
       size: 2955
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -6212,8 +6220,8 @@ stages:
       size: 12479
     - path: src/csnav/data/ground_truth/rasterize.py
       hash: md5
-      md5: 118ea0b1c04a3b71eb4391436a0456ab
-      size: 28988
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
     - path: src/csnav/data/imagery.py
       hash: md5
       md5: 758f91522a67967c0b8b5abbc7bcdc45
@@ -6244,8 +6252,8 @@ stages:
       size: 1457
     - path: src/csnav/geometry/local_frame.py
       hash: md5
-      md5: e6c55ce40120c22eefdd6e008a3a62a5
-      size: 2828
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
     - path: src/csnav/geometry/polyline.py
       hash: md5
       md5: 1a153511666d7dd232d2fdb5a6364de0
@@ -6280,8 +6288,8 @@ stages:
       size: 7860
     - path: src/csnav/segmentation/confusion_matrix.py
       hash: md5
-      md5: 597cebf67c068915d746de88cbb8149d
-      size: 10643
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
     - path: src/csnav/segmentation/features.py
       hash: md5
       md5: afe1425ff91e26161c11e0d3d51898f7
@@ -6413,3 +6421,314 @@ stages:
       hash: md5
       md5: 93737eb148ec84fb07db86dc6e195855
       size: 713
+  summarize_occlusion:
+    cmd: python scripts/summarize_occlusion.py --params params.yaml --out-dir 
+      out/phase3/features
+    deps:
+    - path: annotations/occlusion
+      hash: md5
+      md5: e19fd273db684da31ca83f69b04814ae.dir
+      size: 2268411
+      nfiles: 152
+    - path: scripts/summarize_occlusion.py
+      hash: md5
+      md5: 81b72c9778981a58bb9bde436ddfc55e
+      size: 3060
+    - path: src/csnav/data/arcgis/catalog.py
+      hash: md5
+      md5: 38b270a43d7300cd374364b539541ec7
+      size: 10253
+    - path: src/csnav/data/arcgis/client.py
+      hash: md5
+      md5: 6e4379daa90706a44f5637fb1edeacf0
+      size: 13052
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/data/street_topology.py
+      hash: md5
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/raster.py
+      hash: md5
+      md5: 10b20baaf94237b6946e86a0bfa39a0c
+      size: 2829
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/occlusion_labels/config.py
+      hash: md5
+      md5: 6c2f4a72369d92fc3074ae3c93b175c0
+      size: 5374
+    - path: src/csnav/occlusion_labels/project.py
+      hash: md5
+      md5: f37722500f88b06af7756755a93a50e2
+      size: 7025
+    - path: src/csnav/occlusion_labels/rows.py
+      hash: md5
+      md5: e8a76c7374534302cda67c38305afa42
+      size: 8972
+    - path: src/csnav/occlusion_labels/sampler.py
+      hash: md5
+      md5: 463912b43e0fe755b66ac2140a4db977
+      size: 12785
+    - path: src/csnav/occlusion_labels/statistics.py
+      hash: md5
+      md5: 198cf34e99b79b70a95439b9824adbf4
+      size: 10274
+    - path: src/csnav/occlusion_labels/storage.py
+      hash: md5
+      md5: a2ff8c9617db8115178802c80fb0a2f1
+      size: 16040
+    - path: src/csnav/occlusion_labels/summary.py
+      hash: md5
+      md5: e085e6649eb6120bd5a32a952034816d
+      size: 4780
+    - path: src/csnav/occlusion_labels/tiles.py
+      hash: md5
+      md5: 791fdf5e474398f592e393d4ba89fbc7
+      size: 5633
+    - path: src/csnav/segmentation/config.py
+      hash: md5
+      md5: 9bbd6421e64d43f5fc034ed050b39b6d
+      size: 9424
+    - path: src/csnav/segmentation/reference.py
+      hash: md5
+      md5: 091461c6ee79ac97096f87bc2362d83c
+      size: 11160
+    - path: src/csnav/segmentation/splits.py
+      hash: md5
+      md5: 694aa5869982372e80d4a0e0f459135e
+      size: 20087
+    - path: src/csnav/segmentation/windows.py
+      hash: md5
+      md5: 850ed28c575491e28697530d9c5f29c5
+      size: 30449
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    - path: src/csnav/viz/occlusion_layer.py
+      hash: md5
+      md5: 23c283c9213997040eb2cac2d6084c7c
+      size: 4524
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
+    params:
+      params.yaml:
+        ground_truth:
+          vintages:
+            current:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2025
+            v2001:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2001
+            v2006:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2006
+            v2011:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2011
+            v2016:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2016
+            v2017:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2017
+            v2018:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2018
+            v2019:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2019
+            v2020:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2020
+            v2021:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2021
+            v2022:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2022
+            v2023:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2023
+            v2024:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2024
+            v2026:
+              imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+              streets_geojson: data/raw/csj_streets/aoi.geojson
+              year: 2026
+          default_width_m: 6.0
+          intersection_radius_m: 3.0
+          intersection_snap_m: 2.0
+          output_dir: data/ground_truth
+          viz_output_dir: out/viz_ground_truth
+          viz_sample: 500
+          check_report: ground_truth_check_report.json
+        occlusion_labels:
+          aoi:
+            min_lon: -121.95
+            min_lat: 37.3
+            max_lon: -121.85
+            max_lat: 37.36
+          streets: data/occlusion_labels/streets.geojson
+          window_margin_cells: 1
+          seed: 0
+          min_visible_m: 10.0
+          width_class_edges_m:
+          - 12.5
+          - 18.5
+          state_cutoffs:
+          - 0.15
+          - 0.75
+          labels_dir: annotations/occlusion
+          imagery_dir: data/occlusion_labels/imagery
+          min_window_coverage: 0.98
+          tile_estimate_kb: 90
+          fetch_batch_windows: 10
+          repeat_share: 0.05
+          repeat_after_windows: 10
+          precision:
+            target_half_width: 0.1
+            ci: 0.9
+            min_windows: 8
+            min_rows_per_state:
+            prior_alpha: 1.0
+            rho_prior:
+            - 1.0
+            - 3.0
+            unsure_warn_share: 0.1
+        segmentation.holdout_vintages:
+        - v2026
+        - v2016
+        segmentation.split:
+          block_tiles: 8
+          buffer_tiles: 1
+          fractions:
+          - 0.7
+          - 0.15
+          - 0.15
+          seed: 0
+          canonical_level: 21
+          min_intersections: 10
+        segmentation.train_vintages:
+        - v2001
+        - v2006
+        - v2017
+        - v2018
+        - v2019
+        - v2020
+        - v2021
+        - v2022
+        - v2023
+        - v2024
+        - current
+    outs:
+    - path: out/phase3/features/occlusion_layer.js
+      hash: md5
+      md5: 50c7bb96f199261bbb48cece577395f9
+      size: 3516492
+    - path: out/phase3/features/occlusion_summary.json
+      hash: md5
+      md5: dbb0c3dbe66a4e053f1afd2716f86e37
+      size: 12645
