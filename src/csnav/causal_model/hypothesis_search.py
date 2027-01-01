@@ -112,7 +112,7 @@ def search(p: SliceProblem) -> list[PartialSet]:
         beam = sorted(grown, key=lambda b: -b.score)[: p.config.beam_width]
 
     nodes, weights = p.nodes
-    row_length = p.sample_weight.sum(axis=0)
+    row_length = p.row_length
     mean_rate = p.state_prior @ p.rates
     for i, det in enumerate(p.dets):
         near = norm.pdf(p.row_distance(i, nodes), 0.0, mech.piece_sigma_m) if p.roads else np.zeros((len(nodes), 0))

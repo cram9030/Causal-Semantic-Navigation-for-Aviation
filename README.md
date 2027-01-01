@@ -209,6 +209,7 @@ AOI's measured per-tile sizes):
 | `predict_flight_masks` | Run the segmenter over the ground the simulated flights see. Best on a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §6 |
 | `solve_slices` | Solve the simulated slices with the causal model; writes the slice inspector. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §6 |
 | `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
+| `check_causal_solvers` | Time, memory and agreement of the causal solvers on the fullest slice (needs `--extra scm`). | [`docs/phase3_scm_plan.md`](docs/phase3_scm_plan.md) §5 |
 | `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 
 ### Why `dvc repro` doesn't go stale the way a manual script sequence can

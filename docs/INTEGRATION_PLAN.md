@@ -11,7 +11,7 @@
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). **The N4 solver is not a structural causal model:** it does not use the graph, and has no interventions or counterfactuals. A causal model built from a graph file now solves a toy slice, through ChiRho and bnlearn. Next: the go/no-go check on real slices (`docs/phase3_scm_plan.md`), then N5 as a factor graph. Not started: mechanism fits and the integrity flag |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). **The N4 solver is not a structural causal model:** it does not use the graph, and has no interventions or counterfactuals. A causal model built from a graph file now solves real slices, through ChiRho and bnlearn, and matches a brute-force sum. Next: stage B of its go/no-go check (`docs/phase3_scm_plan.md` §5), then N5 as a factor graph. Not started: mechanism fits and the integrity flag |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -551,6 +551,7 @@ gets a row.
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
 | Which kinds of node and edge a solved causal model has | `configs/slice_graphs/*.yaml`, read by `causal_model/scm/model.py` `GraphSpec` | causal solvers, toy script |
 | Which causes each mechanism can use (must equal `base.yaml`, tested) | `causal_model/scm/slice_model.py` `CAUSES` | `build` |
+| How much of a CSJ row is in view | `causal_model/slice_problem.py` `SliceProblem.visible_length` | every slice solver |
 | How far the map may be wrong about where a landmark is | `configs/slice_graphs/base.yaml` `map_sigma_m` | `SliceModel`; taken out of the measurement noise there |
 | The names of the solvers, and which settings each takes | `causal_model/solvers.py` `SOLVERS`, `make_solver` | toy script |
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
@@ -558,7 +559,7 @@ gets a row.
 | Running the segmenter over the ground a flight sees; that its imagery is held out | `sim/flight_prediction.py` `GroundSegmenter`, `holdout_vintage` | `predict_flight_masks` |
 | Which simulated slices are used | `sim/flight_masks.py` `SliceSelection` | `predict_flight_masks`, `solve_slices`, `visualize_slices` |
 | The simulated scenario (with its tube radius) and the ground under it, from ``params.yaml`` | `sim/setup.py` `sim_scenario`, `dem_ground` | `simulate_flights`, `build_sim_manifests`, `solve_slices`, `visualize_slices` |
-| Streets, manifests, labels, imagery and masks behind a slice; the slice scripts' settings | `sim/slice_inputs.py` `SliceInputs`, `SliceSettings` | `solve_slices`, `visualize_slices` |
+| Streets, manifests, labels, imagery and masks behind a slice; the slice scripts' settings | `sim/slice_inputs.py` `SliceInputs`, `SliceSettings` | `solve_slices`, `visualize_slices`, `check_causal_solvers` |
 | The camera's view of a stored slice; the true pose | `sim/rendering.py` `render_slice`, `true_pose` | `solve_slices`, `visualize_slices`, scoring |
 | Which prediction shows a true road, or is a piece of it | `segmentation/feature_errors.py` `match_predictions` | `calibrate_features`, `measure_noise`, `SavedMasks` |
 | Where a ground point lies if the state is off by ``delta`` | `causal_model/localization.py` `true_ground` | solver, trace |

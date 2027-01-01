@@ -549,6 +549,7 @@ causal_model:
   output:
     features_dir: out/phase3/features
     slices_dir: out/phase3/slices
+    causal_check_dir: out/phase3/causal_check  # the go/no-go check of the causal solvers
     predictions_dir: data/phase3/labeled_windows  # masks over the hand-labeled windows
     noise_dir: out/phase3/noise
     sim_dir: data/phase3/sim

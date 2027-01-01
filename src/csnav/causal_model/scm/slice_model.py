@@ -28,6 +28,7 @@ from collections.abc import Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+import shapely
 from scipy.stats import chi2, norm, truncnorm
 
 from csnav.causal_model.config import (
@@ -186,12 +187,13 @@ class _Builder:
             yield Node(f"disc {j} seen", "disc_seen", JUNCTION_OUTCOMES, ("position", f"state of disc {j}"), seen)
 
     def _disc_share(self, j: int) -> np.ndarray:
-        """``(Q,)``: share of intersection ``j``'s disc inside the frame, if one straight edge cuts it."""
-        disc = self.p.junctions[j]
+        """``(Q,)``: share of intersection ``j``'s disc inside the frame."""
+        disc, x = self.p.junctions[j], self.nodes
         if not disc.radius_m > 0.0:
             raise ValueError(f"intersection {j} has no radius: how much of it is in view is unknown")
-        x = np.clip(self.p.junction_depth(self.nodes)[:, j] / disc.radius_m, -1.0, 1.0)  # center to edge, in radii
-        return 1.0 - (np.arccos(x) - x * np.sqrt(1.0 - x**2)) / math.pi
+        frames = shapely.polygons(self.p.corners * (1.0 + x[:, 2, None, None]) + x[:, None, :2])  # where the footprint really is
+        circle = shapely.Point(disc.position_enu).buffer(disc.radius_m, quad_segs=32)
+        return np.where(shapely.covers(frames, circle), 1.0, shapely.area(shapely.intersection(frames, circle)) / circle.area)
 
     def _map_errors(self) -> Iterator[Node]:
         states = {kind: tuple(round(float(e), 3) for e in errors) for kind, (errors, _, _) in self.map_cells.items()}

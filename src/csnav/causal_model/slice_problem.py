@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 from scipy.stats import norm
@@ -48,7 +49,6 @@ from csnav.scene_graph.slice_builder import SliceEvidence
 WHOLE, PART, NONE = range(len(JUNCTION_OUTCOMES))
 #: Probability of a match the geometry rules out at one position.
 FLOOR = 1e-9
-_SAMPLE_M = 4.0  # spacing of the points that measure a row's visible length, meters
 _SNAP_M = 0.5  # row ends closer than this touch, meters
 
 
@@ -147,7 +147,12 @@ class SliceProblem:
         self.log_uniform = -math.log(180.0) - math.log(mech.width_range_m[1] - mech.width_range_m[0])
         self._junction_model()
         self._planes(np.asarray(evidence.candidates.footprint_enu.exterior.coords)[:-1])
-        self._samples()
+        #: Every straight piece of a row: its ends, and ``(pieces, rows)`` meters of it that belong to each row.
+        pieces = [(a, b, k) for k, r in enumerate(self.roads) for part in r.parts_enu for a, b in pairwise(part)]
+        self._from, self._to = (np.array([p[i] for p in pieces]).reshape(-1, 2) for i in (0, 1))
+        self._piece_m = np.zeros((len(pieces), len(self.roads)))
+        self._piece_m[np.arange(len(pieces)), [k for *_, k in pieces]] = np.linalg.norm(self._to - self._from, axis=1)
+        self.row_length = self._piece_m.sum(axis=0)
         self.nodes = belief_nodes(self.prior, mech.piece_sigma_m)
 
     def _junction_model(self) -> None:
@@ -181,39 +186,26 @@ class SliceProblem:
 
     def _planes(self, corners: np.ndarray) -> None:
         """The footprint's edges as inward half-planes ``n . p >= c`` (it is convex)."""
+        self.corners = corners
         edge = np.roll(corners, -1, axis=0) - corners
         n = np.column_stack([-edge[:, 1], edge[:, 0]]) / np.linalg.norm(edge, axis=1)[:, None]
         if np.mean(np.sum((corners.mean(axis=0) - corners) * n, axis=1)) < 0:
             n = -n
         self.plane_n, self.plane_c = n, np.sum(corners * n, axis=1)
 
-    def _samples(self) -> None:
-        points, owner, weight = [], [], []
-        for run in self.runs:
-            for k, (a, b) in zip(run.rows, run.edges, strict=True):
-                count = max(math.ceil((b - a) / _SAMPLE_M), 1)
-                at = a + (np.arange(count) + 0.5) * (b - a) / count
-                points += [run.line.interpolate(s).coords[0] for s in at]
-                owner += [k] * count
-                weight += [(b - a) / count] * count
-        self.sample_xy = np.array(points).reshape(-1, 2)
-        self.sample_weight = np.zeros((len(points), len(self.roads)))
-        if points:
-            self.sample_weight[np.arange(len(points)), owner] = weight
-
-    def _depth(self, points: np.ndarray, nodes: np.ndarray) -> np.ndarray:
-        """``(Q, N)``: how far inside the true footprint each ground point is at each state error, meters."""
+    def _inside(self, points: np.ndarray, nodes: np.ndarray) -> np.ndarray:
+        """``(planes, Q, N)``: meters of each ground point inside each edge of the true footprint, at each state error."""
         scale = 1.0 + nodes[:, 2:3]
-        inside = np.full((len(nodes), len(points)), np.inf)
-        for n, c in zip(self.plane_n, self.plane_c, strict=True):
-            inside = np.minimum(inside, (points @ n)[None] - (nodes[:, :2] @ n)[:, None] - scale * c)
-        return inside
+        return np.stack([(points @ n)[None] - (nodes[:, :2] @ n)[:, None] - scale * c for n, c in zip(self.plane_n, self.plane_c, strict=True)])
 
     def visible_length(self, nodes: np.ndarray) -> np.ndarray:
-        """``(Q, rows)`` meters of each row inside the camera footprint at each state error."""
-        if not len(self.sample_xy):
-            return np.zeros((len(nodes), len(self.roads)))
-        return (self._depth(self.sample_xy, nodes) > 0.0).astype(float) @ self.sample_weight
+        """``(Q, rows)`` meters of each row inside the camera footprint at each state error: exact for the map's straight pieces."""
+        low, high = np.zeros((len(nodes), len(self._from))), np.ones((len(nodes), len(self._from)))  # the part inside, as shares of the piece
+        for a, b in zip(self._inside(self._from, nodes), self._inside(self._to, nodes), strict=True):
+            crossing = np.divide(a, a - b, out=np.zeros_like(a), where=a != b)
+            low = np.where(b > a, np.maximum(low, crossing), low)
+            high = np.where(b < a, np.minimum(high, crossing), np.where((a == b) & (a < 0.0), 0.0, high))
+        return np.clip(high - low, 0.0, None) @ self._piece_m
 
     def junctions_in_view(self, nodes: np.ndarray) -> np.ndarray:
         """``(Q, junctions)``: whether each candidate junction is well inside the footprint."""
@@ -223,7 +215,7 @@ class SliceProblem:
         """``(Q, junctions)``: meters from each candidate junction to the nearest edge of the footprint, negative outside it."""
         if not self.junctions:
             return np.zeros((len(nodes), 0))
-        return self._depth(np.array([j.position_enu for j in self.junctions]), nodes)
+        return self._inside(np.array([j.position_enu for j in self.junctions]), nodes).min(axis=0)
 
     def row_distance(self, i: int, nodes: np.ndarray) -> np.ndarray:
         """``(Q, rows)`` meters from detection ``i``'s middle to each row at each state error."""

@@ -38,7 +38,7 @@ Frame: slice ENU, meters, origin on the ground below the predicted position.
 | $`g`$, $`g(k)`$ | street, and the street of row $`k`$: its `STREETMASTERID`, else its name (`ExpectedRoad.street`) |
 | $`S_g, O_k`$ | hidden state of a street and of a row: clear, partial, hidden, or absent (not there as mapped) |
 | $`O_j`$ | hidden state of an intersection: clear, partial or hidden |
-| $`V_k(\delta)`$ | meters of row $`k`$ inside the camera footprint if the error is $`\delta`$, summed over points every 4 m |
+| $`V_k(\delta)`$ | meters of row $`k`$ inside the camera footprint if the error is $`\delta`$: the exact length of its straight pieces |
 | $`L_d, W_d, \beta_d, m_d`$ | a detection's length, median width, bearing, and the point halfway along its centerline |
 | $`W_k, \beta_k`$ | a row's recorded `FOCWIDTH` and bearing |
 | $`\lambda_{road}, \lambda_{int}`$ | false detections per m² (`fp_road_per_m2`, `fp_junction_per_m2`) |
@@ -389,6 +389,10 @@ of meters wide.
   no loop. A city block with all four intersections in view is one. A brute-force sum over positions,
   the states of rows and streets, and piece origins agrees within 0.01 on the IDs and 0.02
   on the states and piece origins (`tests/causal_model/test_association.py`).
+- **On real slices the error is larger than that.** Against a brute-force sum (`tests/causal_model/reference.py`) on six slices of
+  the San José fixture, the best IDs are always the same, but the probability of a set of IDs is off by up to 0.14, a
+  row's state by up to 0.28 and the position by up to 3.2 m. Where it comes from has not been traced. The causal
+  solvers have none of it (`phase3_scm_plan.md` §5).
 - **The search can miss a set.** Probabilities are relative to the sets that were kept.
 - **A piece's width and bearing are ignored** (§8).
 - **A network that misses a road in one frame probably misses it in the next.** The carried state

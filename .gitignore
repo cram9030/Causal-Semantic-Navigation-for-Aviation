@@ -46,6 +46,10 @@ dist/
 !/out/phase3/slices/
 /out/phase3/slices/*
 !/out/phase3/slices/summary.json
+!/out/phase3/causal_check/
+/out/phase3/causal_check/*
+!/out/phase3/causal_check/report.json
+!/out/phase3/causal_check/slice.pkl
 !/out/phase3/noise/
 *.tif
 *.tiff

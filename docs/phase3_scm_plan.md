@@ -1,7 +1,7 @@
 # Plan: a slice solver that is a structural causal model
 
 **Status (2027-01-01).** Built: graph files, the causal model of a slice, both engines, one interface over all
-solvers, and a toy script. Checked on the toy slice only. Not done: the go/no-go check (§5) on real slices.
+solvers, and a toy script. Stage A of the go/no-go check (§5) is done: `bnlearn` passes, `chirho` is too slow. Stage B is ready to run.
 **`solve_slices` and the filter loop still use the multi-hypothesis solver.**
 
 ## 1. Why
@@ -254,21 +254,56 @@ intersections, partial detections, one detection showing several rows, and heigh
 The report gives every check for both libraries, including failures, and the current solver's answer
 for the same slice.
 
-### Stage A so far
+### Stage A: results
 
-A first comparison, not the check itself: the brute-force sum, the finer grid and the questions on a real slice are still to do.
+On the fullest slice of the fixture: 5 CSJ IDs, 2 intersections, 4 road and 2 intersection detections, `expert` noise.
+The brute-force sum (`tests/causal_model/reference.py`) is written from the formulas and shares no geometry or probability
+code with the solvers. `tests/integration/test_causal_solvers.py` repeats checks 1, 2, 6 and 7 in CI with `bnlearn`.
 
-- **Size.** The fullest fixture slice: 5.7 million table cells, 12,789 positions. `bnlearn` solves it in 7 to 9 s with three runs at
-  once, and needs about 2 GB. **It is not always under 10 s:** most slices take 1 to 5 s, but four took 17 to 24 s. Ten of the 48 did not fit in 4.5 GB; all fit in 7 GB. `chirho` took 83 s and
-  3.4 GB on the fullest slice, before the map error was added, over the limit of check 4 on a slice smaller than stage B's.
-- **One gap in the model, found here.** An intersection closer than `min_visible_m` to the frame edge counted as out of view,
-  so the causal model called its detection impossible. The multi-hypothesis solver avoids this only by treating an
-  intersection as in view when it was matched and as out of view when it was not, which no single
-  cause-to-effect model can do. In the causal model a disc is now found in proportion to its share in view, and seen in part if cut.
-- **Same IDs.** On all 48 slices of the fixture test `bnlearn` and the multi-hypothesis solver have the same most probable IDs
-  (the test solves each frame under more than one setting, so these are fewer different frames).
-  Their answers differ otherwise: P(best) by up to 0.20, position by up to 2.1 m, a row's occlusion by up to 0.40. **Which is closer to
-  the exact answer has not been checked.**
+| # | Check | `bnlearn` | `chirho` |
+|---|---|---|---|
+| 1 | Right answer | pass: within 0.0001 on six slices, in IDs, states and position | pass: same answers as `bnlearn` |
+| 2 | Fine enough | pass: 0.002 at 1 m and 0.005 height (brute-force sum) | same grid |
+| 3 | Memory (limit is for stage B) | 1.0 GB | 3.2 GB |
+| 4 | Time (limit is for stage B) | 3.5 s | **43 s, over the limit already here** |
+| 5 | The graph is the model; libraries agree | pass: 1e-14 apart; `no_street` and `one_street` change a probability by 0.12 and 0.13 | pass; one of the six graphs, `no_street`, was stopped at 100 s |
+| 6 | Intervention: a missed CSJ ID set to clear, to absent | pass: within 0.001 | not run on a real slice; passes on small models |
+| 7 | Counterfactual: would it have been detected if clear? | pass: within 0.001 of the value by hand | as 6 |
+| 8 | Inspectable | not done: the inspector does not read a causal solver yet (§6) | as `bnlearn` |
+
+**What the brute-force sum found.** Before it, `bnlearn` was off by up to 0.04 in an ID and 0.32 in a state. Two causes, both fixed:
+- The length of a CSJ ID in view was measured with points 4 m apart, which misjudges whether a road was seen whole. It is now exact. The
+  multi-hypothesis solver uses the same function, so **the results of `solve_slices` change and it must be rerun.**
+- The share of an intersection in view assumed one straight frame edge. It is now the exact area.
+
+**Which solver is closer.** The two treat an intersection at the frame edge differently, so each was compared with a brute-force sum under its
+own rule. The best IDs are the same everywhere. Six slices, largest difference:
+
+| | a set of IDs | a CSJ ID's state | position |
+|---|---|---|---|
+| `bnlearn` | 0.0001 | 0.0001 | 0.00 m |
+| `multi_hypothesis` | 0.14 | 0.28 | 3.2 m |
+
+**Size.** `bnlearn` at 1 m needs up to 7.5 GB, and over 12 GB with the height step halved too. Some slices with few detections
+are slower than the fullest one, up to 22 s, because fewer positions can be ruled out.
+
+### Stage B: how to run it
+
+On the project machine, with the flight data of `solve_slices` in place. It changes nothing but its own folder. Each solver
+run is stopped at 12 GB or 300 s, and a run that is stopped is a result.
+
+```bash
+uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm
+```
+```bash
+uv run dvc repro --single-item check_causal_solvers
+```
+```bash
+git add dvc.lock out/phase3/causal_check && git commit -m "Stage B of the causal solver check" && git push
+```
+
+It takes the slice with the most CSJ IDs, intersections and detections, from the simulator's stored prediction. `report.json` has checks 2 to 5.
+Check 1 cannot be repeated there: the brute-force sum grows fourfold with each CSJ ID. Instead the two libraries check each other.
 
 ## 6. After a go
 
