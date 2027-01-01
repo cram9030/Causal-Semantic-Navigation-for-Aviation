@@ -48,6 +48,10 @@ must agree.
 
 The DAG's inference target is the aircraft's current state, `x_t = (lat_t, lon_t, height_t)`. Detected roads and intersections are **evidence nodes** in the causal graph — they inform the estimate of `x_t` through a measurement/likelihood relationship, the same conceptual role landmarks play in classical landmark-based SLAM. The SCM's job is to model *how* image evidence constrains `x_t`, and to produce both the MAP estimate and an integrity-risk figure describing how confidently that estimate can be trusted.
 
+**Why a causal model.** To allocate the protection level, and any loss of integrity, to causes: which feature or system is growing, and how
+fast. The causal model gives the uncertainty of each landmark (existence, ID, location); the factor graph propagates it into the
+position's uncertainty and the protection level; an alert is raised above the alert limit. Design: `docs/phase3_scm_plan.md` §4.1.
+
 ### 3.2 Trajectory structure as a prior
 
 - `T = {t_1, ..., t_n}` — a known set of candidate trajectories, each a sequence of 4D waypoints `(lat, lon, height, time)`.
@@ -156,6 +160,7 @@ These manifests are consumed both by the ground-truth builder (to scope which im
 - *Then:* the DoWhy-GCM fits of N4's mechanisms, once the network is trained on more ground (`docs/phase3_n4_design.md` §4.4)
 
 **Phase 4 — Integrity metric + SLAM baseline comparison** *(not started)*
+- Allocate the protection level to causes, per slice and over time (`docs/phase3_scm_plan.md` §4.1)
 - Derive a continuous integrity risk from N5's association probability, protection level and residuals at each slice
 - Run the modified-SLAM baseline in parallel; compare Integrity Risk / Time-to-Alert / Availability
 

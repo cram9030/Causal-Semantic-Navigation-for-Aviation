@@ -8,8 +8,8 @@ Four parts (``--parts``):
 
 * ``solvers``: where am I? Every solver answers, and should agree.
 * ``graphs``: the same under each graph file. Shows what a connection is worth.
-* ``questions``: what would the camera show if the last estimate was 50 m off, or if road X is
-  gone or covered; and what would have happened in this slice had road O been clear.
+* ``questions``: what would the camera show if the last estimate was 50 m off, or if CSJ ID X is
+  gone or covered; and what would have happened in this slice had CSJ ID O been clear.
 * ``recovery``: worlds are drawn from the causal model under each of those changes, and
   ``--recover-with`` localizes in them. Answers whether the aircraft would get its position back.
 
@@ -52,7 +52,7 @@ def _ids(key: tuple[Hashable, ...]) -> str:
 def compare_solvers(names: list[str], step_m: float) -> None:
     """Prints what every solver says about the slice."""
     print("\n== Where am I? The same slice, every solver ==")
-    print("IDs are the rows of road 1 and 2, then the intersections of disc 11 and 12. '-' is no match.")
+    print("IDs are the CSJ IDs of road detections 1 and 2, then the intersections of disc 11 and 12. '-' is no match.")
     print(f"The truth is A1 X #0 #2, at ({TRUE_DELTA[0]:+.1f}, {TRUE_DELTA[1]:+.1f}) m.")
     print(f"{'solver':18}{'best IDs':16}{'P':>8}{'east m':>9}{'north m':>9}{'P(O partly covered)':>22}{'seconds':>9}")
     for name in names:
@@ -86,8 +86,8 @@ def changes(m) -> dict[str, dict[str, Hashable]]:
     return {
         "as predicted": here,
         f"estimate {OFF_M:.0f} m off (true position east)": {"position": m.position(OFF_M, 0.0)},
-        "road X not there": here | {"state of X": "absent"},
-        "road X totally covered": here | {"state of X": "hidden"},
+        "CSJ ID X not there": here | {"state of X": "absent"},
+        "CSJ ID X totally covered": here | {"state of X": "hidden"},
     }
 
 
@@ -103,7 +103,7 @@ def ask(name: str, graph: str, step_m: float) -> None:
     full = solver.model(toy_evidence(junctions=True, street_of=SHARED))
     would = solver.counterfactual(full, "O seen", do={"state of O": "clear"})
     fresh = solver.query(full, "O seen", do={"state of O": "clear", "position": full.position(*TRUE_DELTA)})
-    print("\nIn this slice road O was found only in pieces. Had it been clear, it would have been found with probability "
+    print("\nIn this slice CSJ ID O was found only in pieces. Had it been clear, it would have been found with probability "
           f"{1.0 - would['none']:.3f}.\nFor a clear road in another frame taken there it is {1.0 - fresh['none']:.3f}: "
           "the counterfactual also knows what the network's noise was this time.")  # fmt: skip
 

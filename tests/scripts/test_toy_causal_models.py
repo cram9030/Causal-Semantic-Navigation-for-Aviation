@@ -21,7 +21,7 @@ def script():
 def test_it_asks_the_questions(script, capsys):
     script.main(["--parts", "questions", "recovery", "--step-m", "5", "--worlds", "3"])
     out = capsys.readouterr().out
-    gone = next(line for line in out.splitlines() if line.startswith("road X not there"))
+    gone = next(line for line in out.splitlines() if line.startswith("CSJ ID X not there"))
     assert gone.split()[-2] == "0.00"  # X is never found when it is not there
     assert "Had it been clear" in out and out.count("localized by multi_hypothesis") == 1
     assert sum(line.startswith("estimate 50 m off") for line in out.splitlines()) == 2

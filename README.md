@@ -533,7 +533,7 @@ for synthetic masks drawn from the street map, which test the solver on its own;
 
 `scripts/toy_causal_models.py` needs no data. It solves a small made-up slice with every solver
 (`multi_hypothesis`, `chirho`, `bnlearn`), compares graph files from `configs/slice_graphs/`, and asks causal
-questions: what if the last estimate was 50 m off, or road X is not there or covered.
+questions: what if the last estimate was 50 m off, or CSJ ID X is not there or covered.
 
 ```
 uv run python scripts/toy_causal_models.py

@@ -29,6 +29,16 @@ algorithm does not fit, stop and say so: what was planned, why it does not fit, 
 libraries included) and a recommendation. Do not build a substitute and mention it in a design note. Never
 add a front end (a diagram, a setting, a config file) that the code behind it does not use.
 
+**What the causal model is for:** to allocate the protection level, and any loss of integrity, to causes (features or systems), so
+that the output shows which one is growing and how fast. It gives each landmark's uncertainty in existence, ID and location; the factor
+graph propagates that into the position's uncertainty and protection level; an alert is raised above the alert limit. Judge every
+design choice and library against this (`docs/phase3_scm_plan.md` §4.1). If only localization is wanted, the
+multi-hypothesis solver is enough.
+
+**Assumptions are explicit in the graph,** noise inputs included. Removing an edge leaves a node its remaining inputs.
+
+**Words:** a road and a street are the same thing. One mapped piece of it is a *CSJ ID* ("row" in the code). In text for the user, say CSJ ID.
+
 1. **Estimation target:** the causal model estimates the aircraft's current state
    `x_t = (lat_t, lon_t, height_t)`. Roads and intersections are **evidence/measurement-model
    nodes**, not the thing being estimated. If a change starts treating segmentation output as

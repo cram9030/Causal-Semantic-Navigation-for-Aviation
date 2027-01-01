@@ -11,6 +11,15 @@ are written from cause to effect, but the graph in `slice_dag_spec.py` is only d
 changes the picture and not the answer. It has no `do(...)` and no counterfactual. That is not the
 structural causal model (SCM) this project is about.
 
+**What the causal model is for.** To say *why* integrity is lost. It allocates the protection level to causes (a feature or a
+system), so that the output shows which one is growing and how fast. That informs time to alert, and decisions such as taking
+an alternative route. Localization alone does not need a causal model.
+
+The chain:
+1. The causal model gives the uncertainty of each landmark: whether it exists, which CSJ ID it is, and where it is.
+2. The factor graph (N5) propagates that into the uncertainty of the position, and so into the protection level (PL).
+3. An alert is raised when the PL exceeds the alert limit (AL) set for the navigation error.
+
 **What the replacement must do**
 
 | # | Need |
@@ -21,6 +30,7 @@ structural causal model (SCM) this project is about.
 | R4 | Answer counterfactuals: same slice, same noise, one thing changed |
 | R5 | **The graph is an input.** Nodes and edges can change without changing code, to study how connection density and the choice of nodes affect the results |
 | R6 | Run on real slices in acceptable time and memory |
+| R7 | **Allocate the protection level to causes**, per slice and over time. Added 2027-01-01: the survey and the go/no-go checks were written without it |
 
 ## 2. Survey
 
@@ -51,7 +61,7 @@ but it fits R5:
 
 | Tool | From | Use here |
 |---|---|---|
-| [DoWhy-GCM](https://jmlr.org/papers/v25/22-1258.html) | Janzing and colleagues; he co-wrote *Elements of Causal Inference* with Peters and Schölkopf | Testing a graph against data and attributing changes. No query for hidden states was found |
+| [DoWhy-GCM](https://jmlr.org/papers/v25/22-1258.html) | Janzing and colleagues; he co-wrote *Elements of Causal Inference* with Peters and Schölkopf | **R7:** `intrinsic_causal_influence` attributes the variance of a variable to the noise input of each of its causes, and `attribute_anomalies` an unusual value. Both work from samples of complete variables, not from one slice with hidden states; no query for hidden states was found |
 | [Invariant causal prediction](https://web.math.ku.dk/~peters/code.html) | Peters (R) | Which causes of a detection error hold in every environment. Our imagery vintages are such environments |
 | [Structural intervention distance](https://web.math.ku.dk/~peters/code.html) | Peters (R) | How different two graphs are in their predictions about interventions: an axis for R5 besides edge count |
 | [Causal Chambers](https://arxiv.org/abs/2404.11341v1) | Gamella, Peters, Bühlmann | Real data with a known causal graph, to test a method. Not navigation |
@@ -84,7 +94,7 @@ the IDs, on positions 1 m apart (0.004 at 2 m). That is looser than the 0.001 of
 to 0.010 at 2 m, and has not been checked at 1 m: bnlearn ran out of time or memory there. The cause of the rest is not known yet.
 
 **The graph matters, when the slice is hard.** "Hard" is without pieces and intersections. P(A1) is the probability
-of the right row for road 1.
+of the right CSJ ID for road detection 1.
 
 | Graph | Edges | Table cells | P(A1), hard | P(A1), full | P(O partly covered), hard |
 |---|---|---|---|---|---|
@@ -110,11 +120,11 @@ and the multi-hypothesis solver localizes in them without being told of the chan
 |---|---|---|---|
 | as predicted | 1.1 m | 3.5 m | 0 % |
 | the last estimate was 50 m off | 1.2 m | 10.6 m | 13 % |
-| road X is not there | 3.9 m | 8.6 m | 10 % |
-| road X is totally covered | 4.2 m | 8.6 m | 7 % |
+| CSJ ID X is not there | 3.9 m | 8.6 m | 10 % |
+| CSJ ID X is totally covered | 4.2 m | 8.6 m | 7 % |
 
 30 frames are few: read these as an example of the method, not as results.
-The counterfactual: row O was found only in pieces; had it been clear, it would have been found with probability 0.931.
+The counterfactual: CSJ ID O was found only in pieces; had it been clear, it would have been found with probability 0.931.
 
 ## 4. The graph as an input
 
@@ -134,11 +144,13 @@ remove_edges: [[street_state, row_state]]
 4. `solvers.py` `make_solver(name, ..., graph)` chooses the solver: `multi_hypothesis`, `chirho` or `bnlearn`.
    The first can only localize and refuses both a graph and causal questions.
 
-**What a removed edge means** (decision 2, open). Today the effect keeps its average behavior: the missing cause
-is averaged out with its probability before any evidence. Example, street → row: row O is then as
-often clear, partly covered or hidden as before, but seeing another row of its street no longer says anything
-about O. The other option is to estimate O's probabilities again from data, without the street. The
-first shows what the connection is worth; the second what a model built without it could do.
+**A removed edge** needs no separate rule: the new topology says it. Without street → CSJ ID, the occlusion of CSJ ID O comes
+only from its remaining input, its own noise. The code gives that noise the distribution O had on average.
+
+**Assumptions belong in the graph.** The noise inputs are part of it. Today they are not in the graph files: the
+solver keeps each node's noise inside its probability table, and only the drawn diagram (`slice_dag_spec.py`) shows them. They
+have to become nodes of the graph file that is solved, for two reasons: the assumptions are then visible, and noise inputs are
+what a protection level is allocated to (§4.1).
 
 **Approximations and differences from the multi-hypothesis solver**
 - An intersection cut by the frame edge is found in proportion to its share in view (§5, stage A).
@@ -151,6 +163,45 @@ first shows what the connection is worth; the second what a model built without 
 **The later study** compares graphs by edges per node, largest table, and structural intervention
 distance, against identity log loss, position error, NEES, occlusion scores on the hand labels, and
 time. It needs harder slices: the smoke test already gets 210 of 210 identities right.
+
+### 4.1 Allocating the protection level (R7)
+
+*Design, nothing built.*
+
+**What is missing in the model**
+
+| Uncertainty of a landmark | In the model today |
+|---|---|
+| Existence | yes: the state `absent` of a CSJ ID (`absent_rate`) |
+| Which CSJ ID a detection shows | yes |
+| **Location** | **no.** `localization_sigma_m` is one number for the segmenter's error and the map's together, so neither can be blamed. Needs a hidden map error per CSJ ID and intersection, with its own noise input |
+
+The map error also matters for the size of the PL. It is the same each time a CSJ ID is seen, so looking longer does not average it
+out. As independent noise per frame, the PL would shrink too far over a flight.
+
+**Continuous causes** (motion, segmenter location and bearing, map location). In the factor graph the position error is linear in
+these noises, so its covariance is a sum with one term per cause $`c`$, $`P_t = \sum_c P_{t,c}`$, earlier slices included. In the worst
+horizontal direction $`v`$, with $`\sigma^2 = v^\top P_t v`$:
+
+```math
+\mathrm{PL}_t = K_{\mathrm{md}}\,\sigma = \sum_c \mathrm{PL}_{t,c},\qquad
+\mathrm{PL}_{t,c} = K_{\mathrm{md}}\,\frac{v^\top P_{t,c}\,v}{\sigma}
+```
+
+The shares add up to the PL exactly. A system's or a feature's share is the sum over its noises.
+
+**Discrete causes** (a CSJ ID that is absent or covered, a false or missed detection) act through wrong IDs: the second term of the PL
+in `phase3_feature_extraction_plan.md` §6.6. Here the causal model is needed: the PL is compared with the PL under
+`do(...)` that removes the cause. Such differences need not add up to the total. What is left over is reported as
+interaction, not spread over the causes. Shapley values would add up, at a cost that doubles with every cause.
+
+**Over time.** $`\mathrm{PL}_{t,c}`$ per slice gives each cause's growth rate, and $`(\mathrm{AL} - \mathrm{PL}_t)`$ over the total rate a
+predicted time to alert. The same calculation on simulated slices of an alternative route compares routes.
+
+**Order**
+1. Noise inputs and the landmark's map error as nodes of the graph file, read by the solver.
+2. N5 as a factor graph that takes landmarks with their existence, ID and location uncertainty, and keeps one covariance term per cause.
+3. The allocation, first on the toy slice: inflate one noise, and its share must grow and no other cause be blamed.
 
 ## 5. Go/no-go check
 
@@ -175,6 +226,7 @@ intersections, partial detections, one detection showing several rows, and heigh
 | 6 | **Intervention.** `do(a row is clear)` and `do(identity of d = k)` | equals the brute-force sum with that mechanism replaced |
 | 7 | **Counterfactual.** "Would the missed row have been detected if clear?" given the whole slice | equals a hand-built twin model |
 | 8 | **Inspectable.** Every number shown for a node | read from the model, not computed beside it |
+| 9 | **Allocation** (R7, added later; pass value proposed). One noise input made larger, or one CSJ ID removed | the cause that was changed gets the largest increase; shares of continuous causes add up to the PL |
 
 **Decision**
 - Both pass: prefer bnlearn if the study stays discrete, because its tables can be read directly;
@@ -183,7 +235,7 @@ intersections, partial detections, one detection showing several rows, and heigh
 - Exact inference fails 3 or 4 in both: test ChiRho with identity sets proposed by the current search
   and scored by the causal model. Whether that is acceptable is a decision for the project owner,
   not a fallback to be taken silently.
-- Neither answers 5 to 7: **no-go**. Return to the survey (pyAgrum, NumPyro) before any custom solver.
+- Neither answers 5 to 7 and 9: **no-go**. Return to the survey (pyAgrum, NumPyro) before any custom solver.
 
 The report gives every check for both libraries, including failures, and the current solver's answer
 for the same slice.
@@ -212,7 +264,7 @@ A first comparison, not the check itself: the brute-force sum, the finer grid an
    is the only objective, the two are equivalent.
 4. `phase3_n4_math.md`, `INTEGRATION_PLAN.md` §3.5 and §7, and `CLAUDE.md` decision 6 are rewritten to match.
 5. The topology study (§4).
-6. N5 as a factor graph. How it stays connected to the causal model is designed before it is built.
+6. N5 as a factor graph, connected to the causal model as in §4.1.
 
 **Comparison solvers.** The current solver uses nearly the same probabilities, so it checks the new one
 but cannot show that causal modelling helps. That needs a conventional baseline without hidden
@@ -223,6 +275,6 @@ occlusion or street links, and the planned SLAM baseline.
 | # | Decision | Recommendation | Answer |
 |---|---|---|---|
 | 1 | The pass limits of §5, above all 8 GB and 10 s | as proposed | approved |
-| 2 | What a removed edge means (§4) | average the cause out first; estimate again as a second mode | open |
+| 2 | What a removed edge means (§4) | - | not a separate decision: the new topology says it. The node keeps its remaining inputs |
 | 3 | A departure from a planned method needs an explicit decision, as a rule in `CLAUDE.md` | add it | added |
-| 4 | The noise assumption behind counterfactuals (§4) | keep it, and state it with every counterfactual | open |
+| 4 | The noise assumption behind counterfactuals (§4) | keep it, and state it with every counterfactual | yes; assumptions are to be explicit in the graph |
