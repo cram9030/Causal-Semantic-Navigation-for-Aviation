@@ -16,7 +16,7 @@ the test fixture `skewed_cross` is the same block.
 | 1 | What is a landmark? | **One CSJ row (`OBJECTID`)**, so row lengths and `FOCWIDTH` changes can be used |
 | 2 | May a clean but incomplete stretch set position? | **Yes** |
 | 3 | Solve for IDs and position together, or N4 then N5? | **Both, as a setting**: `causal_model.solver.mode` (§4) |
-| 4 | Overlapping tiles, and correct labelling of pieces, before fitting | **Yes, as DVC settings.** Built (§5); the rerun is still to do |
+| 4 | Overlapping tiles, and correct labelling of pieces, before fitting | **Yes, as DVC settings.** Built and rerun (§5) |
 | 5 | Is occlusion noise, or something to solve for? | **A hidden state of every CSJ row**, solved with the IDs (§3) |
 
 Also settled:
@@ -611,7 +611,7 @@ was in the training blocks in other years.
 
 | Step | Work | Status |
 |---|---|---|
-| 6.0 | Tile overlap, seam-break measure, piece labels | Code done, rerun to do |
+| 6.0 | Tile overlap, seam-break measure, piece labels | Done. With tiles overlapping by half, roads break at 2.6 % of seam crossings and 0.8 % of control lines inside tiles (`width_summary.json`) |
 | 6.1 | `SLICE_DAG`, Mermaid export, README block, `trace_slice` | Done |
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
 | 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. Tests break roads up with `tests/sim/occluded.py` |
