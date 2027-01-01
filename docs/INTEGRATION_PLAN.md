@@ -558,18 +558,20 @@ gets a row.
 | Share of a disc under other discs | `geometry/discs.py` `disc_covered_shares` | N2 candidates |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
 
-**Known copies, each pinned by a test.**
+**Known copies.** The first two are pinned by tests. The label builder's and `overlay_semantic` are to be removed
+once N5 is completed, as GitHub issues track.
 
 - `data/ground_truth/rasterize.py` repeats the junction rules (run chaining, point clustering, disc
   radius, defaults). It is a dependency of `build_ground_truth`, which re-rasterizes every tile
   when it changes, and it cannot import `street_topology` without an import cycle through
   `csnav.trajectory`. `tests/data/test_street_topology.py` checks the junctions and radii agree and
-  the defaults are equal; move the label builder onto `street_topology` the next time it changes.
+  the defaults are equal. To do after N5: [issue 18](https://github.com/cram9030/Causal-Semantic-Navigation-for-Aviation/issues/18).
 - An intersection's state given its rows is worked out twice: `SliceProblem._junction_model` as linear
   factors for the solver, `causal_model/tables.py` as a probability table for the inspector.
   `tests/causal_model/test_slice_trace.py` checks they agree.
 - `segmentation_view.overlay_semantic` tints classes like `window_imagery.tint_classes`, in the label
-  colors instead of the frame colors. Merging them would rerun a stage that needs the checkpoint.
+  colors instead of the frame colors. Merging them marks training and calibration as changed. To do after
+  N5: [issue 19](https://github.com/cram9030/Causal-Semantic-Navigation-for-Aviation/issues/19).
 - `_segment_id`'s fallback (`seg-<index>`) is written in both the label builder and the manifest
   builder. It only applies to a row without ``OBJECTID``, which CSJ does not serve.
 
