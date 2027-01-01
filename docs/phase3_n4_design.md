@@ -4,7 +4,8 @@
 hidden state and a choice of algorithm (§4; every formula is in
 [`phase3_n4_math.md`](phase3_n4_math.md)), two sets of noise values, by hand and measured (§4.5), the
 filter loop, traceability (§6), the tile-overlap setting and the labelling of road pieces (§5). It has
-flown 72 simulated slices on the trained network's own masks (§6.1). Next is N5 as a factor graph (§8,
+flown 72 simulated slices on the trained network's own masks (§6.1). **This solver is not a structural causal model:** the diagram of §2 is
+drawn, not solved. [`phase3_scm_plan.md`](phase3_scm_plan.md) plans its replacement. After that comes N5 as a factor graph (§8,
 item 5); the integrity flag and the DoWhy-GCM fits are not built. Symbols follow the Phase 3
 plan §6.1. "The screenshot" is the V5 map of calibration block 101726_42311, current vintage;
 the test fixture `skewed_cross` is the same block.

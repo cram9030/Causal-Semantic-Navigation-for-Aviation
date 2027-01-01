@@ -5,7 +5,9 @@ camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
 of the slice's evidence: N3 Stage B, the expected candidate features and the N2
 lookup. Step 6 (N4), a stand-in for N5 and the filter loop run on the trained
 network's masks, with hand-set or measured noise values; see
-[`phase3_n4_design.md`](phase3_n4_design.md) §6.1 and §7. Next is N5 as a factor graph. Integrity is not started. §6 is
+[`phase3_n4_design.md`](phase3_n4_design.md) §6.1 and §7. Next is replacing the N4
+solver, which is not a structural causal model, as planned in [`phase3_scm_plan.md`](phase3_scm_plan.md);
+then N5 as a factor graph. Integrity is not started. §6 is
 the mathematical reference they are implemented against; every symbol in it is
 defined in §6.1.
 Its open choices are marked **pending confirmation**; §12 lists them. The
@@ -17,7 +19,7 @@ definitions the notation pass of §6.1 had to supply were confirmed on
 | N1 Predict | `scene_graph/predict.py`: previous estimate + planned velocity × time (§6.2) | coasting when I_{t-1} = 0 (§12, item 1) |
 | N2 Possible roads | `SliceBuilder.lookup_candidates` (dilated footprint over `LandmarkManifest.query`, `query_intersections`); expected features in `scene_graph/expected.py` | none |
 | N3 Features | Stage A, `segmentation/features.py`; Stage B, `scene_graph/metric.py` | none |
-| N4 Match | `causal_model/association.py`; its formulas are in [`phase3_n4_math.md`](phase3_n4_math.md) | DoWhy-GCM fits |
+| N4 Match | `causal_model/association.py`; its formulas are in [`phase3_n4_math.md`](phase3_n4_math.md) | the structural causal model itself: the solver does not use the graph ([`phase3_scm_plan.md`](phase3_scm_plan.md)) |
 | N5 Posterior | a stand-in: a Kalman update of one slice (`causal_model/localization.py`) | the factor graph (`phase3_n4_design.md` §8, item 5), integrity |
 
 Module boundaries and class diagrams are in `INTEGRATION_PLAN.md` §6-§7. §9 here

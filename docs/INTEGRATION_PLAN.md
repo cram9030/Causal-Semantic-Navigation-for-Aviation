@@ -11,7 +11,7 @@
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). Next: N5 as a factor graph. Not started: the DoWhy-GCM fits and the integrity flag |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). **The N4 solver is not a structural causal model:** it does not use the graph, and has no interventions or counterfactuals. Next: choose a library and replace it (`docs/phase3_scm_plan.md`), then N5 as a factor graph. Not started: mechanism fits and the integrity flag |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -151,7 +151,8 @@ These manifests are consumed both by the ground-truth builder (to scope which im
 
 **Phase 3 — Slice-local SCM** *(in progress)*
 - *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`); a tool for hand-labeling how often roads are occluded (`csnav.occlusion_labels`, `docs/occlusion_labeling.md`); the noise measured on those windows; N4 with hidden occlusion and streets; a one-slice stand-in for N5; the filter loop that chains slices via `x(t-1) → x(t)`; the slice inspector; the trained network's masks over a simulated flight
-- *Next:* N5 as a factor graph over the chain of slices, then why height is hardly corrected, and integrity
+- *Next:* a go/no-go check of ChiRho and bnlearn, then an N4 solver that is a structural causal model (`docs/phase3_scm_plan.md`)
+- *Then:* N5 as a factor graph over the chain of slices, then why height is hardly corrected, and integrity
 - *Then:* the DoWhy-GCM fits of N4's mechanisms, once the network is trained on more ground (`docs/phase3_n4_design.md` §4.4)
 
 **Phase 4 — Integrity metric + SLAM baseline comparison** *(not started)*
