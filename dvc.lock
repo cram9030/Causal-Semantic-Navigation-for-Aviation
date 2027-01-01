@@ -7748,16 +7748,16 @@ stages:
       size: 35406
     - path: src/csnav/viz/static/slice_inspector.css
       hash: md5
-      md5: 26783b1da353dcafa30b7f66e3522550
-      size: 6355
+      md5: e8685f810df6cbc022e7d7bb74abb0f7
+      size: 6678
     - path: src/csnav/viz/static/slice_inspector.html
       hash: md5
-      md5: 5dc0c3b3f3ba89b870a48fe619d3c50e
-      size: 4407
+      md5: 6c619805a065d591bcda650eb22376ed
+      size: 4740
     - path: src/csnav/viz/static/slice_inspector.js
       hash: md5
-      md5: 32378b8634d8458dd02e048df2c5fce3
-      size: 49914
+      md5: 0cab2265b8cef245bacf1b948c864cdb
+      size: 53458
     - path: src/csnav/viz/static/window_selector.js
       hash: md5
       md5: 4f482a6c3efc0d100ce07e6f354b9215
@@ -7877,7 +7877,7 @@ stages:
           seed: 0
           compare_modes: false
           imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
-          image_px: 640
+          image_px: 1024
         causal_model.solver:
           mode: joint
           occluded_roads: support
@@ -7906,15 +7906,15 @@ stages:
       size: 41196
     - path: out/phase3/slices/inspector.html
       hash: md5
-      md5: 0639ce678f9e9b5b16ecd06b86e216ee
-      size: 9083097
+      md5: d1853b9c021b342945a0fad0372169dd
+      size: 19601405
     - path: out/phase3/slices/summary.json
       hash: md5
       md5: 91db114807ab4ed4fb8dcd04c29ebe7d
       size: 2946
     - path: out/phase3/slices/traces.jsonl
       hash: md5
-      md5: ef00e9b635ac79001622526fc3e4cffd
+      md5: 7bf973c9bd0fd554e628dd0ed068d4b1
       size: 1893079
   predict_flight_masks:
     cmd: python scripts/predict_flight_masks.py --params params.yaml 
