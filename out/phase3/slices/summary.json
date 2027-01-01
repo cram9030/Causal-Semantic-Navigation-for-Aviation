@@ -1,132 +1,134 @@
 {
-  "segmenter": "oracle+occlusion",
+  "segmenter": "mask2former",
   "tube_radius_m": 60.0,
   "chain": true,
+  "road_outside_mask_median": 0.095,
+  "trained_ground_share_mean": 0.545,
   "runs": {
     "expert/joint": {
       "prediction": {
         "slices": 72,
         "horizontal_m": {
-          "median": 2.763,
-          "p90": 5.662,
-          "p95": 7.077,
-          "max": 8.735
+          "median": 3.241,
+          "p90": 6.659,
+          "p95": 7.382,
+          "max": 10.584
         },
         "along_m": {
-          "median": 0.671,
-          "p90": 2.354,
-          "p95": 2.567,
-          "max": 3.652
+          "median": 1.388,
+          "p90": 3.168,
+          "p95": 3.67,
+          "max": 6.357
         },
         "cross_m": {
-          "median": 2.252,
-          "p90": 5.5,
-          "p95": 7.066,
-          "max": 8.726
+          "median": 2.556,
+          "p90": 6.235,
+          "p95": 6.741,
+          "max": 9.967
         },
         "height_m": {
-          "median": 1.443,
-          "p90": 4.076,
-          "p95": 5.317,
-          "max": 7.264
+          "median": 5.752,
+          "p90": 15.924,
+          "p95": 18.615,
+          "max": 23.466
         },
-        "nees_mean": 0.023
+        "nees_mean": 0.03
       },
       "updated": {
         "slices": 72,
         "horizontal_m": {
-          "median": 0.107,
-          "p90": 0.949,
-          "p95": 1.642,
-          "max": 4.138
+          "median": 0.987,
+          "p90": 4.072,
+          "p95": 5.502,
+          "max": 7.288
         },
         "along_m": {
-          "median": 0.044,
-          "p90": 0.62,
-          "p95": 0.885,
-          "max": 3.72
+          "median": 0.629,
+          "p90": 2.823,
+          "p95": 3.358,
+          "max": 5.984
         },
         "cross_m": {
-          "median": 0.077,
-          "p90": 0.661,
-          "p95": 1.408,
-          "max": 2.217
+          "median": 0.589,
+          "p90": 2.979,
+          "p95": 4.243,
+          "max": 5.258
         },
         "height_m": {
-          "median": 0.566,
-          "p90": 4.933,
-          "p95": 5.425,
-          "max": 7.576
+          "median": 5.372,
+          "p90": 15.183,
+          "p95": 18.484,
+          "max": 22.209
         },
-        "nees_mean": 0.157,
-        "slices_without_a_match": 1,
+        "nees_mean": 2.262,
+        "slices_without_a_match": 0,
         "ids_right": 1.0,
-        "ids_given": 186,
+        "ids_given": 210,
         "all_ids_right": 1.0,
-        "p_ca_mean": 0.9649
+        "p_ca_mean": 0.9446
       }
     },
     "measured/joint": {
       "prediction": {
         "slices": 72,
         "horizontal_m": {
-          "median": 2.793,
-          "p90": 5.667,
-          "p95": 7.49,
-          "max": 9.469
+          "median": 3.229,
+          "p90": 6.47,
+          "p95": 8.959,
+          "max": 11.079
         },
         "along_m": {
-          "median": 0.673,
-          "p90": 2.356,
-          "p95": 2.764,
-          "max": 4.321
+          "median": 1.174,
+          "p90": 3.031,
+          "p95": 3.694,
+          "max": 7.201
         },
         "cross_m": {
-          "median": 2.211,
-          "p90": 5.549,
-          "p95": 7.466,
-          "max": 9.468
+          "median": 2.675,
+          "p90": 5.815,
+          "p95": 7.49,
+          "max": 10.426
         },
         "height_m": {
-          "median": 1.443,
-          "p90": 6.073,
-          "p95": 9.959,
-          "max": 12.194
+          "median": 3.985,
+          "p90": 14.754,
+          "p95": 19.807,
+          "max": 27.966
         },
-        "nees_mean": 0.025
+        "nees_mean": 0.032
       },
       "updated": {
         "slices": 72,
         "horizontal_m": {
-          "median": 0.08,
-          "p90": 1.792,
-          "p95": 2.632,
-          "max": 4.479
+          "median": 1.061,
+          "p90": 3.864,
+          "p95": 5.849,
+          "max": 8.558
         },
         "along_m": {
-          "median": 0.034,
-          "p90": 1.156,
-          "p95": 1.528,
-          "max": 3.711
+          "median": 0.463,
+          "p90": 2.395,
+          "p95": 3.46,
+          "max": 6.829
         },
         "cross_m": {
-          "median": 0.058,
-          "p90": 1.01,
-          "p95": 2.392,
-          "max": 3.042
+          "median": 0.576,
+          "p90": 2.89,
+          "p95": 4.509,
+          "max": 6.289
         },
         "height_m": {
-          "median": 0.31,
-          "p90": 8.31,
-          "p95": 10.24,
-          "max": 11.835
+          "median": 4.253,
+          "p90": 14.371,
+          "p95": 19.262,
+          "max": 27.358
         },
-        "nees_mean": 1.754,
-        "slices_without_a_match": 1,
+        "nees_mean": 5.702,
+        "slices_without_a_match": 0,
         "ids_right": 1.0,
-        "ids_given": 185,
+        "ids_given": 205,
         "all_ids_right": 1.0,
-        "p_ca_mean": 0.9478
+        "p_ca_mean": 0.9016
       }
     }
   }
