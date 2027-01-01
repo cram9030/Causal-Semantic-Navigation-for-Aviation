@@ -9,6 +9,8 @@ import pytest
 
 from csnav.causal_model.association import solve_slice
 from csnav.causal_model.config import Mechanisms, SolverConfig
+from csnav.causal_model.hypothesis_score import score
+from csnav.causal_model.hypothesis_search import search
 from csnav.causal_model.slice_problem import Match, SliceProblem
 from csnav.causal_model.streets import StreetBelief
 from tests.causal_model.scenes import make_scene
@@ -63,3 +65,34 @@ def test_a_narrow_search_finds_the_same_answer(grid_streets, grid_manifest, seed
     evidence = make_scene(grid_streets, grid_manifest, np.random.default_rng(seed), broken_share=0.5).evidence
     few, many = (solve_slice(evidence, MECH, SolverConfig(beam_width=b, max_hypotheses=h)).best for b, h in ((6, 3), (100, 30)))
     assert few.roads == many.roads and few.junctions == many.junctions
+
+
+@pytest.mark.parametrize("junctions, within", [(False, 1.0), (True, 3.5)])
+def test_the_search_ranks_by_nearly_the_models_own_score(junctions, within):
+    """Log odds against the first set found. What a few nats decide is only which sets are scored in full."""
+    p = _problem(_toy_evidence(pieces=False, junctions=junctions))
+    found = search(p)
+    exact = [score(p, h, None).log_weight for h in found]
+    assert len(found) > 5 and exact[0] == max(exact)
+    np.testing.assert_allclose([h.score - found[0].score for h in found], np.array(exact) - exact[0], atol=within)
+
+
+@pytest.mark.parametrize("along, offered", [(100.0, True), (-600.0, False), (600.0, False)])
+def test_a_row_is_offered_only_where_it_reaches(along, offered):
+    """A1 ends 400 m out, and the prediction is off by tens of meters, not by 200."""
+    evidence = _toy_evidence()
+    at, bearing, width = ROWS["A1"]
+    det = _detection(1, np.array(at) + along * _unit(bearing), bearing, 50.0, width)
+    p = _problem(replace(evidence, observation=replace(evidence.observation, roads=(det,))))
+    given = {p.row_ids[k] for h in search(p) for m in h.matches for k in p.runs[m.run].rows}
+    assert ("A1" in given) == offered
+
+
+@pytest.mark.parametrize("apart, both", [(70.0, True), (10.0, False)])
+def test_two_detections_cannot_show_the_same_stretch(apart, both):
+    """Two 50 m detections on A1's line: one after the other they may both be A1, side by side on the same stretch not."""
+    evidence = _toy_evidence()
+    at, bearing, width = ROWS["A1"]
+    dets = tuple(_detection(i, np.array(at) + s * apart / 2 * _unit(bearing), bearing, 50.0, width) for i, s in ((1, -1), (2, 1)))
+    found = solve_slice(replace(evidence, observation=replace(evidence.observation, roads=dets)), MECH, SolverConfig()).hypotheses
+    assert any(h.roads.get(1) == h.roads.get(2) == ("A1",) for h in found) == both
