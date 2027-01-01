@@ -111,7 +111,7 @@ def test_stage_b_script(params, tmp_path):
                     "--memory-gb", "4", "--graphs", *graphs], check=True, timeout=400)  # fmt: skip
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["size"]["csj_ids"] >= 4 and (tmp_path / "slice.pkl").stat().st_size > 0
-    solved = report["answers"]["bnlearn"]["base"]
+    solved = next(r for r in report["runs"] if (r["solver"], r["graph"]) == ("bnlearn", "base"))
     assert solved["seconds"] > 0.0 and solved["peak_gb"] > 0.0 and solved["probability"] > 0.5
     assert report["checks"]["bnlearn"]["5 change from the first graph"]["no_occlusion"] > 0.0
-    assert set(report["answers"]) == {"bnlearn", "chirho", "multi_hypothesis"}
+    assert {r["solver"] for r in report["runs"]} == {"bnlearn", "chirho", "multi_hypothesis"}

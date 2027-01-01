@@ -3,19 +3,21 @@
 
 It picks the slice of ``causal_model.solve_slices`` with the most CSJ IDs, intersections and detections, as the
 trained network's masks show it and from the simulator's stored prediction, and saves it. Then each causal solver
-solves it under every graph of ``--graphs``, each in a process of its own, so that its peak memory can be measured
-and it can be stopped. It checks:
+solves it under every graph of ``--graphs``, each in a process of its own, so that its peak memory can be measured.
+Every run is left to finish, however long it takes, unless ``--timeout-s`` is given. A run may use 80 % of the
+machine's memory, so that one that does not fit fails by itself. It checks:
 
 * check 2: halving the position and height steps moves no identity probability by more than 0.01. Done with the
   faster library only, since the grid is the model's. If both halved at once do not fit, each is halved in turn,
-* check 3: at most 8 GB, and check 4: at most 10 s (loading the library is not counted),
+* checks 3 and 4: peak memory and time (loading the library is not counted). Measured, not judged,
 * check 5: the libraries agree within 0.001 under every graph, and which graphs change the answer.
 
 Checks 1, 6 and 7 need a brute-force sum, which is only possible on stage A's smaller slices
 (``tests/integration/test_causal_solvers.py``). A solver that fails a check is a result, not an error: the script
 writes it down and goes on.
 
-It writes ``slice.pkl`` (the slice, to solve it again elsewhere) and ``report.json`` to ``--out-dir``.
+It writes ``slice.pkl`` (the slice, to solve it again elsewhere) and ``report.json`` to ``--out-dir``. The report is
+written again after every run, so that stopping the script keeps what was done (``runs``).
 
 Example::
 
@@ -28,6 +30,7 @@ import argparse
 import json
 import logging
 import multiprocessing
+import os
 import pickle
 import resource
 import sys
@@ -52,8 +55,8 @@ from csnav.sim.slice_inputs import SliceInputs, SliceSettings
 
 logger = logging.getLogger("check_causal_solvers")
 
-#: The approved pass limits (`docs/phase3_scm_plan.md` §5).
-MAX_GB, MAX_S, MAX_GRID_CHANGE, MAX_DISAGREEMENT = 8.0, 10.0, 0.01, 0.001
+#: The approved pass limits of checks 2 and 5 (`docs/phase3_scm_plan.md` §5).
+MAX_GRID_CHANGE, MAX_DISAGREEMENT = 0.01, 0.001
 COARSE = GridSettings()
 FINE = {
     "both halved": GridSettings(COARSE.step_m / 2.0, COARSE.height_step / 2.0),
@@ -112,8 +115,15 @@ def _solve(pipe: Any, path: str, solver: str, graph: str | None, grid: GridSetti
         pipe.send({"error": f"{type(e).__name__}: {str(e)[:300]}"})
 
 
-def run(path: Path, solver: str, graph: str | None, grid: GridSettings, limit_gb: float, limit_s: float) -> dict[str, Any]:
-    """One solver on the saved slice, stopped after ``limit_s`` seconds."""
+def _record(report: Path, result: dict[str, Any]) -> None:
+    """Adds one finished run to the report."""
+    so_far = json.loads(report.read_text(encoding="utf-8"))
+    so_far["runs"].append(result)
+    report.write_text(json.dumps(so_far, indent=2), encoding="utf-8")
+
+
+def run(path: Path, solver: str, graph: str | None, grid: GridSettings, limit_gb: float, limit_s: float | None) -> dict[str, Any]:
+    """One solver on the saved slice, stopped after ``limit_s`` seconds if given."""
     context = multiprocessing.get_context("spawn")
     receive, send = context.Pipe(duplex=False)
     process = context.Process(target=_solve, args=(send, str(path), solver, graph, grid, limit_gb))
@@ -126,6 +136,8 @@ def run(path: Path, solver: str, graph: str | None, grid: GridSettings, limit_gb
     if process.is_alive() and "error" in out:
         process.kill()
     process.join()
+    _record(path.with_name("report.json"), {"solver": solver, "graph": Path(graph).stem if graph else None, "step_m": grid.step_m,
+                                            "height_step": grid.height_step, **_written(out)})  # fmt: skip
     logger.info("%s, %s, %g m: %s", solver, Path(graph).stem if graph else "no graph", grid.step_m,
                 out.get("error") or f"{out['seconds']:.1f} s, {out['peak_gb']:.1f} GB")  # fmt: skip
     return out
@@ -156,7 +168,7 @@ def _written(result: dict[str, Any]) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def fine_enough(path: Path, solver: str, graph: Path, answers: dict, limit_gb: float, limit_s: float) -> dict[str, Any]:
+def fine_enough(path: Path, solver: str, graph: Path, answers: dict, limit_gb: float, limit_s: float | None) -> dict[str, Any]:
     """Check 2 with ``solver``: how far the identity probabilities move on finer grids."""
     moved: dict[str, Any] = {}
     for name, grid in FINE.items():
@@ -169,21 +181,20 @@ def fine_enough(path: Path, solver: str, graph: Path, answers: dict, limit_gb: f
     return {"pass": max(numbers) <= MAX_GRID_CHANGE if numbers and enough else None, "solver": solver, "largest_change": moved}
 
 
-def check(path: Path, graphs: list[Path], limit_gb: float, limit_s: float) -> dict[str, Any]:
+def check(path: Path, graphs: list[Path], limit_gb: float, limit_s: float | None) -> dict[str, Any]:
     """Runs everything on the saved slice and compares."""
     answers: dict[str, dict[str, dict[str, Any]]] = {}
     for solver in sorted(ENGINES):
         runs = answers[solver] = {}
         for graph in graphs:
-            runs[graph.stem] = ({"error": f"not tried: {graphs[0].stem} failed"} if "error" in runs.get(graphs[0].stem, {})
-                                else run(path, solver, str(graph), COARSE, limit_gb, limit_s))  # fmt: skip
+            runs[graph.stem] = run(path, solver, str(graph), COARSE, limit_gb, limit_s)
     first, checks = graphs[0].stem, {}
     for solver, runs in answers.items():
         base = runs[first]
         ok = "error" not in base
         checks[solver] = {
-            "3 memory": {"pass": ok and base["peak_gb"] <= MAX_GB, "peak_gb": base.get("peak_gb"), "error": base.get("error")},
-            "4 time": {"pass": ok and base["seconds"] <= MAX_S, "seconds": base.get("seconds"), "error": base.get("error")},
+            "3 memory": {"peak_gb": base.get("peak_gb"), "error": base.get("error")},
+            "4 time": {"seconds": base.get("seconds"), "error": base.get("error")},
             "5 change from the first graph": {g: largest_change(base["answer"], r["answer"]) for g, r in runs.items() if ok and "error" not in r},
         }  # fmt: skip
     both = [g.stem for g in graphs if all("error" not in runs[g.stem] for runs in answers.values())]
@@ -191,13 +202,12 @@ def check(path: Path, graphs: list[Path], limit_gb: float, limit_s: float) -> di
     apart = {g: largest_change(a[g]["answer"], b[g]["answer"]) for g in both}
     solved = {solver: runs[first]["seconds"] for solver, runs in answers.items() if "error" not in runs[first]}
     fine = fine_enough(path, min(solved, key=solved.get), graphs[0], answers, limit_gb, limit_s) if solved else {"pass": None}
-    conventional = run(path, MULTI_HYPOTHESIS, None, COARSE, limit_gb, limit_s)
+    run(path, MULTI_HYPOTHESIS, None, COARSE, limit_gb, limit_s)
     return {
         "checks": checks,
         "2 fine enough": fine,
         "5 libraries agree": {"pass": max(apart.values()) <= MAX_DISAGREEMENT if apart else None, "largest_difference": apart,
                               "not_compared": [g.stem for g in graphs if g.stem not in apart]},
-        "answers": {s: {g: _written(r) for g, r in runs.items()} for s, runs in answers.items()} | {MULTI_HYPOTHESIS: _written(conventional)},
     }
 
 
@@ -207,8 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--noise", default="expert", help="noise set of causal_model.noise_sets")
     parser.add_argument("--graphs", nargs="+", type=Path, help="graph files, the one to check first (default: all of configs/slice_graphs, base first)")
-    parser.add_argument("--memory-gb", type=float, default=12.0, help="a run that wants more is stopped")
-    parser.add_argument("--timeout-s", type=float, default=300.0, help="a run that takes longer is stopped")
+    parser.add_argument("--memory-gb", type=float, default=None, help="a run that wants more is stopped (default: 80 %% of the machine's memory)")
+    parser.add_argument("--timeout-s", type=float, default=None, help="a run that takes longer is stopped (default: never)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     folder = Path(__file__).resolve().parent.parent / "configs" / "slice_graphs"
@@ -221,8 +231,13 @@ def main(argv: list[str] | None = None) -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     path = args.out_dir / "slice.pkl"
     path.write_bytes(pickle.dumps(vars(fullest)))  # by name, so that it can be read without this script
-    report = {"track": fullest.track, "index": fullest.index, "noise": args.noise, "size": fullest.size, **check(path, graphs, args.memory_gb, args.timeout_s)}
-    (args.out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    memory_gb = args.memory_gb or 0.8 * os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+    about = {"track": fullest.track, "index": fullest.index, "noise": args.noise, "size": fullest.size, "memory_limit_gb": round(memory_gb, 1)}
+    target = args.out_dir / "report.json"
+    target.write_text(json.dumps({**about, "runs": []}), encoding="utf-8")
+    result = check(path, graphs, memory_gb, args.timeout_s)
+    report = {**about, **result, "runs": json.loads(target.read_text(encoding="utf-8"))["runs"]}
+    target.write_text(json.dumps(report, indent=2), encoding="utf-8")
     for solver, checks in report["checks"].items():
         for name, result in checks.items():
             logger.info("%s, check %s: %s", solver, name, result if "pass" not in result else {True: "PASS", False: "FAIL", None: "NOT DONE"}[result["pass"]])

@@ -234,8 +234,8 @@ intersections, partial detections, one detection showing several rows, and heigh
 |---|---|---|
 | 1 | **Right answer.** Against an independent brute-force sum on stage A | every identity and state probability within 0.001 |
 | 2 | **Fine enough.** Halving the position and height spacing | no identity probability moves by more than 0.01 |
-| 3 | **Fits.** Peak memory, stage B | at most 8 GB |
-| 4 | **Time**, stage B, CPU | at most 10 s per slice |
+| 3 | **Fits.** Peak memory, stage B | at most 8 GB; for stage B measured first, without a limit (2027-01-01) |
+| 4 | **Time**, stage B, CPU | at most 10 s per slice; for stage B measured first, without a limit (2027-01-01) |
 | 5 | **The graph is the model.** The graphs of §3 from files alone | answers change where the graph says they should, and only there; both libraries agree within 0.001 |
 | 6 | **Intervention.** `do(a row is clear)` and `do(identity of d = k)` | equals the brute-force sum with that mechanism replaced |
 | 7 | **Counterfactual.** "Would the missed row have been detected if clear?" given the whole slice | equals a hand-built twin model |
@@ -289,8 +289,9 @@ are slower than the fullest one, up to 22 s, because fewer positions can be rule
 
 ### Stage B: how to run it
 
-On the project machine, with the flight data of `solve_slices` in place. It changes nothing but its own folder. Each solver
-run is stopped at 12 GB or 300 s, and a run that is stopped is a result.
+On the project machine, with the flight data of `solve_slices` in place. It changes nothing but its own folder. Every
+run is left to finish, to see how long it takes. Only one that needs more than 80 % of the machine's memory fails. `report.json` is
+written after every run, so stopping the command keeps what was done.
 
 ```bash
 uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm
