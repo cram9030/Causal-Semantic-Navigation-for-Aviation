@@ -49,7 +49,6 @@ takes the same held-out blocks in every vintage).
 
 from __future__ import annotations
 
-import base64
 import html
 import json
 import math
@@ -82,7 +81,7 @@ from csnav.segmentation.features import (
 )
 from csnav.segmentation.reference import ReferenceIntersection, ReferenceRoad, WindowReference
 from csnav.viz.style import INTERSECTION_COLOR, LANDMARK_COLOR, TILE_COLOR
-from csnav.viz.window_imagery import deep_zoom_map, encode_jpeg
+from csnav.viz.window_imagery import deep_zoom_map, jpeg_data_uri
 
 #: Width-error colour bands: (upper bound on |measured / recorded - 1|, colour, label).
 WIDTH_ERROR_BANDS: tuple[tuple[float, str, str], ...] = (
@@ -342,7 +341,7 @@ class FeatureMapBuilder:
                         max(self._bounds[2], *lons), max(self._bounds[3], *lats)]  # fmt: skip
 
         if image is not None and self.imagery_px > 0:
-            layers.imagery.append((self._jpeg(image), [[min(lats), min(lons)], [max(lats), max(lons)]]))
+            layers.imagery.append((jpeg_data_uri(image, self.imagery_px), [[min(lats), min(lons)], [max(lats), max(lons)]]))
 
         if reference is not None:
             found = [f for road in reference.roads for f in self._reference_road(road, reference.frame)]
@@ -603,9 +602,6 @@ class FeatureMapBuilder:
             out.append(_feature({"type": "MultiLineString", "coordinates": rays}, tip, color=color, weight=3,
                                 fill_opacity=0.0))  # fmt: skip
         return out
-
-    def _jpeg(self, image: np.ndarray) -> str:
-        return "data:image/jpeg;base64," + base64.b64encode(encode_jpeg(image, self.imagery_px)).decode("ascii")
 
     # ------------------------------------------------------------------ render
 

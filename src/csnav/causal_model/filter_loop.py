@@ -16,9 +16,10 @@ from typing import Any
 
 import numpy as np
 
-from csnav.causal_model.association import SliceSolution, solve_slice
+from csnav.causal_model.association import solve_slice
 from csnav.causal_model.config import Mechanisms, SolverConfig
 from csnav.causal_model.localization import position_enu
+from csnav.causal_model.solution import SliceSolution
 from csnav.causal_model.streets import StreetBelief
 from csnav.geometry.camera import Attitude
 from csnav.scene_graph.predict import Prediction

@@ -902,6 +902,7 @@ stages:
       - segmentation.eval
       - segmentation.split
       - segmentation.holdout_vintages
+      - segmentation.stratum
       - occlusion_labels
       - ground_truth
     outs:
@@ -937,6 +938,7 @@ stages:
       - ${causal_model.output.noise_dir}/rows.csv
       - ${causal_model.output.noise_dir}/junctions.csv
       - ${causal_model.output.noise_dir}/windows.csv
+      - ${causal_model.output.noise_dir}/noise_summary.json
     params:
       - causal_model.solver.clean
       - causal_model.mechanisms
@@ -965,6 +967,7 @@ stages:
       - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/predict.py
+      - src/csnav/sim/setup.py
       - src/csnav/sim/track_io.py
       - src/csnav/sim/tracks.py
       - src/csnav/trajectory/config.py
@@ -1010,6 +1013,7 @@ stages:
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
+      - src/csnav/sim/setup.py
       - src/csnav/trajectory/config.py
       - src/csnav/trajectory/coverage.py
       - src/csnav/trajectory/manifest.py
@@ -1060,11 +1064,13 @@ stages:
       - src/csnav/data/street_topology.py
       - src/csnav/geometry/angles.py
       - src/csnav/geometry/camera.py
+      - src/csnav/geometry/centerline_match.py
       - src/csnav/geometry/discs.py
       - src/csnav/geometry/fov.py
       - src/csnav/geometry/frame_change.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/raster.py
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
@@ -1074,11 +1080,17 @@ stages:
       - src/csnav/scene_graph/slice_builder.py
       - src/csnav/scene_graph/slice_pose.py
       - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/feature_errors.py
       - src/csnav/segmentation/features.py
       - src/csnav/segmentation/metrics.py
       - src/csnav/segmentation/noise_priors.py
+      - src/csnav/segmentation/reference.py
+      - src/csnav/sim/flight_masks.py
       - src/csnav/sim/frames.py
+      - src/csnav/sim/rendering.py
       - src/csnav/sim/segmenters.py
+      - src/csnav/sim/setup.py
+      - src/csnav/sim/slice_inputs.py
       - src/csnav/sim/track_io.py
       - src/csnav/sim/tracks.py
       - src/csnav/trajectory/config.py
@@ -1092,6 +1104,7 @@ stages:
       - src/csnav/viz/slice_view.py
       - src/csnav/viz/static/window_selector.js
       - src/csnav/viz/style.py
+      - src/csnav/viz/window_imagery.py
       - src/csnav/viz/window_selector.py
       - ${causal_model.output.sim_dir}/tracks.parquet
       - ${causal_model.output.sim_dir}/manifests.json
@@ -1150,19 +1163,14 @@ stages:
       - src/csnav/geometry/vertical.py
       - src/csnav/scene_graph/predict.py
       - src/csnav/segmentation/config.py
-      - src/csnav/segmentation/confusion_matrix.py
       - src/csnav/segmentation/dataset.py
-      - src/csnav/segmentation/features.py
-      - src/csnav/segmentation/metrics.py
       - src/csnav/segmentation/model.py
-      - src/csnav/segmentation/noise_priors.py
       - src/csnav/segmentation/reference.py
       - src/csnav/segmentation/splits.py
       - src/csnav/segmentation/windows.py
       - src/csnav/sim/flight_masks.py
       - src/csnav/sim/flight_prediction.py
       - src/csnav/sim/frames.py
-      - src/csnav/sim/segmenters.py
       - src/csnav/sim/track_io.py
       - src/csnav/sim/tracks.py
       - src/csnav/trajectory/config.py
@@ -1208,8 +1216,12 @@ stages:
       - src/csnav/causal_model/association.py
       - src/csnav/causal_model/config.py
       - src/csnav/causal_model/filter_loop.py
+      - src/csnav/causal_model/hypothesis_score.py
+      - src/csnav/causal_model/hypothesis_search.py
       - src/csnav/causal_model/localization.py
       - src/csnav/causal_model/slice_dag_spec.py
+      - src/csnav/causal_model/slice_problem.py
+      - src/csnav/causal_model/solution.py
       - src/csnav/causal_model/streets.py
       - src/csnav/causal_model/tables.py
       - src/csnav/causal_model/trace.py
@@ -1233,6 +1245,7 @@ stages:
       - src/csnav/geometry/frame_change.py
       - src/csnav/geometry/local_frame.py
       - src/csnav/geometry/polyline.py
+      - src/csnav/geometry/raster.py
       - src/csnav/geometry/shapes.py
       - src/csnav/geometry/tile_grid.py
       - src/csnav/geometry/vertical.py
@@ -1242,12 +1255,17 @@ stages:
       - src/csnav/scene_graph/slice_builder.py
       - src/csnav/scene_graph/slice_pose.py
       - src/csnav/segmentation/confusion_matrix.py
+      - src/csnav/segmentation/feature_errors.py
       - src/csnav/segmentation/features.py
       - src/csnav/segmentation/metrics.py
       - src/csnav/segmentation/noise_priors.py
+      - src/csnav/segmentation/reference.py
       - src/csnav/sim/flight_masks.py
       - src/csnav/sim/frames.py
+      - src/csnav/sim/rendering.py
       - src/csnav/sim/segmenters.py
+      - src/csnav/sim/setup.py
+      - src/csnav/sim/slice_inputs.py
       - src/csnav/sim/slice_scoring.py
       - src/csnav/sim/track_io.py
       - src/csnav/sim/tracks.py
@@ -1260,12 +1278,12 @@ stages:
       - src/csnav/trajectory/waypoints.py
       - src/csnav/viz/map_view.py
       - src/csnav/viz/slice_inspector.py
-      - src/csnav/viz/slice_view.py
       - src/csnav/viz/static/slice_inspector.css
       - src/csnav/viz/static/slice_inspector.html
       - src/csnav/viz/static/slice_inspector.js
       - src/csnav/viz/static/window_selector.js
       - src/csnav/viz/style.py
+      - src/csnav/viz/window_imagery.py
       - src/csnav/viz/window_selector.py
       - ${causal_model.output.sim_dir}/tracks.parquet
       - ${causal_model.output.sim_dir}/manifests.json

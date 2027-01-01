@@ -174,7 +174,7 @@ class SliceBuilder:
             dilated_footprint_enu=dilated,
             dilated_footprint_wgs84=dilated_wgs84,
             roads=roads,
-            intersections=tuple(replace(j, radius_m=r, covered_share=share) for j, r, share in zip(junctions, radii, covered)),
+            intersections=tuple(replace(j, radius_m=r, covered_share=share) for j, r, share in zip(junctions, radii, covered, strict=True)),
         )
 
     def observe(self, panoptic: Any, pose: SlicePose) -> MetricObservation:

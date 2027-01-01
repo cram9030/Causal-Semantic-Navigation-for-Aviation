@@ -12,9 +12,15 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-from csnav.causal_model.association import SliceSolution
 from csnav.causal_model.localization import StateBelief, position_enu, prior_belief
+from csnav.causal_model.solution import SliceSolution
+from csnav.data.ground_truth.labels import PanopticClass
+from csnav.geometry.centerline_match import rows_under
+from csnav.scene_graph.metric import to_metric
 from csnav.scene_graph.slice_builder import SliceEvidence
+from csnav.scene_graph.slice_pose import SlicePose
+from csnav.sim.rendering import RenderedSlice, true_pose
+from csnav.sim.track_io import StoredSlice
 
 #: A CSJ row must be named if this many meters of it lie under the detection ...
 MUST_NAME_M = 12.0
@@ -27,6 +33,43 @@ def rows_right(answer: Iterable[str], truth: Mapping[str, float]) -> bool:
     must = {k for k, m in truth.items() if m >= MUST_NAME_M}
     may = {k for k, m in truth.items() if m >= MAY_NAME_M}
     return bool(set(answer)) and must <= set(answer) <= may
+
+
+def true_position_enu(stored: StoredSlice, pose: SlicePose) -> np.ndarray:
+    """``(east, north, height above the ellipsoid)`` of the aircraft in ``pose``'s slice frame, meters."""
+    state = stored.truth.state
+    east, north = pose.from_wgs84(np.array([[state.lon, state.lat]]))[0]
+    return np.array([east, north, state.height])
+
+
+def true_rows(stored: StoredSlice, rendered: RenderedSlice, evidence: SliceEvidence) -> dict[int, dict[str, float]]:
+    """Road detection -> meters of each CSJ row truly under it (`rows_under`; empty for a false positive)."""
+    pose, segments = true_pose(stored, evidence.pose.camera), {s.instance_id: s for s in rendered.label.segments}
+    parts = {k.segment_id: [pose.from_wgs84(np.asarray(p, dtype=float)) for p in k.landmark.parts] for k in evidence.candidates.roads}
+    out: dict[int, dict[str, float]] = {}
+    for road in to_metric(evidence.observation.pixels, pose).roads:
+        truth = segments.get(rendered.segmentation.true_instance.get(road.instance_id, 0))
+        rows = {i: parts[i] for i in truth.segment_ids if i in parts} if truth else {}
+        out[road.instance_id] = rows_under(road.polyline_enu, rows) if rows and road.has_centerline else {}
+    return out
+
+
+def road_outside_mask(rendered: RenderedSlice) -> tuple[dict[str, float], float | None]:
+    """Share of the mapped road surface the masks do not show as road: per CSJ row, and over the whole frame.
+
+    One value per labelled road, given to each of its rows; ``None`` without a mapped road in the frame. It says
+    what the network missed, for whatever reason: cover, shade, its own error or a wrong map.
+    """
+    road, rows, shown, total = int(PanopticClass.ROAD), {}, 0, 0
+    for s in rendered.label.segments:
+        surface = rendered.label.instance == s.instance_id
+        size = int(surface.sum())
+        if s.class_id != road or not size:
+            continue
+        seen = int((rendered.segmentation.semantic[surface] == road).sum())
+        rows.update(dict.fromkeys(s.segment_ids, 1.0 - seen / size))
+        shown, total = shown + seen, total + size
+    return rows, 1.0 - shown / total if total else None
 
 
 @dataclass(frozen=True)

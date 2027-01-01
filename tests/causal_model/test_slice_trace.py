@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import networkx as nx
@@ -11,7 +12,12 @@ import numpy as np
 import pytest
 
 from csnav.causal_model.association import solve_slice
-from csnav.causal_model.config import OCCLUSION_STATES, Mechanisms, SolverConfig
+from csnav.causal_model.config import (
+    OCCLUSION_STATES,
+    ROW_STATES,
+    Mechanisms,
+    SolverConfig,
+)
 from csnav.causal_model.filter_loop import FilterStep, posterior_state
 from csnav.causal_model.slice_dag_spec import (
     HUBS,
@@ -19,9 +25,10 @@ from csnav.causal_model.slice_dag_spec import (
     NodeSpec,
     SliceDAGSpec,
 )
+from csnav.causal_model.slice_problem import SliceProblem
 from csnav.causal_model.streets import StreetBelief
 from csnav.causal_model.tables import mechanism_tables, within_table
-from csnav.causal_model.trace import trace_slice
+from csnav.causal_model.trace import NOTICEABLE, trace_slice
 from tests.causal_model.scenes import make_scene
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -103,6 +110,37 @@ def test_trace_files_every_value_under_a_node(grid_streets, grid_manifest, mode)
     assert "truth" not in json.dumps(trace)
 
 
+def test_trace_shows_the_solutions_own_values(grid_streets, grid_manifest):
+    """The numbers under each node, against the objects they come from, for a slice that follows another."""
+    mech, config = Mechanisms(), SolverConfig()
+    evidence = make_scene(grid_streets, grid_manifest, np.random.default_rng(3), broken_share=0.5).evidence
+    solution = solve_slice(evidence, mech, config)
+    now = posterior_state(evidence, solution, 0.0)
+    before = replace(now, waypoint=replace(now.waypoint, time=now.waypoint.time - 5.0), p_correct_association=0.25)
+    trace = trace_slice(FilterStep(before, evidence, solution, now, StreetBelief.before_frame(evidence.candidates.roads, mech)), mech, config)
+    nodes, observed = trace["nodes"], evidence.observation
+    assert nodes["upd"]["height_change_m"] == pytest.approx(now.waypoint.height - evidence.prediction.waypoint.height, abs=1e-3)
+    assert nodes["prev"]["lat_deg"] == pytest.approx(before.waypoint.lat, abs=1e-7) and nodes["prev"]["probability_of_ids"] == 0.25
+    assert nodes["noise_O"]["seconds_since_previous"] == 5.0
+    assert nodes["noise_O"]["change_probability"] == pytest.approx(mech.change_probability(5.0), abs=1e-3)
+    assert nodes["noise_L"]["false_roads_per_km2"] == pytest.approx(1e6 * mech.fp_road_per_m2, rel=1e-3)
+    detected = solution.match_probability()
+    for row, values in trace["rows"].items():
+        assert values["presence"]["probability_detected"] == pytest.approx(min(detected.get(row, 0.0), 1.0), abs=1e-3)
+        np.testing.assert_allclose([values["occ_hat_prev"][s] for s in ROW_STATES], before.streets.row(row), atol=1e-3)
+    for j, known in enumerate(evidence.candidates.intersections):
+        assert (str(j) in trace["junctions"]) == (solution.junction_occlusion[j].in_view >= NOTICEABLE or j in solution.best.junctions.values())
+    influence = trace["influence"]
+    assert influence["detections"] and influence["ids"]["without_any"] == pytest.approx(solution.without()[0], abs=1e-3)
+    for d, partial in influence["detections"].items():
+        known = [solution.best.junctions[q] for q in observed.road(int(d)).intersection_ids if q in solution.best.junctions]
+        assert partial["touches"] == known and partial["ids_without"] == pytest.approx(solution.without([int(d)])[0], abs=1e-3)
+        for row, p in solution.match_probability(solution.without([int(d)])).items():
+            assert influence["rows"][row]["without"][d] == pytest.approx(p, abs=1e-3)
+    for row, p in solution.match_probability(solution.without()).items():
+        assert influence["rows"][row]["without_any"] == pytest.approx(p, abs=1e-3)
+
+
 def test_tables_are_the_mechanisms():
     mech = Mechanisms()
     tables = mechanism_tables(mech)
@@ -116,7 +154,33 @@ def test_tables_are_the_mechanisms():
             assert np.sum(numbers[:2, 0]) == pytest.approx(0.683, abs=0.02)  # two half-sigma bands
     for table in [*tables["street_state"], *tables["occ"], *tables["occ_j"], *tables["noise_legs"]]:
         np.testing.assert_allclose([sum(row[1:]) for row in table["rows"]], 1.0)
+    narrow, middle, wide = (c.below_m for c in mech.occlusion_prior)
+    assert wide is None and [r[0] for r in tables["occ"][0]["rows"]] == [f"under {narrow:g} m", f"{narrow:g} to {middle:g} m", f"{middle:g} m and wider"]
     assert [row[1:4] for row in tables["noise_L"][0]["rows"][:3]] == [list(mech.outcomes[s]) for s in OCCLUSION_STATES]
+
+
+def test_tables_give_the_solvers_own_numbers(grid_streets, grid_manifest):
+    """What a click on the page shows is what the solver multiplies by."""
+    mech = Mechanisms()
+    tables, evidence = mechanism_tables(mech), make_scene(grid_streets, grid_manifest, np.random.default_rng(3)).evidence
+    p = SliceProblem(evidence, mech, SolverConfig(), StreetBelief.before_frame(evidence.candidates.roads, mech))
+    j = next(j for j, c in enumerate(p.junctions) if c.covered_share < mech.state_cutoffs[0] and len(p.junction_rows[j]) == len(c.segment_ids) > 0)
+    other, each = p.junction_state[j]
+    n = len(p.junction_rows[j])
+    copies = {row[0]: row[1:] for row in tables["occ_j"][0]["rows"]}
+    for name, state in (("all clear", 0), ("all partial", 1), ("all hidden", 2)):
+        np.testing.assert_allclose(other + n * each[state], copies[name])
+    np.testing.assert_allclose(other + n * (2 * each[0] + each[1]) / 3, copies["one of three partial"])
+    for q, seen in enumerate(p.obs_junctions):
+        for k, c in enumerate(p.junctions):
+            table = {row[0]: row[1:] for row in tables["noise_legs"][0]["rows"]}
+            if not seen.cut and str(c.legs) in table:
+                assert p.log_legs(q, k) == pytest.approx(np.log(table[str(c.legs)][seen.legs - 1]))
+    street, width = np.eye(4)[1], 10.0  # a row known to be partial ...
+    later = mech.row_later(np.tile(street, (4, 1)), width, 5.0)
+    fresh = mech.row_given_street(width)[0, :3] / mech.row_given_street(width)[0, :3].sum()
+    change = {row[0]: row[1] for row in tables["noise_O"][0]["rows"]}["5 s"]
+    np.testing.assert_allclose(later[0], [*((1 - change) * street[:3] + change * fresh), 0.0])
 
 
 def test_within_table():

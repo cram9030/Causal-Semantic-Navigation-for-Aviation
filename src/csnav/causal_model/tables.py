@@ -18,8 +18,12 @@ from typing import Any
 import numpy as np
 from scipy.stats import norm
 
-from csnav.causal_model.association import LEG_CHOICES
-from csnav.causal_model.config import OCCLUSION_STATES, ROW_STATES, Mechanisms
+from csnav.causal_model.config import (
+    LEG_CHOICES,
+    OCCLUSION_STATES,
+    ROW_STATES,
+    Mechanisms,
+)
 
 _BANDS = (0.5, 1.0, 1.5, 2.0, 3.0, 5.0)  # in units of the smallest standard deviation
 _LEGS = range(1, LEG_CHOICES + 1)  # counts a detection can report
@@ -31,7 +35,7 @@ def _bands(sigma: float) -> list[float]:
 
 def _labels(edges: list[float], unit: str) -> list[str]:
     lows = [0.0, *edges]
-    return [f"{a:g} to {b:g}{unit}" for a, b in zip(lows, edges)] + [f"over {edges[-1]:g}{unit}"]
+    return [f"{a:g} to {b:g}{unit}" for a, b in zip(lows, edges, strict=False)] + [f"over {edges[-1]:g}{unit}"]
 
 
 def _size_table(title: str, sigmas: dict[str, float], unit: str, observed: tuple[str, str], scale: float = 1.0) -> dict[str, Any]:
@@ -59,9 +63,8 @@ def mechanism_tables(mech: Mechanisms) -> dict[str, list[dict[str, Any]]]:
          "rows": [[s, *map(float, line)] for s, line in zip(row_states, mech.row_given_street(low), strict=True)]}
         for name, _, low in classes
     ]  # fmt: skip
-    c = mech.occlusion_change_per_s
     change = {"title": "P(the row's occlusion is drawn afresh). Whether the row is there never changes", "head": ["Within", "probability"],
-              "rows": [[f"{t} s", 1.0 - (1.0 - c) ** t] for t in (1, 2, 5, 10)]}  # fmt: skip
+              "rows": [[f"{t} s", mech.change_probability(t)] for t in (1, 2, 5, 10)]}  # fmt: skip
     rows_seen = {"title": "P(what is detected of a row | its state)",
                  "head": ["Row's state", "whole", "clean stretch", "no clean detection", "partial detections, mean number"],
                  "rows": [*([s, *mech.outcomes[s], f"{mech.piece_rate[s]:g}"] for s in states), ["not there", 0.0, 0.0, 1.0, "0"]]}  # fmt: skip
@@ -73,7 +76,7 @@ def mechanism_tables(mech: Mechanisms) -> dict[str, list[dict[str, Any]]]:
     for name, mix in (("all clear", (1, 0, 0)), ("one of three partial", (2 / 3, 1 / 3, 0)), ("all partial", (0, 1, 0)), ("all hidden", (0, 0, 1))):
         copies.append([name, 1.0 - follow + follow * mix[0], follow * mix[1], follow * mix[2]])
     legs = {"title": "P(legs counted | legs on the map)", "head": ["On the map", *(str(n) for n in _LEGS)],
-            "rows": [[str(true), *(mech.legs_exact if n == true else (1.0 - mech.legs_exact) / (len(_LEGS) - 1) for n in _LEGS)]
+            "rows": [[str(true), *(mech.legs_probability(n, true) for n in _LEGS)]
                      for true in _LEGS[2:]]}  # fmt: skip
     return {
         "street_state": [prior | {"title": "P(street's condition), nothing known: the mean over its rows of"}],
@@ -99,4 +102,4 @@ def within_table(title: str, sigma_m: tuple[float, float]) -> dict[str, Any]:
     angle = (np.arange(720) + 0.5) * math.pi / 360.0
     spread = (np.cos(angle) / a) ** 2 + (np.sin(angle) / b) ** 2
     share = [float(np.mean((1.0 - np.exp(-0.5 * r * r * spread)) / (a * b * spread))) for r in radii]
-    return {"title": title, "head": ["Within", "probability"], "rows": [[f"{r:g} m", p] for r, p in zip(radii, share)]}
+    return {"title": title, "head": ["Within", "probability"], "rows": [[f"{r:g} m", p] for r, p in zip(radii, share, strict=True)]}

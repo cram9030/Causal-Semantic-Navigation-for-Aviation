@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 import yaml
@@ -14,21 +12,14 @@ import yaml
 from csnav.data.arcgis.models import Extent
 from csnav.segmentation.config import SplitConfig
 from csnav.segmentation.splits import block_split
+from tests.helpers import ROOT, load_script
 
-ROOT = Path(__file__).resolve().parents[2]
 IMAGERY = ROOT / "tests" / "fixtures" / "san_jose_imagery"
 VINTAGES = {"v2025": 2025, "v2026": 2026}  # trained on, held out
 LABEL_SET = "streets_current_l21"  # one set of labels for both
 #: Level-21 cells of the fixture: 10 x 10, i.e. 2 x 2 blocks of 4 cells and a one-cell ring.
 ROWS, COLS = range(813815, 813825), range(338511, 338521)
 BLOCK_TILES = 4
-
-
-def load_script(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def run_script(monkeypatch: pytest.MonkeyPatch, name: str, *argv: object) -> None:

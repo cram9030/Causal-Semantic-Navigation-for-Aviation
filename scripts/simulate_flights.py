@@ -38,11 +38,9 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.lidar import DemRaster  # noqa: E402
-from csnav.geometry.vertical import Navd88ToWgs84, OrthometricGround, VerticalDatumConfig  # noqa: E402
-from csnav.sim.track_io import TrackWriter  # noqa: E402
-from csnav.sim.tracks import WanderConfig, sample_track  # noqa: E402
-from csnav.trajectory.config import load_scenario  # noqa: E402
+from csnav.sim.setup import dem_ground, sim_scenario
+from csnav.sim.track_io import TrackWriter
+from csnav.sim.tracks import WanderConfig, sample_track
 
 logger = logging.getLogger("simulate_flights")
 
@@ -64,17 +62,14 @@ def main(argv: list[str] | None = None) -> int:
     unknown = set(sim) - SIM_KEYS
     if unknown:
         raise ValueError(f"unknown causal_model.sim keys: {sorted(unknown)}")
-    scenario = load_scenario(params_path.parent / sim["scenario"])
-    if sim.get("tube_radius_m") is not None:
-        scenario = scenario.with_tube_radius(float(sim["tube_radius_m"]))
+    scenario = sim_scenario(raw, params_path.parent)
     conops = scenario.conops
     if conops.vertical_containment is None:
         raise ValueError(f"scenario {scenario.id!r} needs conops.vertical_containment_m for N1's prior")
     wander = WanderConfig.from_dict(sim.get("wander"))
     dem_path = Path(args.dem) if args.dem else params_path.parent / raw["lidar"]["output"]
-    converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
-    ground = OrthometricGround(DemRaster.open(dem_path).orthometric_height_m, converter)
-    logger.info("ground: %s, NAVD88 -> %s", dem_path, converter.target_name)
+    ground = dem_ground(raw, dem_path)
+    logger.info("ground: %s, NAVD88 -> %s", dem_path, ground.converter.target_name)
     traj = scenario.trajectory_set.primary
     seed = int(sim["seed"])
 
@@ -96,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             "tracks": int(sim["n_tracks"]),
             "slices": rows,
             "dt_s": float(sim["dt_s"]),
-            "vertical_crs": converter.target_name,
+            "vertical_crs": ground.converter.target_name,
         }
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         Path(args.summary).write_text(json.dumps(summary, indent=2), encoding="utf-8")

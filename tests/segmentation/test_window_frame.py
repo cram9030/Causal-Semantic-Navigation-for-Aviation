@@ -17,7 +17,7 @@ from csnav.segmentation.confusion_matrix import tile_area_m2
 from csnav.segmentation.reference import build_reference
 from csnav.segmentation.windows import QUERY_PAD_SAFETY_FACTOR, query_pad_degrees, window_grid
 from csnav.trajectory.coverage import TileRef
-from tests.integration.conftest import load_script
+from tests.helpers import load_script
 from tests.segmentation.san_jose import FIXTURE, NAMES, real_window
 
 

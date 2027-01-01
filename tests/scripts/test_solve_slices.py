@@ -16,11 +16,13 @@ from csnav.causal_model.slice_dag_spec import SLICE_DAG
 from csnav.data.arcgis.streets import segments_from_geojson
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.data.street_topology import StreetRules
-from csnav.sim.flight_masks import FrameMasks, selected_slices
+from csnav.sim import setup
+from csnav.sim.flight_masks import FrameMasks, SliceSelection
 from csnav.sim.frames import StreetIndex, camera_view, render_label_frame
 from csnav.sim.segmenters import OracleSource
 from csnav.trajectory.config import load_scenario
 from csnav.viz.slice_inspector import LAYOUT, SliceInspector, diagram
+from tests.helpers import ShiftConverter, load_script
 from tests.sim.occluded import OccludedSource
 
 
@@ -49,7 +51,7 @@ def _save_broken_masks(params):
     camera = load_scenario(cm["sim"]["scenario"]).conops.camera
     streets, builder = StreetIndex(segments_from_geojson(streets)), GroundTruthBuilder(**StreetRules.from_params(raw["ground_truth"]).builder_kwargs())
     source = OccludedSource(OracleSource(), 0.5, 5, 30.0)
-    for stored in selected_slices(params.parent / "sim/tracks.parquet", cm["solve_slices"]):
+    for stored in SliceSelection.from_params(cm["solve_slices"]).read(params.parent / "sim/tracks.parquet"):
         view = camera_view(camera, stored.truth.state, stored.truth.attitude, stored.ground_height_m)
         seg = source.segment(render_label_frame(builder, streets, view))
         FrameMasks(seg.semantic, seg.instance, seg.scores, 0.9, 0.25).save(FrameMasks.path(params.parent / "masks", stored), view)
@@ -58,14 +60,13 @@ def _save_broken_masks(params):
 def _run(tmp_path, monkeypatch, **changes):
     v4._world(tmp_path, {"tracks": [0], "every_n_slices": 4, "max_slices": 2, "segmenter": "oracle"})
     params = str(_settings(tmp_path, **changes))
+    monkeypatch.setattr(setup, "Navd88ToWgs84", ShiftConverter)
     for name, out in (("simulate_flights", "sim/tracks.parquet"), ("build_sim_manifests", "sim/manifests.json")):
-        script = v4._script(name)
-        monkeypatch.setattr(script, "Navd88ToWgs84", v4._ShiftConverter)
+        script = load_script(name)
         assert script.main(["--params", params, "--output", str(tmp_path / out)]) == 0
     if changes.get("segmenter") is None:
         _save_broken_masks(tmp_path / "params.yaml")
-    script = v4._script("solve_slices")
-    monkeypatch.setattr(script, "Navd88ToWgs84", v4._ShiftConverter)
+    script = load_script("solve_slices")
     out = tmp_path / "out"
     assert script.main(["--params", params, "--page", str(out / "p.html"), "--errors", str(out / "e.csv"),
                         "--traces", str(out / "t.jsonl"), "--summary", str(out / "s.json")]) == 0  # fmt: skip

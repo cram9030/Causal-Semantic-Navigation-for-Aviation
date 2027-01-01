@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from csnav.geometry.centerline_match import rows_under
 from csnav.sim.segmenters import OracleSource
+from csnav.sim.rendering import RenderedSlice, true_pose
 from csnav.sim.slice_scoring import (
     SliceScore,
+    road_outside_mask,
     rows_right,
     score_prediction,
     summarize,
+    true_position_enu,
+    true_rows,
 )
+from csnav.sim.track_io import StoredSlice
 from tests.causal_model.scenes import make_scene
 from tests.scene_graph.conftest import CAM, GROUND_M, render, waypoint
 from tests.scene_graph.conftest import grid_manifest, grid_streets  # noqa: F401  (fixtures)
@@ -65,3 +71,49 @@ def test_occlusion_breaks_roads_up_and_keeps_their_identity(grid_streets):  # no
     assert ((seg.semantic > 0) == (seg.instance > 0)).all() and set(seg.scores) == set(seg.true_instance)
     untouched = OccludedSource(OracleSource(), 0.0, 6, 28.0).segment(label)
     assert (untouched.instance == label.instance).all()
+
+
+def test_road_the_masks_do_not_show(grid_streets):  # noqa: F811
+    from csnav.geometry.camera import Attitude
+
+    label = render(waypoint(0.0, 0.0, 260.0), Attitude(0, 0, 0), grid_streets)
+    seg = OracleSource().segment(label)
+    rows, all_of_it = road_outside_mask(RenderedSlice(label, seg, None))
+    roads = [s for s in label.segments if not s.intersection_segment_ids]
+    assert all_of_it == 0.0 and rows == {i: 0.0 for s in roads for i in s.segment_ids}
+    hidden, size = roads[0], {s.instance_id: int((label.instance == s.instance_id).sum()) for s in roads}
+    semantic = np.where(label.instance == hidden.instance_id, 2, seg.semantic)  # shown as an intersection: not as road
+    rows, all_of_it = road_outside_mask(RenderedSlice(label, SimpleNamespace(semantic=semantic), None))
+    assert {i for i, share in rows.items() if share == 1.0} == set(hidden.segment_ids)
+    assert all_of_it == pytest.approx(size[hidden.instance_id] / sum(size.values()))
+    empty = SimpleNamespace(segments=(), instance=label.instance)
+    assert road_outside_mask(RenderedSlice(empty, seg, None)) == ({}, None)
+
+
+def test_the_truth_is_taken_at_the_true_state(grid_streets, grid_manifest):  # noqa: F811
+    """Rows under a detection are measured from where the aircraft really was, not from the prediction."""
+    from dataclasses import replace
+
+    from csnav.geometry.camera import Attitude
+    from csnav.scene_graph.slice_builder import SliceBuilder
+    from csnav.trajectory.config import ConopsConfig
+    from tests.scene_graph.conftest import TUBE_M, FlatGround, prediction
+
+    level, state = Attitude(0, 0, 0), waypoint(0.0, 0.0, 260.0)
+    hat = prediction(waypoint(35.0, -20.0, 260.0))
+    stored = StoredSlice(0, SimpleNamespace(state=state, attitude=level, prediction=hat, index=0), GROUND_M)
+    label = render(state, level, grid_streets)
+    seg = OracleSource().segment(label)
+    builder = SliceBuilder(ConopsConfig(tube_radius=TUBE_M, window_length=1000.0, camera=CAM, vertical_containment=20.0), FlatGround(GROUND_M))
+    evidence = builder.build(hat, level, grid_manifest, seg)
+    np.testing.assert_allclose(true_position_enu(stored, evidence.pose), [-35.0, 20.0, 260.0], atol=0.01)
+    np.testing.assert_allclose(true_position_enu(stored, true_pose(stored, CAM)), [0.0, 0.0, 260.0], atol=1e-6)
+    got = true_rows(stored, RenderedSlice(label, seg, None), evidence)
+    by_id = {s.instance_id: set(s.segment_ids) for s in label.segments}
+    assert set(got) == {r.instance_id for r in evidence.observation.roads}
+    for road in evidence.observation.roads:
+        if road.has_centerline:
+            rows = got[road.instance_id]
+            assert set(rows) <= by_id[road.instance_id] and sum(rows.values()) == pytest.approx(road.length_m, rel=0.05)
+    false = replace(seg, true_instance=dict.fromkeys(seg.true_instance, 0))
+    assert not any(true_rows(stored, RenderedSlice(label, false, None), evidence).values())
