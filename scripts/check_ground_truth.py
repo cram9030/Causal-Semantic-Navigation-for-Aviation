@@ -32,7 +32,7 @@ full-AOI label set of hundreds of thousands of tiles.
 Example::
 
     uv run python scripts/check_ground_truth.py \\
-        --labels-dir data/ground_truth/current \\
+        --labels-dir data/ground_truth/streets_current_l21 \\
         --report out/ground_truth_check_report.json \\
         --default-width-report out/ground_truth_default_width_segments.csv
 """

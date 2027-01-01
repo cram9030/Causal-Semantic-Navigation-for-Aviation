@@ -72,6 +72,12 @@ rows per class for these cut-offs and for equal thirds, how many windows must be
 the imagery coverage and tile size of each vintage. The same numbers go to
 `out/occlusion_labels/group_counts.json`.
 
+**Which imagery.** Windows are read from the archived GeoTIFFs in `occlusion_labels.geotiff_dir`
+(`data/raw/dpw_imagery`), and missing tiles are fetched as GeoTIFFs into `occlusion_labels.imagery_dir`.
+The pipeline's own imagery is stored differently (native JPEG/PNG, `imagery.output_dir`) and is not used:
+a label's imagery fingerprint is a hash of its GeoTIFF files' bytes, so reading other files would mark
+every finished label as changed.
+
 **Download.** A window is 100 tiles. The committed 2026 window takes 8.0 MB as the compressed GeoTIFFs
 the project stores (19.1 MB uncompressed). It was JPEG-compressed once already, so expect somewhat
 more from the server.

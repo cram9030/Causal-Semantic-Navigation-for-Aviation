@@ -5,7 +5,8 @@ size, hold-out vintages, learning rate, ...) lives in ``params.yaml`` and is
 read from there - never hardcoded in a script. The ``segmentation:`` block is
 the experiment definition; ``ground_truth.vintages`` (already used by the
 ground-truth stages) is the catalogue of labelled imagery vintages it draws
-from.
+from. A vintage names the entry of ``ground_truth.label_sets`` it is labelled
+by: one label set serves every vintage with the same streets and level.
 
 Units are given per field. "Tiles" are canonical level-21 web-mercator tile
 cells (~15 m on a side at San Jose's latitude; see `csnav.segmentation.splits`).
@@ -22,10 +23,14 @@ import yaml
 
 @dataclass(frozen=True)
 class VintageSpec:
-    """One labelled imagery vintage: where its labels and imagery live, and its capture year."""
+    """One labelled imagery vintage: where its labels and imagery live, and its capture year.
+
+    ``labels_dir`` belongs to ``label_set`` and is shared by every vintage naming it.
+    """
 
     key: str
     year: int
+    label_set: str
     labels_dir: Path
     imagery_dir: Path
     streets_source: str
@@ -197,17 +202,22 @@ def parse_params(raw: dict[str, Any], root: str | Path = ".") -> SegmentationPar
     seg = raw["segmentation"]
     output_dir = root / gt["output_dir"]
 
+    label_sets = {str(k): v for k, v in gt["label_sets"].items()}
     vintages: dict[str, VintageSpec] = {}
     for key, item in gt["vintages"].items():
         key = str(key)
         if "year" not in item:
             raise ValueError(f"ground_truth.vintages.{key} needs a `year:` for the segmentation stages")
+        label_set = str(item["label_set"])
+        if label_set not in label_sets:
+            raise ValueError(f"ground_truth.vintages.{key} names label set {label_set!r}, which is not in ground_truth.label_sets")
         vintages[key] = VintageSpec(
             key=key,
             year=int(item["year"]),
-            labels_dir=output_dir / key,
+            label_set=label_set,
+            labels_dir=output_dir / label_set,
             imagery_dir=root / item["imagery_dir"],
-            streets_source=str(item["streets_geojson"]),
+            streets_source=str(label_sets[label_set]["streets_geojson"]),
         )
 
     plan = VintagePlan(

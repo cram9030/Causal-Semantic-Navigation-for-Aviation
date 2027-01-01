@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -122,3 +124,16 @@ def test_save_replaces_rather_than_writes_through_a_hardlinked_file(tmp_path, ti
     for link, original in cached.items():
         assert link.read_bytes() == original
     assert not PanopticLabel.load(raster_path).semantic.any()
+
+
+def test_labels_written_before_sets_were_shared_still_load(tmp_path, tile, transform):
+    """Their sidecar names the imagery GeoTIFF the grid was read from; new ones have null there."""
+    raster_path, sidecar_path = _label(tile, transform).save(tmp_path)
+    raw = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert raw["imagery_source"] == "test.tif" and raw["schema_version"] == LABEL_SCHEMA_VERSION == 3
+    for source in ("data/raw/dpw_imagery/DPW_ImageryCached2025/21_1_2.tif", None):
+        sidecar_path.write_text(json.dumps({**raw, "imagery_source": source}), encoding="utf-8")
+        assert PanopticLabel.load(raster_path).imagery_source == source
+    del raw["imagery_source"]
+    sidecar_path.write_text(json.dumps(raw), encoding="utf-8")
+    assert PanopticLabel.load(raster_path).imagery_source is None

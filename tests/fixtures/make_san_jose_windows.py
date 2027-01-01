@@ -16,13 +16,13 @@ import json
 import sys
 from pathlib import Path
 
-import rasterio
 from shapely.geometry import box
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from csnav.data.arcgis.streets import segment_geometry, segments_from_geojson  # noqa: E402
+from csnav.geometry.tile_grid import tile_grid  # noqa: E402
 from csnav.segmentation.config import load_params  # noqa: E402
 from csnav.segmentation.splits import covered_cells, read_split_manifest  # noqa: E402
 from csnav.segmentation.windows import cells_bounds, query_pad_degrees, window_cells  # noqa: E402
@@ -53,9 +53,9 @@ def main() -> None:
         r0, r1, c0, c1 = covered_cells(rec.bounds, level)
         for name, (wr0, wr1, wc0, wc1) in cells.items():
             if r0 <= wr1 and wr0 <= r1 and c0 <= wc1 and wc0 <= c1:
-                with rasterio.open(ROOT / spec.imagery_dir / f"{rec.stem}.tif") as src:
-                    t = src.transform
-                    tiles[name].append([t.a, t.c, t.e, t.f, src.width, src.height])
+                grid = tile_grid(*map(int, rec.stem.split("_")))
+                t = grid.transform
+                tiles[name].append([t.a, t.c, t.e, t.f, grid.width, grid.height])
     windows = {}
     for name, block in BLOCKS.items():
         bounds = cells_bounds(cells[name], level)

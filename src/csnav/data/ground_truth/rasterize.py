@@ -5,13 +5,12 @@ role sketched in `docs/INTEGRATION_PLAN.md` §7's UML diagram. Two deliberate
 departures from that sketch, both documented in
 `docs/phase2_ground_truth_rasterization.md`:
 
-1. **No live `ArcGISTileClient` call.** The imagery pixel grid (width, height,
-   affine transform) this module rasterizes onto is supplied by the caller,
-   read from an already-fetched, already-reprojected imagery GeoTIFF (the
-   output of `scripts/fetch_historic_imagery.py`) - this keeps rasterization
-   itself a pure function of geometry (testable without a real raster file or
-   network access) and guarantees pixel-for-pixel alignment with whatever
-   imagery a training loader actually reads.
+1. **No live `ArcGISTileClient` call, and no imagery.** The pixel grid (width,
+   height, affine transform) this module rasterizes onto is supplied by the
+   caller, computed from the tile's (level, row, col) by
+   `csnav.geometry.tile_grid` - this keeps rasterization itself a pure function
+   of geometry, and imagery is reprojected onto that same grid, so labels line
+   up pixel for pixel with what a training loader reads.
 2. **Streets come from an in-memory `StreetSegment` list**, not a live
    `CSJStreetsClient` call - the same "pin to an archived pull, don't re-query
    the weekly-refreshed live layer" reasoning `StaticStreetsSource` already
@@ -376,14 +375,13 @@ class GroundTruthBuilder:
         height: int,
         transform: Affine,
         streets_source: str | None = None,
-        imagery_source: str | None = None,
         street_intersections: Sequence[StreetIntersection] | None = None,
     ) -> PanopticLabel:
         """Rasterize ``streets`` onto ``tile``'s ``(width, height)`` pixel grid.
 
         ``transform`` is the affine WGS84-degrees-to-pixel mapping for that
-        grid - callers read it straight off the tile's source imagery
-        GeoTIFF, so the returned label lines up with it exactly.
+        grid - `csnav.geometry.tile_grid.tile_grid` gives it, and imagery is
+        reprojected onto the same grid, so the label lines up with it exactly.
         ``streets`` need not already be clipped to the tile: only the portion
         intersecting ``tile.bounds`` is used. Returns an all-background label
         (valid, not an error) when nothing intersects.
@@ -432,7 +430,6 @@ class GroundTruthBuilder:
             crs="EPSG:4326",
             segments=tuple(segments),
             streets_source=streets_source,
-            imagery_source=imagery_source,
         )
 
     def build_shapes_enu(

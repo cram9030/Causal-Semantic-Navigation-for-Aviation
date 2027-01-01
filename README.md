@@ -131,7 +131,7 @@ commitment, not a config tweak.
 before you run `fetch_imagery` at that scale**: per "Why `dvc repro`
 doesn't go stale" below, DVC reconciles a stage's output directory to
 *exactly* what that run produced - every time. `fetch_imagery` treats
-`data/raw/dpw_imagery` as one output it fully owns; if a run discovers
+`data/raw/dpw_imagery_native` as one output it fully owns; if a run discovers
 fewer vintages than a previous run did (a narrower `--name-contains`, a
 vintage the live catalog stopped serving, or simply killing the run before
 it reaches every vintage), the next time DVC checks out that stage's
@@ -145,13 +145,15 @@ it only reliably works when nothing dvc.yaml declares as that stage's
 require.
 
 ```
-fetch_imagery -+                                      fetch_lidar    visualize_trajectories
-                +-> build_ground_truth@<vintage> -+
-fetch_streets -+-> build_manifests                +-> check_ground_truth@<vintage>
-                                                    +-> visualize_ground_truth@<vintage>
+fetch_lidar    visualize_trajectories
 
-build_ground_truth -> make_splits -> train_segmentation -> evaluate_segmentation
-                                       -> build_noise_priors -> visualize_segmentation
+fetch_streets -+-> build_manifests
+               +-> build_ground_truth@<label set> -+-> check_ground_truth@<label set>
+                                                   +-> visualize_ground_truth@<vintage>
+fetch_imagery -------------------------------------+
+
+build_ground_truth, fetch_imagery -> make_splits -> train_segmentation -> evaluate_segmentation
+                                                                       -> build_noise_priors -> visualize_segmentation
 
 train_segmentation -+-> calibrate_features
                     +-> predict_labeled_windows -> measure_noise -> fit_noise -+
@@ -174,10 +176,14 @@ AOI's measured per-tile sizes):
   tracked file, run `uv run dvc unprotect <path>` first. After cloning or
   changing `cache.type`, `uv run dvc checkout --relink` converts existing
   copies to links.
-- **Rasters are written as lossless DEFLATE-compressed GeoTIFFs**
-  (imagery ~2.2x smaller, label rasters ~140x smaller, bit-identical on
-  read). Tiles fetched before this change stay uncompressed until
-  re-fetched/rebuilt; both read the same.
+- **Imagery is stored as the server's own JPEG/PNG bytes** and reprojected
+  when read (`csnav.data.imagery`), smaller than the GeoTIFFs used before.
+  Those stay in `data/raw/dpw_imagery` as a frozen archive for
+  the occlusion labels; see
+  [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md).
+- **Labels are built once per street snapshot and tile level**, not per
+  vintage, as lossless DEFLATE-compressed GeoTIFFs (~140x smaller than
+  uncompressed).
 - **`visualize_ground_truth` renders a bounded sample**
   (`ground_truth.viz_sample`, default 500 tiles per vintage) rather than
   every tile - unbounded, its gallery alone is ~35 GB and ~770k files per
@@ -185,14 +191,14 @@ AOI's measured per-tile sizes):
 
 | Stage | What it does | Details |
 | --- | --- | --- |
-| `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
+| `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI, stored as the server sends them. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
 | `fetch_streets` | Pull CSJ Streets centerlines for the AOI. | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `fetch_lidar` | Pull a ground-elevation raster for the AOI (USGS 3DEP). | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `visualize_trajectories` | Render the trajectory set's structural/spatial review maps. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
 | `build_manifests` | Build and pin the per-window landmark manifests. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
-| `build_ground_truth@<vintage>` | Rasterize panoptic ground-truth labels for one imagery vintage. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `check_ground_truth@<vintage>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `build_ground_truth@<label set>` | Rasterize panoptic ground-truth labels from one street snapshot at one tile level. Reads no imagery: vintages with the same streets and level share the set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `check_ground_truth@<label set>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of one vintage's imagery and its label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `make_splits` | Assign every labeled tile to train, val, test or hold-out, by place and vintage. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `train_segmentation` | Fine-tune Mask2Former (GPU). | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `evaluate_segmentation`, `build_noise_priors`, `visualize_segmentation` | Score the model on the hold-outs, fit the noise priors, render the report and gallery. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
@@ -249,11 +255,12 @@ CSJ Streets layer) so the manifest it builds is reproducible from the exact
 street geometry it was built against - the live layer refreshes weekly and
 would not reproduce it (see `docs/INTEGRATION_PLAN.md` §3.3 "Pinning").
 `visualize_trajectories` only needs the scenario config, so it has no such
-dependency and can run standalone. `build_ground_truth`,
-`check_ground_truth`, and `visualize_ground_truth` are each a `foreach` over
-`params.yaml`'s `ground_truth.vintages` map, one entry per (imagery vintage
-directory, matching street-network snapshot) pairing - adding another
-vintage to the training set is a `params.yaml` edit, not a new stage.
+dependency and can run standalone. `build_ground_truth` and
+`check_ground_truth` are a `foreach` over `params.yaml`'s
+`ground_truth.label_sets` map, one entry per (street-network snapshot, tile
+level). `visualize_ground_truth` is a `foreach` over `ground_truth.vintages`,
+which pairs each imagery directory with the label set for it - adding another
+vintage or street snapshot is a `params.yaml` edit, not a new stage.
 
 Stage parameters (AOI bbox, service URLs and the pinned CSJ Streets
 layer/filter, output paths, and - the swept CONOPS/altitude parameter

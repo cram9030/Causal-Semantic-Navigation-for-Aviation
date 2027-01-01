@@ -59,8 +59,9 @@ class LabelingProject:
                                 "are fixed before labeling, from scripts/count_occlusion_groups.py's output")  # fmt: skip
         imagery = {}
         for vintage in seg.plan.holdout:
-            existing = root / seg.vintages[vintage].imagery_dir
-            imagery[vintage] = LabelImagery(existing, root / config.imagery_dir / existing.name, seg.split.canonical_level)
+            service = seg.vintages[vintage].imagery_dir.name  # folders are named after the tile service everywhere
+            imagery[vintage] = LabelImagery(root / config.geotiff_dir / service, root / config.imagery_dir / service,
+                                            seg.split.canonical_level)  # fmt: skip
         return cls(
             config=config,
             split=seg.split,

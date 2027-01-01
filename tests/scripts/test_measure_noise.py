@@ -12,9 +12,10 @@ import numpy as np
 import pytest
 
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.data.imagery import read_tile
 from csnav.occlusion_labels.project import LabelingProject
 from csnav.segmentation.window_prediction import WindowMasks
-from csnav.segmentation.windows import WindowGroundTruth, read_tile, window_grid
+from csnav.segmentation.windows import WindowGroundTruth, window_grid
 from tests.occlusion_labels.san_jose import ROOT, label_window, write_project
 
 sys.path.insert(0, str(ROOT / "scripts"))

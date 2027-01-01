@@ -308,3 +308,43 @@ def test_a_wide_roads_junction_reaches_in_from_far_outside():
     assert [round(j.radius_m, 2) for j in found.junctions] == [33.25]
     (row,) = (r for r in found.rows if r.object_id == "2")
     assert row.visible_m == pytest.approx(60.0 - 3.25, abs=0.1)
+
+
+# ------------------------------------------------------------------------------ fingerprints of saved labels
+
+#: `LabelImagery.fingerprint` of the committed window, computed before imagery was stored natively (commit
+#: 7f6c28d). A label drawn on these files is only valid while this does not change.
+FINGERPRINTS = {
+    "v2025": "05f1f5233504255f7718775a30088f16bb4355b31d344ee5feeca60b79d5e401",
+    "v2026": "3a336dfa043a0b20b8f1260d855b92e2e4f750163c83061d280b290815f4c7a3",
+}
+
+
+@pytest.mark.parametrize("vintage", FINGERPRINTS)
+def test_the_fingerprint_of_a_window_stored_as_geotiffs_never_changes(tmp_path, vintage):
+    assert LabelImagery(FIXTURE / vintage, tmp_path, 21).fingerprint(SITE) == FINGERPRINTS[vintage]
+
+
+def test_labeling_reads_the_geotiff_archive_and_not_the_pipelines_tiles(tmp_path):
+    params = san_jose.write_project(tmp_path)
+    raw = yaml.safe_load(params.read_text(encoding="utf-8"))
+    archive = tmp_path / raw["occlusion_labels"]["geotiff_dir"] / "DPW_ImageryCached2026"
+    archive.parent.mkdir(parents=True)
+    (tmp_path / raw["occlusion_labels"]["imagery_dir"] / "DPW_ImageryCached2026").rename(archive)
+    native = tmp_path / raw["ground_truth"]["vintages"]["v2026"]["imagery_dir"]
+    native.mkdir(parents=True)
+    for path in archive.glob("*.tif"):
+        (native / f"{path.stem}.jpg").write_bytes(b"the same tile, stored another way")
+
+    project = san_jose.LabelingProject.load(params)
+    (block,) = project.windows
+    tiles = project.imagery["v2026"].window(project.windows[block].site)
+    assert {p.parent for p in tiles.paths} == {archive.resolve()} and not tiles.unfetched
+    assert project.imagery["v2026"].fingerprint(project.windows[block].site) == FINGERPRINTS["v2026"]
+
+
+def test_the_geotiff_archive_is_nothing_a_stage_writes():
+    archive = Path(PARAMS["occlusion_labels"]["geotiff_dir"])
+    assert archive == Path("data/raw/dpw_imagery")
+    assert not Path(PARAMS["imagery"]["output_dir"]).is_relative_to(archive)
+    assert not archive.is_relative_to(PARAMS["imagery"]["output_dir"])

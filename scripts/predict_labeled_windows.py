@@ -22,11 +22,12 @@ from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from csnav.data.imagery import read_tile  # noqa: E402
 from csnav.occlusion_labels.project import LabelingProject, NotReadyError  # noqa: E402
 from csnav.segmentation.config import load_params  # noqa: E402
 from csnav.segmentation.feature_calibration import CalibrationConfig  # noqa: E402
 from csnav.segmentation.window_prediction import predict_window  # noqa: E402
-from csnav.segmentation.windows import read_tile, stitch_tiles  # noqa: E402
+from csnav.segmentation.windows import stitch_tiles  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:

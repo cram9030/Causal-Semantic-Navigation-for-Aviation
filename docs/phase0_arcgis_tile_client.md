@@ -2,9 +2,9 @@
 
 Phase 0 data collection needs aerial imagery tiles from San Jose's ArcGIS
 Server (`geo.sanjoseca.gov`), specifically the `DPW_ImageryCached` service
-and its historic counterparts, reprojected from the service's native
-EPSG:3857 (Web Mercator) into EPSG:4326 for the rest of the training-data
-pipeline.
+and its historic counterparts. Tiles are stored exactly as the server sends
+them, in its native EPSG:3857 (Web Mercator), and reprojected into EPSG:4326
+when they are read (see "Stored as served, reprojected on read" below).
 
 ## Why discovery instead of a hardcoded service name
 
@@ -27,14 +27,45 @@ src/csnav/data/arcgis/
 ├── projections.py    # EPSG:4326 <-> EPSG:3857 helpers (pyproj)
 ├── catalog.py         # ArcGISCatalog: recursive service discovery + historic-year extraction
 ├── tiles.py            # ArcGIS tileInfo-based tile bounds / row-col-for-extent math
+├── imagery_scheme.py    # the services' tile scheme without a server: which tiles cover an area
 ├── client.py            # ArcGISTileClient: WMTS / /tile / /export, picks the best transport
 └── reproject.py          # warp fetched tile bytes from EPSG:3857 to EPSG:4326 (rasterio)
+
+src/csnav/geometry/tile_grid.py   # a tile's (level, row, col) -> its bounds and WGS84 pixel grid
+src/csnav/data/imagery.py         # the reader: native tile or GeoTIFF -> RGB and transform
 ```
 
 `scripts/fetch_historic_imagery.py` ties these together: discover every
-matching service, fetch the tiles covering a bounding box for each one, warp
-to EPSG:4326, and write one GeoTIFF per tile under
-`<output-dir>/<service-name>/`.
+matching service, fetch the tiles covering a bounding box for each one, and
+save the server's bytes under `<output-dir>/<service-name>/`.
+
+## Stored as served, reprojected on read
+
+A tile is saved unchanged as `{level}_{row}_{col}.jpg` or `.png`. The caches
+are "MIXED" format, so the suffix comes from the first bytes of each tile, not
+from the metadata or the response header. Before it is saved, a tile must
+decode to 256 x 256 pixels: ArcGIS can answer an error with status 200.
+
+`csnav.data.imagery.read_tile` is the only reader. It takes the tile's position
+from its name (`csnav.geometry.tile_grid`), reprojects it in memory with
+`reproject_tile_to_4326`, and returns RGB plus the WGS84 transform: the same
+pixels the project used to store as GeoTIFFs. It still reads `.tif` tiles as
+they are. If one tile is stored more than once, `.jpg` wins over `.png`, and
+both win over `.tif`.
+
+- **A stored tile has no georeferencing**, so the fetch refuses a service whose
+  published grid is more than 0.01 px from `tile_grid`.
+- **Cost.** On one CPU core, with the 100 fixture tiles encoded as JPEG quality
+  90, a native tile takes about 13 ms to load and a DEFLATE GeoTIFF of the same
+  tile about 1.2 ms. They take 14 KB and 83 KB on disk; the server's own files
+  may differ.
+- **`data/raw/dpw_imagery/` holds the GeoTIFFs fetched before this.** It is a
+  frozen archive that occlusion labeling still reads
+  (`occlusion_labels.geotiff_dir`), because the hand labels' fingerprints cover
+  those files' bytes. Nothing writes to it, and once `dvc add` has recorded it
+  the fetch script refuses it as `--output-dir`.
+  `scripts/compare_tile_storage.py` compares the archive with the native tiles,
+  and per-vintage labels and splits with the shared ones, over every tile.
 
 ## Transport selection
 
@@ -93,24 +124,25 @@ one-off AOI or debugging:
 ```bash
 uv run python scripts/fetch_historic_imagery.py \
     --bbox -121.95 37.30 -121.85 37.36 \
-    --output-dir data/raw/dpw_imagery
+    --output-dir data/raw/dpw_imagery_native
 ```
 
 This discovers every `DPW_Imagery*` service under the `Imagery` folder
 (current + all historic vintages), fetches the tiles covering the bounding
-box for each one, reprojects them from EPSG:3857 to EPSG:4326, and writes
-one GeoTIFF per tile under `data/raw/dpw_imagery/<service-name>/`.
+box for each one, and writes them under
+`data/raw/dpw_imagery_native/<service-name>/`.
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--bbox MINLON MINLAT MAXLON MAXLAT` | yes | - | Area of interest, as four floats in EPSG:4326 (lon/lat degrees). |
-| `--output-dir PATH` | yes | - | Directory to write GeoTIFFs into; one subfolder per discovered service, created if missing. |
+| `--output-dir PATH` | yes | - | Directory to write tiles into; one subfolder per discovered service, created if missing. |
 | `--base-url URL` | no | `https://geo.sanjoseca.gov/server/rest/services` | Root of the ArcGIS REST services directory to search. |
 | `--name-contains TEXT` | no | `DPW_Imagery` | Substring used to match service names under `Imagery` - matches every historic vintage whose name contains it (e.g. also matches `DPW_ImageryCached2025`), not just one exact name. |
 | `--level N` | no | auto-detected (see below) | Tile LOD level to fetch, per that service's own `tileInfo`. Used as the fallback for any service not found in `--levels-file` (or for all services, if `--levels-file` isn't given). |
 | `--levels-file PATH` | no | none | YAML file (e.g. `params.yaml`) holding a `{service-name: level}` map (see `--levels-key`) - pins each historic vintage to its own level instead of one shared `--level`. See "Pinning each vintage to its own level" below. |
 | `--levels-key KEY` | no | `imagery.levels` | Dotted path to the `{service-name: level}` map within `--levels-file`. |
-| `--overwrite` | no | off | Re-fetch a tile even if its output GeoTIFF already exists. Without it, a tile already on disk is skipped - see "Resuming a run" below. |
+| `--workers N` | no | 4 | Tiles downloaded at a time (`imagery.workers` in `params.yaml`). Keep it small: it is a public city server. |
+| `--overwrite` | no | off | Re-fetch a tile even if it is already on disk. Without it, a tile already on disk is skipped - see "Resuming a run" below. |
 | `--coverage-sample-size N` | no | 25 | Tiles to sample when checking a level actually has cached coverage for the AOI before committing to a full run - see "Auto-detected level" below. |
 | `--skip-coverage-check` | no | off | Skip that sample check entirely. With `--level`, fetches it unconditionally; without `--level`, falls back to the naive finest-level default, unchecked. |
 | `-v`, `--verbose` | no | off | Enable DEBUG-level logging, including per-tile "not cached at this level" messages that are otherwise suppressed. |
@@ -135,14 +167,21 @@ miss extremely sparse coverage - pass `--skip-coverage-check` to force that
 
 ### Resuming a run
 
-Re-running the same command skips any tile whose output GeoTIFF
-(`<level>_<row>_<col>.tif`) already exists in `<output-dir>/<service-name>/`,
-instead of re-downloading and re-warping it - safe to interrupt (Ctrl-C) and
+Re-running the same command skips any tile that already exists in
+`<output-dir>/<service-name>/`, as `.jpg` or `.png`,
+instead of re-downloading it - safe to interrupt (Ctrl-C) and
 restart, or to rerun with a larger/overlapping `--bbox`. Each tile is written
 to a temp file and renamed into place only once it's complete, so an
 interrupted write never leaves a partial file that a later run would
 mistake for a finished download. Pass `--overwrite` to force re-fetching
 everything instead.
+
+A request that fails with 429, a 5xx status or a broken connection is tried up
+to 5 times. The wait starts at about a second and doubles, or is as long as the
+server's `Retry-After` asks, at most a minute. A tile that still fails is
+counted as failed and leaves no file; run the same command again to retry it.
+**The script still exits 0 then**, so check its log for failures before relying
+on the result.
 
 Even at the auto-detected (or explicitly requested) level, ArcGIS only
 generates cache tiles where source imagery actually exists, so it's normal
@@ -167,7 +206,7 @@ skipped). Two reasons this is pinned per vintage rather than left to
 auto-detect, or pinned to one shared value:
 
 - Auto-detection re-probes the live server on every run. Output filenames
-  are `<level>_<row>_<col>.tif`, so if a rerun's live probe happens to land
+  start with `<level>_<row>_<col>`, so if a rerun's live probe happens to land
   on a different level than an earlier run did, every already-downloaded
   tile becomes invisible to the "Resuming a run" skip check above under the
   new level's filename prefix - what looks like (and, over the network,

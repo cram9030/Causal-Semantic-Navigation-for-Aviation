@@ -3,7 +3,8 @@
 Tiles come back from the client as raw PNG/JPEG bytes with no embedded
 georeferencing, so the caller supplies the tile's known bounds (computed via
 :func:`csnav.data.arcgis.tiles.tile_bounds`) and this module builds the
-source transform itself before warping.
+source transform itself before warping. The grid it warps onto is
+:func:`csnav.geometry.tile_grid.wgs84_grid`, the same rule the labels use.
 """
 
 from __future__ import annotations
@@ -18,13 +19,12 @@ import rasterio
 from rasterio.errors import NotGeoreferencedWarning
 from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
-from rasterio.warp import Resampling, calculate_default_transform, reproject
+from rasterio.warp import Resampling, reproject
+
+from csnav.geometry.tile_grid import DST_CRS, SRC_CRS, wgs84_grid
 
 from .models import Extent
 from .projections import WEB_MERCATOR_WKIDS
-
-DST_CRS = "EPSG:4326"
-SRC_CRS = "EPSG:3857"
 
 
 def lossless_compression_options(dtype: np.dtype | str) -> dict[str, Any]:
@@ -95,29 +95,26 @@ def reproject_tile_to_4326(
                 src.width, src.height,
             )
 
-            # calculate_default_transform wants the source-CRS bounds; it derives
-            # the destination transform/size itself.
-            dst_transform, dst_width, dst_height = calculate_default_transform(
-                SRC_CRS, DST_CRS, src.width, src.height,
-                bounds_3857.xmin, bounds_3857.ymin, bounds_3857.xmax, bounds_3857.ymax,
+            grid = wgs84_grid(
+                (bounds_3857.xmin, bounds_3857.ymin, bounds_3857.xmax, bounds_3857.ymax), src.width, src.height
             )
 
-            dst_data = np.zeros((src.count, dst_height, dst_width), dtype=src.dtypes[0])
+            dst_data = np.zeros((src.count, grid.height, grid.width), dtype=src.dtypes[0])
             for band in range(1, src.count + 1):
                 reproject(
                     source=src.read(band),
                     destination=dst_data[band - 1],
                     src_transform=src_transform,
                     src_crs=SRC_CRS,
-                    dst_transform=dst_transform,
+                    dst_transform=grid.transform,
                     dst_crs=DST_CRS,
                     resampling=resampling,
                 )
 
     return ReprojectedTile(
         data=dst_data,
-        transform=dst_transform,
+        transform=grid.transform,
         crs=DST_CRS,
-        width=dst_width,
-        height=dst_height,
+        width=grid.width,
+        height=grid.height,
     )

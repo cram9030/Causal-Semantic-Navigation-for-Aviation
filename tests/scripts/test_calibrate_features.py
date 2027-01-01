@@ -26,7 +26,8 @@ def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
             "default_width_m": 6.0,
             "intersection_radius_m": 3.0,
             "intersection_snap_m": 2.0,
-            "vintages": {v: {"imagery_dir": f"imagery/{v}", "streets_geojson": "streets.geojson", "year": 2000 + i}
+            "label_sets": {"streets": {"streets_geojson": "streets.geojson", "level": 21}},
+            "vintages": {v: {"imagery_dir": f"imagery/{v}", "label_set": "streets", "year": 2000 + i}
                          for i, v in enumerate(vintages)},
         },
         "segmentation": {
