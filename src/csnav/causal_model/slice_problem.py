@@ -217,10 +217,13 @@ class SliceProblem:
 
     def junctions_in_view(self, nodes: np.ndarray) -> np.ndarray:
         """``(Q, junctions)``: whether each candidate junction is well inside the footprint."""
+        return self.junction_depth(nodes) > self.mech.min_visible_m
+
+    def junction_depth(self, nodes: np.ndarray) -> np.ndarray:
+        """``(Q, junctions)``: meters from each candidate junction to the nearest edge of the footprint, negative outside it."""
         if not self.junctions:
-            return np.zeros((len(nodes), 0), dtype=bool)
-        xy = np.array([j.position_enu for j in self.junctions])
-        return self._depth(xy, nodes) > self.mech.min_visible_m
+            return np.zeros((len(nodes), 0))
+        return self._depth(np.array([j.position_enu for j in self.junctions]), nodes)
 
     def row_distance(self, i: int, nodes: np.ndarray) -> np.ndarray:
         """``(Q, rows)`` meters from detection ``i``'s middle to each row at each state error."""

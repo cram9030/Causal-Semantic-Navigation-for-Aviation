@@ -5,7 +5,9 @@ geometry that of `csnav.causal_model.slice_problem`, so this model and the
 multi-hypothesis solver (`docs/phase3_n4_math.md`) describe the same world.
 Which connections exist is up to the graph file (`GraphSpec`).
 
-Two differences from that solver. A row matched by two clean detections counts
+Three differences from that solver. An intersection cut by the frame edge can be
+found in proportion to the share of its disc in view; that solver calls it in
+view if it was matched and out of view if it was not. A row matched by two clean detections counts
 once as a stretch. And a curved road is laid out once, at the predicted
 position, instead of again at the corrected one.
 
@@ -158,8 +160,19 @@ class _Builder:
                 state = state + gain.reshape(*(len(ROW_STATES) if a == axis else 1 for a in range(len(rows))), -1)
             state = np.broadcast_to(state, (*(len(ROW_STATES),) * len(rows), len(OCCLUSION_STATES)))
             yield Node(f"state of disc {j}", "disc_state", OCCLUSION_STATES, tuple(f"state of {p.row_ids[k]}" for k in rows), state)
-            seen = np.where(self.grid.junctions_in_view[:, j, None, None] > 0, table, [0.0, 0.0, 1.0])
+            share = self._disc_share(j)[:, None]
+            found = share * (1.0 - table[:, JUNCTION_OUTCOMES.index("none")])  # (Q, states); cut by the frame edge: seen in part at most
+            cut = np.stack([np.zeros_like(found), found, 1.0 - found], axis=-1)
+            seen = np.where(share[..., None] < 1.0, cut, table)
             yield Node(f"disc {j} seen", "disc_seen", JUNCTION_OUTCOMES, ("position", f"state of disc {j}"), seen)
+
+    def _disc_share(self, j: int) -> np.ndarray:
+        """``(Q,)``: share of intersection ``j``'s disc inside the frame, if one straight edge cuts it."""
+        disc = self.p.junctions[j]
+        if not disc.radius_m > 0.0:
+            raise ValueError(f"intersection {j} has no radius: how much of it is in view is unknown")
+        x = np.clip(self.p.junction_depth(self.nodes)[:, j] / disc.radius_m, -1.0, 1.0)  # center to edge, in radii
+        return 1.0 - (np.arccos(x) - x * np.sqrt(1.0 - x**2)) / math.pi
 
     # The detections
 

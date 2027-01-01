@@ -140,7 +140,8 @@ often clear, partly covered or hidden as before, but seeing another row of its s
 about O. The other option is to estimate O's probabilities again from data, without the street. The
 first shows what the connection is worth; the second what a model built without it could do.
 
-**Approximations**
+**Approximations and differences from the multi-hypothesis solver**
+- An intersection cut by the frame edge is found in proportion to its share in view (§5, stage A).
 - Positions are on a grid (`GridSettings`, 2 m).
 - States that the evidence all but rules out are left out: at most a share of 1e-5 by an upper bound (`CausalEngine.negligible`).
 - A row matched by two clean detections counts once as a stretch, and curved roads are laid out at the predicted position only.
@@ -186,6 +187,21 @@ intersections, partial detections, one detection showing several rows, and heigh
 
 The report gives every check for both libraries, including failures, and the current solver's answer
 for the same slice.
+
+### Stage A so far
+
+A first comparison, not the check itself: the brute-force sum, the finer grid and the questions on a real slice are still to do.
+
+- **Size.** The fullest fixture slice: 2.6 million table cells, 12,789 positions. `bnlearn` needs 7 to 9 s and about 1 GB, alongside
+  other runs; `chirho` 83 s and 3.4 GB, over the time limit of check 4 on a slice smaller than stage B's.
+- **One gap in the model, found here.** An intersection closer than `min_visible_m` to the frame edge counted as out of view,
+  so the causal model called its detection impossible. The multi-hypothesis solver avoids this only by treating an
+  intersection as in view when it was matched and as out of view when it was not, which no single
+  cause-to-effect model can do. In the causal model a disc is now found in proportion to its share in view, and seen in part if cut.
+- **Same IDs.** On all 48 slices of the fixture test `bnlearn` and the multi-hypothesis solver have the same most probable IDs
+  (the test solves each frame under more than one setting, so these are fewer different frames).
+  Their answers differ otherwise: P(best) by up to 0.20, position by up to 2.1 m, a row's occlusion by up to 0.40. **Which is closer to
+  the exact answer has not been checked.**
 
 ## 6. After a go
 

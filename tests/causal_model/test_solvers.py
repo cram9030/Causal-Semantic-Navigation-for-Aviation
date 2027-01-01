@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
@@ -87,6 +88,22 @@ def test_what_would_be_seen_if_a_road_were_covered_or_gone():
     assert missed["clear"] < missed["partial"] < missed["hidden"] <= missed["absent"]
     other = solver.query(m, "O seen", do={"state of X": "absent"})
     assert other == pytest.approx(solver.query(m, "O seen"), abs=1e-4)  # covering X does not cover O
+
+
+def test_an_intersection_cut_by_the_frame_edge_can_still_be_found():
+    """On a real slice, one 8 m inside the edge was detected although it did not count as in view: that must not be impossible."""
+    evidence = toy_evidence(junctions=True, street_of=SHARED)
+
+    def seen(radius_m: float) -> np.ndarray:
+        discs = tuple(replace(j, radius_m=radius_m) for j in evidence.candidates.intersections)
+        m = _solver("bnlearn", step_m=6.0).model(replace(evidence, candidates=replace(evidence.candidates, intersections=discs)))
+        return m.model.nodes["disc 0 seen"].table[m.positions.tolist().index([0.0, 0.0, 0.0]), 0]  # of a clear disc
+
+    whole, cut, more_cut = seen(7.0), seen(400.0), seen(800.0)
+    assert whole[0] > 0.0 and cut[0] == more_cut[0] == 0.0  # a cut disc is never seen whole
+    assert whole[2] < cut[2] < more_cut[2] < 1.0
+    with pytest.raises(ValueError, match="no radius"):
+        seen(float("nan"))
 
 
 # --- the graph file is what is solved ---
