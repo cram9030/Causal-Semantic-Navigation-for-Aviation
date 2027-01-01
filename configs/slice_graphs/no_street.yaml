@@ -1,0 +1,3 @@
+# Streets say nothing about their rows: each row is on its own.
+extends: base
+remove_edges: [[street_state, row_state]]

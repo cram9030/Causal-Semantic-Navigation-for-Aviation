@@ -1,10 +1,12 @@
 # Plan: a slice solver that is a structural causal model
 
-**Status (2027-01-01): plan, nothing built.** Decisions in §7 are open. No code is written before they are made.
+**Status (2027-01-01).** Built: graph files, the causal model of a slice, both engines, one interface over all
+solvers, and a toy script. Checked on the toy slice only. Not done: the go/no-go check (§5) on real slices.
+**`solve_slices` and the filter loop still use the multi-hypothesis solver.**
 
 ## 1. Why
 
-The N4 solver in `causal_model/` is a hand-written multi-hypothesis Bayesian solver. Its probabilities
+The N4 solver that runs today (`association.py`) is a hand-written multi-hypothesis Bayesian solver. Its probabilities
 are written from cause to effect, but the graph in `slice_dag_spec.py` is only drawn: removing an edge
 changes the picture and not the answer. It has no `do(...)` and no counterfactual. That is not the
 structural causal model (SCM) this project is about.
@@ -31,7 +33,7 @@ documentation. No survey paper comparing SCM libraries was found, so this list m
 | Library | R2 hidden states | R3 `do` | R4 counterfactual | Notes | Verdict |
 |---|---|---|---|---|---|
 | [ChiRho](https://basisresearch.github.io/chirho/tutorial_i.html) on Pyro | yes, tested | yes, tested | yes, tested | Mechanisms are functions. Last release 2025-04. Runs on our Python 3.10 | **Go/no-go** |
-| [bnlearn](https://pypi.org/project/bnlearn/) (Python, on pgmpy) | yes, tested | yes, tested | no function; tested with a twin node added by hand | Mechanisms are tables. Needs Python 3.12 | **Go/no-go** |
+| [bnlearn](https://pypi.org/project/bnlearn/) (Python, on pgmpy) | yes, tested | yes, tested | no function; our engine gives it a model that holds both worlds | Mechanisms are tables. 1.3.0 to 1.3.3 run on our Python 3.10 | **Go/no-go** |
 | [pgmpy](https://github.com/pgmpy/pgmpy) directly | as bnlearn | as bnlearn | none found | Also has networks whose mechanisms are Pyro functions | Reached through bnlearn |
 | [pyAgrum](https://pyagrum.readthedocs.io/en/3.0.0/CausalInference.html) | yes, discrete | yes, tested on 3 nodes | yes, tested on 3 nodes | Needs Python 3.11 | Reserve; can check the other two |
 | [bnlearn for R](https://www.bnlearn.com/examples/interventions/) | yes | yes | Gaussian networks only | Our identities and occlusion are discrete | No |
@@ -62,68 +64,97 @@ but it fits R5:
 
 ## 3. What the toy slice showed
 
-Scratch code, not in the repository. Five CSJ rows, two clean detections, no intersections, 7,056
-positions. **One** description of the graph was given to both libraries. Each mechanism receives
-only the parents the graph gives it. P(A1) is the probability that the first detection is row A1;
-P(O partial) that the missed row O is partly covered.
+`csnav/sim/toy_slice.py`: five CSJ rows, of which three are look-alike streets 30 m apart. Run it with:
 
-| Graph | Edges | Table cells | P(A1) | P(O partial) | ChiRho | bnlearn |
-|---|---|---|---|---|---|---|
-| Base | 29 | 10 million | 0.390 | 0.538 | 0.9 s | 0.5 s |
-| No street → row edges | 24 | 10 million | 0.510 | 0.650 | 0.6 s | 0.4 s |
-| No occlusion or street nodes | 19 | 2.7 million | 0.510 | - | 0.2 s | 0.1 s |
-| All rows share one street | 29 | 10 million | 0.507 | 0.376 | 0.8 s | 0.5 s |
-| Base, with counting nodes | 39 | 1 million | 0.390 | 0.538 | 0.8 s | 0.1 s |
+```
+uv run python scripts/toy_causal_models.py
+```
 
-- Both libraries gave the same numbers to four decimals for every graph.
-- **The topology matters.** Street edges move P(A1) from 0.51 to 0.39.
-- **An occlusion node that is not linked to other rows changes no identity.** Rows 2 and 3 agree.
-- **More edges can mean smaller tables.** "Seen" depends on every detection's identity. A chain of
-  nodes that counts a row's detections gives the same answer with a tenth of the cells.
-- With four detections (the two used twice) the base graph needs 370 million cells. bnlearn was not
-  tried, and ChiRho ran out of its 14 GB limit. **ChiRho's functions do not avoid this by
-  themselves:** exact enumeration builds the same table. With counting nodes both solved it:
-  bnlearn in 2 s, ChiRho in 16 s.
+**Same localization.** With pieces and intersections seen, `chirho` and `bnlearn` agree, and both are close to the
+multi-hypothesis solver. Row O was seen only in pieces.
 
-So table size is a property of the topology more than of the library. ChiRho's
-remaining advantages are continuous variables, approximate inference and built-in counterfactuals.
+| Solver | Best IDs | P | East, north (m) | P(O partly covered) | Time |
+|---|---|---|---|---|---|
+| `multi_hypothesis` | right | 0.9943 | 6.79, -5.20 | 0.9957 | 0.3 s |
+| `chirho` | right | 0.9931 | 6.83, -5.13 | 0.9955 | 3.0 s |
+| `bnlearn` | right | 0.9931 | 6.83, -5.13 | 0.9955 | 3.2 s |
 
-Not shown yet: intersections, height, partial detections in both libraries, a real slice.
+An independent sum over every assignment (`_brute_force` in the tests) agrees with both on this slice within 0.003 for
+the IDs, on positions 1 m apart (0.004 at 2 m). That is looser than the 0.001 of §5, check 1. The hard slice below is off by up
+to 0.010 at 2 m, and has not been checked at 1 m: bnlearn ran out of time or memory there. The cause of the rest is not known yet.
+
+**The graph matters, when the slice is hard.** "Hard" is without pieces and intersections. P(A1) is the probability
+of the right row for road 1.
+
+| Graph | Edges | Table cells | P(A1), hard | P(A1), full | P(O partly covered), hard |
+|---|---|---|---|---|---|
+| `base` | 69 | 1.29 million | 0.378 | 0.998 | 0.535 |
+| `no_street` | 64 | 1.29 million | 0.497 | 0.998 | 0.650 |
+| `no_occlusion` | 44 | 0.77 million | 0.497 | 0.998 | - |
+| `one_street` | 69 | 1.29 million | 0.494 | 0.997 | 0.377 |
+| `no_row_to_disc` | 69 | 1.29 million | 0.378 | 0.998 | 0.535 |
+
+- The connection from street to row lowers P(A1): O is on A1's street and was missed.
+- **Occlusion nodes that link no rows change no identity.** `no_street` and `no_occlusion` agree.
+- The easy slice does not tell the graphs apart. A study of topology needs hard slices. Edge counts are of the
+  hard slice, which has no intersection detections, so `no_row_to_disc` changes nothing there.
+
+**Table size is a property of the topology more than of the library.** In an earlier spike, "seen" depended directly on
+every detection's identity: with four detections that took 370 million cells. Counting nodes
+(`row_count`, `disc_count`) give the same answer with far fewer. Both engines build the same tables.
+
+**Causal questions.** Each changes the world with `do(...)`. 30 frames are drawn from the causal model under each change,
+and the multi-hypothesis solver localizes in them without being told of the change:
+
+| What if | Median error | 90 % below | Over 10 m |
+|---|---|---|---|
+| as predicted | 1.1 m | 3.5 m | 0 % |
+| the last estimate was 50 m off | 1.2 m | 10.6 m | 13 % |
+| road X is not there | 3.9 m | 8.6 m | 10 % |
+| road X is totally covered | 4.2 m | 8.6 m | 7 % |
+
+30 frames are few: read these as an example of the method, not as results.
+The counterfactual: row O was found only in pieces; had it been clear, it would have been found with probability 0.931.
 
 ## 4. The graph as an input
 
-One YAML file per graph, in `configs/slice_graphs/`, chosen by `params.yaml`:
+One YAML file per graph, in `configs/slice_graphs/`. `base.yaml` lists every kind of node and edge. A variant:
 
 ```yaml
-name: no_street
 extends: base
-remove_edges: [[street_state, occ]]
+remove_edges: [[street_state, row_state]]
 ```
 
-`base.yaml` lists every node with its plate (slice, street, row, intersection, detection), its
-mechanism's name, whether it is hidden or observed, and its parents.
+1. `scm/slice_model.py` lays out a slice: one copy of a kind of node per street, row, intersection or detection,
+   each with its mechanism as a table. The values come from the noise sets.
+2. `scm/model.py` `build` keeps only the nodes and edges of the graph file. An edge no mechanism can use is refused,
+   and so is one that is missing without having been removed on purpose.
+3. `scm/engines.py` hands that model to ChiRho or bnlearn. The engines see nothing else. A test removes each edge
+   in turn and checks that it is gone from the model that is solved.
+4. `solvers.py` `make_solver(name, ..., graph)` chooses the solver: `multi_hypothesis`, `chirho` or `bnlearn`.
+   The first can only localize and refuses both a graph and causal questions.
 
-1. **One builder** expands the plates for a slice into a `networkx.DiGraph` with a mechanism on each node.
-2. **Mechanisms** are functions in one registry, with values from the existing noise sets. A mechanism
-   declares which parents it can use. A graph that gives it an unknown parent is refused.
-3. **Two thin back ends** turn that graph into a ChiRho model (calls the function) or a bnlearn model
-   (evaluates the function into a table). Neither holds causal knowledge of its own.
-4. **The diagram and inspector** are drawn from the same expanded graph.
+**What a removed edge means** (decision 2, open). Today the effect keeps its average behavior: the missing cause
+is averaged out with its probability before any evidence. Example, street → row: row O is then as
+often clear, partly covered or hidden as before, but seeing another row of its street no longer says anything
+about O. The other option is to estimate O's probabilities again from data, without the street. The
+first shows what the connection is worth; the second what a model built without it could do.
 
-**What a removed edge means** has to be fixed, or variants cannot be compared. Proposal: the child
-keeps its average behavior, with the missing parent averaged out over its prior. The comparison then
-shows only the lost dependency. Refitting the child's mechanism to data is a second, separate mode.
+**Approximations**
+- Positions are on a grid (`GridSettings`, 2 m).
+- States that the evidence all but rules out are left out: at most a share of 1e-5 by an upper bound (`CausalEngine.negligible`).
+- A row matched by two clean detections counts once as a stretch, and curved roads are laid out at the predicted position only.
+- A counterfactual needs to know how a mechanism uses its noise, which probabilities alone do not say. We
+  assume one noise per variable, and that it orders the states as listed (`noise_form`). Queries and `do(...)` do not depend on this.
 
 **The later study** compares graphs by edges per node, largest table, and structural intervention
 distance, against identity log loss, position error, NEES, occlusion scores on the hand labels, and
-time. It needs harder slices: the smoke test already gets 210 of 210 identities right, so counting
-right answers would not tell graphs apart.
+time. It needs harder slices: the smoke test already gets 210 of 210 identities right.
 
 ## 5. Go/no-go check
 
 Both back ends, the same graph file, the same evidence, the existing `expert` noise values.
-Code lives in `experiments/scm_go_no_go/` and is deleted or replaced afterwards.
-bnlearn runs in its own Python 3.12 environment and reads the evidence from a file.
+It uses the interface of §4, in one environment (`uv sync --extra scm`).
 
 | Stage | Slice | Runs |
 |---|---|---|
@@ -133,13 +164,13 @@ bnlearn runs in its own Python 3.12 environment and reads the evidence from a fi
 Stage B starts only if at least one library passes A. The model includes what the toy left out:
 intersections, partial detections, one detection showing several rows, and height.
 
-| # | Check | Pass (proposed) |
+| # | Check | Pass (approved) |
 |---|---|---|
 | 1 | **Right answer.** Against an independent brute-force sum on stage A | every identity and state probability within 0.001 |
 | 2 | **Fine enough.** Halving the position and height spacing | no identity probability moves by more than 0.01 |
 | 3 | **Fits.** Peak memory, stage B | at most 8 GB |
 | 4 | **Time**, stage B, CPU | at most 10 s per slice |
-| 5 | **The graph is the model.** The five graphs of §3 from files alone | answers change where the graph says they should, and only there; both libraries agree within 0.001 |
+| 5 | **The graph is the model.** The graphs of §3 from files alone | answers change where the graph says they should, and only there; both libraries agree within 0.001 |
 | 6 | **Intervention.** `do(a row is clear)` and `do(identity of d = k)` | equals the brute-force sum with that mechanism replaced |
 | 7 | **Counterfactual.** "Would the missed row have been detected if clear?" given the whole slice | equals a hand-built twin model |
 | 8 | **Inspectable.** Every number shown for a node | read from the model, not computed beside it |
@@ -158,10 +189,11 @@ for the same slice.
 
 ## 6. After a go
 
-1. Graph files, mechanism registry, builder and the chosen back end in `causal_model/`.
-2. Guards, as tests: removing any edge of a used graph changes the solver's model; the inspector's
-   graph is the solver's graph; one intervention and one counterfactual on a real slice.
-3. `solve_slice` uses the causal model. The current solver stays as a comparison only.
+1. `solve_slices` and the filter loop take a `SliceSolver`, and `params.yaml` names the solver and its graph file.
+   A run can then compare solvers and graphs as it compares noise sets today.
+2. Guards, as tests: the inspector's graph is the solver's graph; one intervention and one counterfactual on a real slice.
+3. The multi-hypothesis solver stays selectable, for localization only: it shows that if localization
+   is the only objective, the two are equivalent.
 4. `phase3_n4_math.md`, `INTEGRATION_PLAN.md` §3.5 and §7, and `CLAUDE.md` decision 6 are rewritten to match.
 5. The topology study (§4).
 6. N5 as a factor graph. How it stays connected to the causal model is designed before it is built.
@@ -170,10 +202,11 @@ for the same slice.
 but cannot show that causal modelling helps. That needs a conventional baseline without hidden
 occlusion or street links, and the planned SLAM baseline.
 
-## 7. Decisions needed
+## 7. Decisions
 
-| # | Decision | Recommendation |
-|---|---|---|
-| 1 | The pass limits of §5, above all 8 GB and 10 s | as proposed |
-| 2 | What a removed edge means (§4) | average the parent out first; refit as a second mode |
-| 3 | A departure from a planned method needs an explicit decision, as a rule in `CLAUDE.md` | add it |
+| # | Decision | Recommendation | Answer |
+|---|---|---|---|
+| 1 | The pass limits of §5, above all 8 GB and 10 s | as proposed | approved |
+| 2 | What a removed edge means (§4) | average the cause out first; estimate again as a second mode | open |
+| 3 | A departure from a planned method needs an explicit decision, as a rule in `CLAUDE.md` | add it | added |
+| 4 | The noise assumption behind counterfactuals (§4) | keep it, and state it with every counterfactual | open |

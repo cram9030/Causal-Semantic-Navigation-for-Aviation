@@ -11,7 +11,7 @@
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). **The N4 solver is not a structural causal model:** it does not use the graph, and has no interventions or counterfactuals. Next: choose a library and replace it (`docs/phase3_scm_plan.md`), then N5 as a factor graph. Not started: mechanism fits and the integrity flag |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). **The N4 solver is not a structural causal model:** it does not use the graph, and has no interventions or counterfactuals. A causal model built from a graph file now solves a toy slice, through ChiRho and bnlearn. Next: the go/no-go check on real slices (`docs/phase3_scm_plan.md`), then N5 as a factor graph. Not started: mechanism fits and the integrity flag |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -220,7 +220,8 @@ src/csnav/
 │   ├── flight_masks.py        # its masks per frame and their files; which slices are selected
 │   ├── rendering.py           # one stored slice as the camera saw it, segmented
 │   ├── slice_inputs.py        # what the slice scripts share: settings, streets, manifests, masks
-│   └── slice_scoring.py       # solved slices against the truth
+│   ├── slice_scoring.py       # solved slices against the truth
+│   └── toy_slice.py           # a small made-up slice, for tests and scripts/toy_causal_models.py
 ├── scene_graph/
 │   ├── predict.py             # N1
 │   ├── slice_pose.py          # x̂_t's camera geometry in the slice frame (anchored below x̂_t)
@@ -235,6 +236,11 @@ src/csnav/
 │   ├── hypothesis_score.py    # the model's probability of one set, hidden states summed out
 │   ├── solution.py            # the answer: Hypothesis, RowOcclusion, SliceSolution
 │   ├── streets.py             # hidden states of streets and their rows, within a slice and between slices
+│   ├── solvers.py             # SliceSolver: one interface over the solver above and the causal ones
+│   ├── scm/                   # the slice as a structural causal model
+│   │   ├── model.py           # GraphSpec (a graph file), CausalModel (nodes, parents, tables), build
+│   │   ├── slice_model.py     # a slice's evidence -> its CausalModel
+│   │   └── engines.py         # queries, do(...) and counterfactuals, by ChiRho or bnlearn
 │   ├── localization.py        # N5 stand-in: a one-slice Kalman update (factor graph planned, §8)
 │   ├── slice_dag_spec.py      # SLICE_DAG: the slice's causal diagram, the source of every drawing of it
 │   ├── trace.py               # one solved slice written onto SLICE_DAG
@@ -538,6 +544,9 @@ gets a row.
 | Reading imagery pixels; how a tile's file is named, its format, and which file wins | `data/imagery.py` (`read_tile`, `find_tile`, `check_native`) | fetch, splits, training, evaluation, sim, review pages, labeling page (GeoTIFFs only) |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
+| Which kinds of node and edge a solved causal model has | `configs/slice_graphs/*.yaml`, read by `causal_model/scm/model.py` `GraphSpec` | causal solvers, toy script |
+| Which causes each mechanism can use (must equal `base.yaml`, tested) | `causal_model/scm/slice_model.py` `CAUSES` | `build` |
+| The names of the solvers, and which settings each takes | `causal_model/solvers.py` `SOLVERS`, `make_solver` | toy script |
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
 | Running the segmenter over a window | `segmentation/window_prediction.py` `predict_window` | `calibrate_features`, `predict_labeled_windows` |
 | Running the segmenter over the ground a flight sees; that its imagery is held out | `sim/flight_prediction.py` `GroundSegmenter`, `holdout_vintage` | `predict_flight_masks` |
@@ -1098,6 +1107,10 @@ GroundSegmenter --> FrameMasks : creates
 `association` does N4 (CSJ IDs and occlusion), with `localization` for N5 (position), in one
 inference or in two stages (`SolverConfig.mode`).
 
+`SliceSolver` puts that solver and the causal ones behind one interface. Only `CausalSolver` can answer
+`do(...)` and counterfactuals. It knows the slice's graph only as the `CausalModel` built from a graph file,
+and the engines see nothing else. `FilterLoop` and `solve_slices` do not use the interface yet.
+
 `GCMFitter.fit` reads its training rows from the Parquet files the simulation stages write, so the
 causal model has no dependency on `csnav.sim`.
 
@@ -1211,6 +1224,40 @@ class association {
   <<module>>
   +solve_slice(evidence, mechanisms, config, streets) SliceSolution
 }
+class SliceSolver {
+  <<abstract>>
+  +localize(evidence, streets) Localization
+  +model(evidence, streets) SliceModel
+  +query(model, of, evidence, do) probabilities
+  +counterfactual(model, of, do, evidence) probabilities
+}
+class MultiHypothesisSolver {
+  localizes only
+}
+class CausalSolver {
+  +GraphSpec spec
+  +GridSettings grid
+}
+class GraphSpec {
+  +Set nodes
+  +Set edges
+  +load(path) GraphSpec
+}
+class CausalModel {
+  +Dict~Node~ nodes
+  +sample(rng, do) world
+}
+class SliceModel {
+  +CausalModel model
+  +Dict evidence
+}
+class CausalEngine {
+  <<abstract>>
+  +query(model, of, evidence, do) probabilities
+  +counterfactual(model, of, evidence, do) probabilities
+}
+class ChirhoEngine
+class BnlearnEngine
 class SliceProblem {
   +List~Run~ runs
   +fit(detection, run, delta) Fit
@@ -1324,6 +1371,19 @@ association ..> SliceBuilder : its SliceEvidence
 SliceProblem ..> Mechanisms : probabilities
 association --> SliceProblem : arranges the evidence in
 association ..> hypothesis_search : sets of IDs to score
+SliceSolver <|-- MultiHypothesisSolver
+SliceSolver <|-- CausalSolver
+MultiHypothesisSolver ..> association : solve_slice
+CausalSolver --> GraphSpec : which nodes and edges (owner)
+CausalSolver ..> SliceModel : builds per slice
+CausalSolver --> CausalEngine : asks
+SliceModel --> CausalModel
+SliceModel ..> SliceProblem : geometry and factors
+SliceModel ..> Mechanisms : probabilities
+CausalModel ..> GraphSpec : built from
+CausalEngine ..> CausalModel : all it sees
+CausalEngine <|-- ChirhoEngine
+CausalEngine <|-- BnlearnEngine
 association ..> hypothesis_score : scores each
 hypothesis_search ..> SliceProblem : fits of
 hypothesis_score ..> SliceProblem : factors of

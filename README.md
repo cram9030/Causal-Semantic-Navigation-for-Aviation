@@ -16,7 +16,7 @@ particular moves fast enough that an unpinned install can silently jump to
 a much larger/newer CUDA stack between one setup and the next).
 
 ```bash
-uv sync --extra dev --extra viz --extra dvc --extra causal
+uv sync --extra dev --extra viz --extra dvc --extra causal --extra scm
 uv run pyproj sync --file us_noaa_g2018u0   # GEOID18 grid, see below
 ```
 
@@ -57,7 +57,7 @@ that case.
 Open the repo in VS Code and choose **Dev Containers: Reopen in Container**,
 or run `devcontainer up` from the [Dev Containers CLI](https://github.com/devcontainers/cli).
 On first build, `.devcontainer/post-create.sh` installs the project
-(`uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal`, from `uv.lock`)
+(`uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm`, from `uv.lock`)
 and prints whether a GPU is visible.
 It also raises `/dev/shm` to 8 GB (`runArgs: --shm-size=8g`): Docker's 64 MB
 default is too small for PyTorch DataLoader workers and crashes training with
@@ -102,7 +102,7 @@ outside the pinned AOI/config, or while developing a script itself - each
 phase doc linked below documents that path too.
 
 ```bash
-uv sync --extra dev --extra dvc --extra viz --extra causal
+uv sync --extra dev --extra dvc --extra viz --extra causal --extra scm
 uv run dvc repro          # (re)run every stage whose script/deps/params changed
 uv run dvc dag             # show the pipeline graph
 uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
@@ -352,7 +352,7 @@ stages after `build_ground_truth`; training needs a GPU and a one-time
 pretrained-weights download:
 
 ```bash
-uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
+uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm
 uv run dvc repro visualize_segmentation   # splits -> train -> evaluate -> priors -> report
 uv run dvc metrics show                   # split / train / eval headline numbers
 uv run dvc plots show                     # per-epoch training curves
@@ -528,6 +528,18 @@ competing sets of CSJ rows.
 `causal_model.solve_slices` in `params.yaml` picks the slices and the masks: `mask2former`, or `oracle`
 for synthetic masks drawn from the street map, which test the solver on its own; `causal_model.noise_sets` holds the noise values, `expert` (by hand) and
 `measured`, and which of them to compare. Design: `docs/phase3_n4_design.md`.
+
+### Phase 3: causal questions on a toy slice
+
+`scripts/toy_causal_models.py` needs no data. It solves a small made-up slice with every solver
+(`multi_hypothesis`, `chirho`, `bnlearn`), compares graph files from `configs/slice_graphs/`, and asks causal
+questions: what if the last estimate was 50 m off, or road X is not there or covered.
+
+```
+uv run python scripts/toy_causal_models.py
+```
+
+See [`docs/phase3_scm_plan.md`](docs/phase3_scm_plan.md) §3-§4.
 
 ### Phase 3: hand-labeled road occlusion
 

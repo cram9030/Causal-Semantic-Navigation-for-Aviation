@@ -16,9 +16,9 @@ from csnav.causal_model.streets import StreetBelief
 from tests.causal_model.scenes import make_scene
 from tests.causal_model.test_association import (
     ROWS,
-    _detection,
-    _toy_evidence,
-    _unit,
+    detection,
+    toy_evidence,
+    unit,
 )
 
 MECH = Mechanisms()
@@ -30,7 +30,7 @@ def _problem(evidence) -> SliceProblem:
 
 def test_an_intersection_may_join_a_row_that_is_no_candidate():
     """Nothing is known of such a row but the prior; what is shown of the intersection stays a probability."""
-    evidence = _toy_evidence(junctions=True)
+    evidence = toy_evidence(junctions=True)
     fewer = tuple(r for r in evidence.candidates.roads if r.segment_id != "A2")  # meets X in the second one
     whole, short = _problem(evidence), _problem(replace(evidence, candidates=replace(evidence.candidates, roads=fewer)))
     assert [len(rows) for rows in short.junction_rows] == [2, 1, 2]
@@ -42,9 +42,9 @@ def test_an_intersection_may_join_a_row_that_is_no_candidate():
 @pytest.mark.parametrize("along", [-430.0, -100.0, 100.0, 430.0])
 def test_where_a_detection_lies_along_its_row(along):
     """A1 reaches 400 m either way. A detection past its end is placed past it, not at it."""
-    evidence = _toy_evidence()
+    evidence = toy_evidence()
     at, bearing, width = ROWS["A1"]
-    det = _detection(1, np.array(at) + along * _unit(bearing), bearing, 50.0, width)
+    det = detection(1, np.array(at) + along * unit(bearing), bearing, 50.0, width)
     p = _problem(replace(evidence, observation=replace(evidence.observation, roads=(det,))))
     i, run = next((i, r) for i, r in enumerate(p.runs) if p.row_ids[r.rows[0]] == "A1")
     fit = p.fit(0, run, np.zeros(3))
@@ -70,7 +70,7 @@ def test_a_narrow_search_finds_the_same_answer(grid_streets, grid_manifest, seed
 @pytest.mark.parametrize("junctions, within", [(False, 1.0), (True, 3.5)])
 def test_the_search_ranks_by_nearly_the_models_own_score(junctions, within):
     """Log odds against the first set found. What a few nats decide is only which sets are scored in full."""
-    p = _problem(_toy_evidence(pieces=False, junctions=junctions))
+    p = _problem(toy_evidence(pieces=False, junctions=junctions))
     found = search(p)
     exact = [score(p, h, None).log_weight for h in found]
     assert len(found) > 5 and exact[0] == max(exact)
@@ -80,9 +80,9 @@ def test_the_search_ranks_by_nearly_the_models_own_score(junctions, within):
 @pytest.mark.parametrize("along, offered", [(100.0, True), (-600.0, False), (600.0, False)])
 def test_a_row_is_offered_only_where_it_reaches(along, offered):
     """A1 ends 400 m out, and the prediction is off by tens of meters, not by 200."""
-    evidence = _toy_evidence()
+    evidence = toy_evidence()
     at, bearing, width = ROWS["A1"]
-    det = _detection(1, np.array(at) + along * _unit(bearing), bearing, 50.0, width)
+    det = detection(1, np.array(at) + along * unit(bearing), bearing, 50.0, width)
     p = _problem(replace(evidence, observation=replace(evidence.observation, roads=(det,))))
     given = {p.row_ids[k] for h in search(p) for m in h.matches for k in p.runs[m.run].rows}
     assert ("A1" in given) == offered
@@ -91,8 +91,8 @@ def test_a_row_is_offered_only_where_it_reaches(along, offered):
 @pytest.mark.parametrize("apart, both", [(70.0, True), (10.0, False)])
 def test_two_detections_cannot_show_the_same_stretch(apart, both):
     """Two 50 m detections on A1's line: one after the other they may both be A1, side by side on the same stretch not."""
-    evidence = _toy_evidence()
+    evidence = toy_evidence()
     at, bearing, width = ROWS["A1"]
-    dets = tuple(_detection(i, np.array(at) + s * apart / 2 * _unit(bearing), bearing, 50.0, width) for i, s in ((1, -1), (2, 1)))
+    dets = tuple(detection(i, np.array(at) + s * apart / 2 * unit(bearing), bearing, 50.0, width) for i, s in ((1, -1), (2, 1)))
     found = solve_slice(replace(evidence, observation=replace(evidence.observation, roads=dets)), MECH, SolverConfig()).hypotheses
     assert any(h.roads.get(1) == h.roads.get(2) == ("A1",) for h in found) == both

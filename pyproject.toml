@@ -64,6 +64,13 @@ causal = [
     "pandas>=2.0",
     "pyarrow>=16.0",
 ]
+# The causal solvers (src/csnav/causal_model/scm/, docs/phase3_scm_plan.md): ChiRho on Pyro, and bnlearn on pgmpy.
+# bnlearn 1.3.4 and later need Python 3.12.
+scm = [
+    "chirho>=0.3.0,<0.4",
+    "pyro-ppl>=1.9.1",
+    "bnlearn>=1.3.0,<1.4",
+]
 # Data/pipeline version control (see docs/ data-VCS comparison) for
 # dvc.yaml + params.yaml: acquisition pipeline reproducibility and, later,
 # tube-radius/manifest and segmentation-checkpoint tracking. No cloud

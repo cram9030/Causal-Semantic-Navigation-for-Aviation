@@ -24,6 +24,11 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
 
 ## Core design decisions (do not silently relitigate these)
 
+**A departure from a planned method needs the user's explicit decision.** If a planned library, model or
+algorithm does not fit, stop and say so: what was planned, why it does not fit, the alternatives (other
+libraries included) and a recommendation. Do not build a substitute and mention it in a design note. Never
+add a front end (a diagram, a setting, a config file) that the code behind it does not use.
+
 1. **Estimation target:** the causal model estimates the aircraft's current state
    `x_t = (lat_t, lon_t, height_t)`. Roads and intersections are **evidence/measurement-model
    nodes**, not the thing being estimated. If a change starts treating segmentation output as
@@ -56,6 +61,10 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
    GCM hold the whole flight's DAG at once. Within a slice (N1 Predict, N2 Possible roads,
    N3 Features, N4 Match, N5 Posterior) only N4, landmark identity, is fitted; N5 computes the MAP
    state and the integrity outputs deterministically from N4's hypotheses.
+   **The library is open; the structural causal model is not.** A causal solver is built from the graph
+   file (`configs/slice_graphs/`) and nothing else: remove an edge and its answers change. ChiRho and bnlearn
+   are candidates for solving it (`docs/phase3_scm_plan.md`). `solve_slices` still runs the multi-hypothesis
+   solver, which stays as the localization-only comparison and must never be presented as the causal model.
 7. **Transitions are generated, never authored.** A transition is not known before flight: it may
    initiate at any arc length along the route being flown, not only at a waypoint. A scenario
    declares a `TransitionRule` (which hand-offs are permitted, and optionally where they may
@@ -97,16 +106,19 @@ src/csnav/
   occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
                         data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
   sim/                  offline only: simulated tracks, camera frames, the trained network's masks over a flight
-                        (held-out imagery only), synthetic masks, scoring of solved slices
+                        (held-out imagery only), synthetic masks, scoring of solved slices; toy_slice.py, a small made-up slice
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
   causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position (a one-slice stand-in; a
                         factor graph is next); association.py solve_slice, jointly or in two stages
                         (params.yaml causal_model.solver). filter_loop.py chains slices;
+                        scm/ the causal model built from a graph file, and its engines (ChiRho, bnlearn); solvers.py
+                        one interface over every solver (not yet used by solve_slices);
                         noise values come in named sets (noise_sets). (planned) DoWhy-GCM fits, integrity
   viz/                  folium maps, Plotly figures, review pages
   baseline_slam/        (planned) modified SLAM baseline, RANSAC removed
   eval/                 (planned) Integrity Risk / Time-to-Alert / Availability comparison
 annotations/occlusion/  hand-made occlusion labels, one JSON file per window; tracked by git, not DVC
+configs/slice_graphs/   the slice's causal graph and its variants, read by the causal solvers
 configs/scenarios/      versioned trajectory sets and CONOPS (tube radius, camera, integrity limits)
 docs/                   integration plan, Phase 3 plan, one design note per phase
 tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose windows. tests/integration runs

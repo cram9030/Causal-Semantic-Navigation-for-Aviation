@@ -56,7 +56,7 @@ def _overlaps(p: SliceProblem, fits: dict[tuple[int, int], Fit], new: Match, old
     return False
 
 
-def _road_options(p: SliceProblem) -> tuple[list[list[Match]], dict[tuple[int, int], Fit]]:
+def road_options(p: SliceProblem) -> tuple[list[list[Match]], dict[tuple[int, int], Fit]]:
     """Per road detection, the chains of rows it could show, gated against the prediction; and the fits behind them."""
     gate = math.sqrt(chi2.ppf(p.config.gate_probability, 1))
     fits: dict[tuple[int, int], Fit] = {}
@@ -86,7 +86,7 @@ def _road_options(p: SliceProblem) -> tuple[list[list[Match]], dict[tuple[int, i
 def search(p: SliceProblem) -> list[PartialSet]:
     """The most promising complete sets of IDs (a beam search; the scores here only decide what to look at)."""
     joint, mech = p.config.mode == "joint", p.mech
-    options, fits = _road_options(p)
+    options, fits = road_options(p)
     p_none = p.state_prior @ p.outcomes[:, NONE]
     shown = np.log((1.0 - p_none) / p_none)  # per row: seen against not seen
     beam = [PartialSet(0.0, p.prior)]

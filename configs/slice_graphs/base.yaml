@@ -1,0 +1,55 @@
+# The slice's causal graph: which kinds of node cause which (docs/phase3_scm_plan.md §4).
+# A slice has one copy of each node per street, CSJ row, intersection ("disc") or detection.
+# Variants: a file beside this one with `extends: base`, and any of
+#   remove_nodes: [kind, ...]   remove_edges: [[cause, effect], ...]   one_street: true
+nodes:
+  # The world
+  - position          # where the aircraft really is, relative to the prediction
+  - street_state      # what a street's rows have in common: clear, partial, hidden, absent
+  - row_state         # the same for one CSJ row
+  - disc_state        # clear, partial or hidden, for an intersection
+  # What the segmenter shows of it
+  - row_seen          # whole, a stretch, or none
+  - disc_seen         # whole, a part, or none
+  # Which landmark each detection is
+  - road_identity     # matched rows, a piece of a row, or false
+  - disc_identity     # an intersection seen whole or in part, or false
+  # Evidence: always observed
+  - road_measured     # a detected road's place, bearing and width
+  - disc_measured     # a detected disc's center and leg count
+  - row_pieces        # how many pieces a row breaks into
+  - piece_of          # a piece needs a row that breaks into pieces
+  - touching          # a road that touches a disc in the image should meet it on the map
+  - overlap           # two detections cannot be the same stretch of road
+  # Bookkeeping: what was seen of a landmark is what its detections show
+  - row_count
+  - row_agrees
+  - disc_count
+  - disc_agrees
+edges:
+  - [street_state, row_state]
+  - [row_state, disc_state]
+  - [row_state, row_seen]
+  - [position, row_seen]
+  - [disc_state, disc_seen]
+  - [position, disc_seen]
+  - [position, road_measured]
+  - [road_identity, road_measured]
+  - [position, disc_measured]
+  - [disc_identity, disc_measured]
+  - [row_state, row_pieces]
+  - [position, row_pieces]
+  - [row_state, piece_of]
+  - [road_identity, piece_of]
+  - [road_identity, touching]
+  - [disc_identity, touching]
+  - [road_identity, overlap]
+  - [road_identity, row_count]
+  - [row_count, row_count]
+  - [row_count, row_agrees]
+  - [row_seen, row_agrees]
+  - [position, row_agrees]
+  - [disc_identity, disc_count]
+  - [disc_count, disc_count]
+  - [disc_count, disc_agrees]
+  - [disc_seen, disc_agrees]
