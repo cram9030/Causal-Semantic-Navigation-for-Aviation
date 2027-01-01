@@ -544,7 +544,7 @@ Built, as DVC stage `solve_slices` -> `out/phase3/slices/`:
      prediction and each solver, and along the flight; horizontal, along-track, cross-track or height;
    - lists to choose the slice, street, CSJ row and intersection, which stay in view while scrolling. An
      intersection stays chosen from slice to slice, found again by the rows that meet there;
-   - for the chosen slice: the frame with its detections and the map as seen from the predicted,
+   - for the chosen slice: the frame (zoom by wheel, pinch, double-click or buttons; drag to move) with its detections and the map as seen from the predicted,
      updated and true states; every CSJ row with its Object Presence and occlusion state;
    - the slices around it with their numbers, shaded on the error-along-the-flight chart, and what
      one hands to the next. Subscripts in the diagram are the actual slice, street, row and intersection;

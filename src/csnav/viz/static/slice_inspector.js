@@ -167,23 +167,73 @@
     return view(cur()).truth.right[id] ? ["var(--s1)", "right CSJ rows"] : ["var(--s2)", "wrong CSJ rows"];
   }
 
+  // The part of the frame on show: its left and top pixel and how many times it is enlarged. Lines and numbers keep
+  // their size on screen (--u is one over the enlargement), so a road stays visible under its line.
+  const MAX_ZOOM = 12, Z = { x: 0, y: 0, k: 1, slice: null };
+  let dragged = false;
+  function zoomed() {
+    const [w, h] = cur().size, box = $("frame").querySelector("svg");
+    Z.k = Math.min(MAX_ZOOM, Math.max(1, Z.k)); Z.x = Math.min(w - w / Z.k, Math.max(0, Z.x)); Z.y = Math.min(h - h / Z.k, Math.max(0, Z.y));
+    box.setAttribute("viewBox", `${Z.x} ${Z.y} ${w / Z.k} ${h / Z.k}`);
+    box.style.setProperty("--u", 1 / Z.k);
+    box.classList.toggle("near", Z.k > 1);
+    $("zoom-out").disabled = $("zoom-all").disabled = Z.k <= 1; $("zoom-in").disabled = Z.k >= MAX_ZOOM;
+    $("zoom-at").textContent = `${Z.k.toFixed(1)}×`;
+  }
+  // Enlarge by ``by``, keeping what lies at the share (fx, fy) of the view in place.
+  function zoomBy(by, fx = 0.5, fy = 0.5) {
+    const [w, h] = cur().size, k = Math.min(MAX_ZOOM, Math.max(1, Z.k * by));
+    Z.x += fx * (w / Z.k - w / k); Z.y += fy * (h / Z.k - h / k); Z.k = k;
+    zoomed();
+  }
+  function pan(dx, dy) { const [w, h] = cur().size; Z.x -= dx * w / Z.k; Z.y -= dy * h / Z.k; zoomed(); } // shares of the view
+  function zoomControls() {
+    const box = $("frame"), at = new Map();
+    const share = (e) => { const r = box.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+    const middle = () => { const p = [...at.values()]; return [0, 1].map((i) => p.reduce((sum, q) => sum + q[i], 0) / p.length); };
+    const spread = () => { const [p, q] = [...at.values()], r = box.getBoundingClientRect(); return Math.hypot((p[0] - q[0]) * r.width, (p[1] - q[1]) * r.height); };
+    let start = null;
+    box.addEventListener("wheel", (e) => {
+      if (e.deltaY > 0 && Z.k <= 1) return; // nothing left to zoom out of: let the page scroll
+      e.preventDefault();
+      zoomBy(Math.exp(-Math.max(-100, Math.min(100, e.deltaY * (e.deltaMode ? 30 : 1))) * 0.003), ...share(e));
+    }, { passive: false });
+    box.addEventListener("dblclick", (e) => { e.preventDefault(); zoomBy(2, ...share(e)); });
+    box.addEventListener("pointerdown", (e) => { if (e.button) return; if (!at.size) { dragged = false; start = [e.clientX, e.clientY]; } at.set(e.pointerId, share(e)); });
+    addEventListener("pointermove", (e) => {
+      if (!at.has(e.pointerId)) return;
+      if (!dragged && at.size < 2 && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 4) return; // still a click
+      dragged = true;
+      const from = middle(), apart = at.size > 1 ? spread() : 0;
+      at.set(e.pointerId, share(e));
+      const to = middle();
+      pan(to[0] - from[0], to[1] - from[1]);
+      if (apart) zoomBy(spread() / apart, ...to);
+    });
+    for (const end of ["pointerup", "pointercancel"]) addEventListener(end, (e) => at.delete(e.pointerId));
+    box.addEventListener("click", (e) => { if (dragged) { e.stopPropagation(); dragged = false; } }, true); // the end of a drag picks nothing
+    $("zoom-in").onclick = () => zoomBy(1.6); $("zoom-out").onclick = () => zoomBy(1 / 1.6); $("zoom-all").onclick = () => zoomBy(0);
+  }
+
   function frame() {
-    const s = cur(), [w, h] = s.size, lw = w / 200, g = [svg("image", { href: s.image, width: w, height: h })];
-    const path = (parts, color, dash, wide) => parts.map((p) => svg("path", { d: "M" + p.map((q) => q.join(",")).join("L"), fill: "none", stroke: color, "stroke-width": wide ? lw * 2.4 : lw, "stroke-dasharray": dash || null }));
-    for (const [name, on, dash] of [["truth", S.layers.truth, null], ["prediction", S.layers.prediction, `${lw * 3} ${lw * 2}`], ["updated", S.layers.solver, null]]) {
+    const s = cur(), [w, h] = s.size, lw = w / 200, onScreen = (v) => `calc(${v}px * var(--u))`, g = [svg("image", { href: s.image, width: w, height: h })];
+    const path = (parts, color, dash, wide) => parts.map((p) => svg("path", { d: "M" + p.map((q) => q.join(",")).join("L"), fill: "none", stroke: color, style: `stroke-width:${onScreen(wide ? lw * 2.4 : lw)}${dash ? `;stroke-dasharray:${dash}` : ""}` }));
+    for (const [name, on, dash] of [["truth", S.layers.truth, null], ["prediction", S.layers.prediction, `${onScreen(lw * 3)} ${onScreen(lw * 2)}`], ["updated", S.layers.solver, null]]) {
       if (!on) continue;
       const color = name === "truth" ? "#fff" : name === "prediction" ? "#ffd84d" : "#8ec5ff";
       for (const [row, views] of Object.entries(view(s).lines)) g.push(...path(views[name] || [], color, dash, row === S.row));
     }
     if (S.layers.detections) for (const d of s.detections) {
       const [color, what] = detState(d.id);
-      if (d.kind === "junction") { g.push(svg("circle", { cx: d.px[0][0], cy: d.px[0][1], r: d.r, fill: "none", stroke: "#fff", "stroke-width": lw })); continue; }
+      if (d.kind === "junction") { g.push(svg("circle", { cx: d.px[0][0], cy: d.px[0][1], r: d.r, fill: "none", stroke: "#fff", style: `stroke-width:${onScreen(lw)}` })); continue; }
       if (d.px.length < 2) continue;
       const m = d.px[Math.floor(d.px.length / 2)], t = trace().detections[d.id], pick = () => { if (t.rows.length) { pickRow(t.rows[0]); } else if (best(t)) pickRow(best(t)); };
-      g.push(svg("path", { d: "M" + d.px.map((q) => q.join(",")).join("L"), fill: "none", stroke: color, "stroke-width": lw * 2.2, "stroke-linecap": "round", ...press(pick), ...tip(`Detection ${d.id}: ${what}\n${t.rows.length ? "CSJ rows " + num(t.rows) : "most likely " + likely(t)}\ntruth ${Object.keys(view(s).truth.rows[d.id] || {}).join(", ") || "none"}`) }));
-      g.push(svg("text", { x: m[0], y: m[1], "font-size": w / 34, "text-anchor": "middle" }, String(d.id)));
+      g.push(svg("path", { d: "M" + d.px.map((q) => q.join(",")).join("L"), fill: "none", stroke: color, style: `stroke-width:${onScreen(lw * 2.2)}`, "stroke-linecap": "round", ...press(pick), ...tip(`Detection ${d.id}: ${what}\n${t.rows.length ? "CSJ rows " + num(t.rows) : "most likely " + likely(t)}\ntruth ${Object.keys(view(s).truth.rows[d.id] || {}).join(", ") || "none"}`) }));
+      g.push(svg("text", { x: m[0], y: m[1], style: `font-size:${onScreen(w / 34)}`, "text-anchor": "middle" }, String(d.id)));
     }
     $("frame").replaceChildren(svg("svg", { viewBox: `0 0 ${w} ${h}` }, ...g));
+    if (Z.slice !== S.slice) Object.assign(Z, { x: 0, y: 0, k: 1, slice: S.slice }); // another slice shows other ground
+    zoomed();
     legend("legend-frame", [["var(--s1)", "right CSJ rows", "key"], ["var(--s2)", "wrong CSJ rows", "key"], ["var(--s3)", "partial or false", "key"], ["#8ec5ff", "map from updated state", "key"], ["#ffd84d", "map from predicted state", "key"]]);
     const names = { detections: "Detections", solver: "Map, updated state", prediction: "Map, predicted state", truth: "Map, true state" };
     $("layers").replaceChildren(...Object.keys(names).map((k) => { const box = el("input", { type: "checkbox", onchange: () => { S.layers[k] = !S.layers[k]; frame(); } }); box.checked = S.layers[k]; return el("label", {}, box, " " + names[k]); }));
@@ -432,7 +482,7 @@
 
   $("mode").append(...MODES.map((m) => el("option", { value: m }, NAME[m] || m)));
   $("noise").append(...NOISE.map((m) => el("option", { value: m }, m)));
-  values();
+  values(); zoomControls();
   $("track").append(el("option", { value: "all" }, "All"), ...[...new Set(D.slices.map((s) => s.track))].map((t) => el("option", { value: t }, String(t))));
   for (const id of ["noise", "mode", "track", "measure"]) $(id).addEventListener("change", (e) => {
     S[id] = e.target.value;

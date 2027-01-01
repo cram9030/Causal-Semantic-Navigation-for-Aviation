@@ -467,7 +467,7 @@ causal_model:
     seed: 0
     compare_modes: false
     imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
-    image_px: 640
+    image_px: 1024  # width of the stored frames; the camera's own, so zooming in shows every pixel
 
   # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
   # stitched windows, not single ~15 m tiles: one per spatial-test block,
