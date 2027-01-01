@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point as ShapelyPoint
 
+from csnav.data.street_topology import StreetRules
 from csnav.geometry.camera import Attitude
 from csnav.geometry.shapes import to_enu
 from csnav.scene_graph.slice_builder import SliceBuilder
@@ -112,3 +113,21 @@ def test_manifest_for_picks_the_window_holding_the_arc_length(grid_manifest):
     assert SliceBuilder.manifest_for(Bundle(), p) is grid_manifest
     with pytest.raises(KeyError):
         SliceBuilder.manifest_for(Bundle(), replace(p, arc_length_m=5000.0))
+
+
+def test_disc_radius_is_the_manifest_builders_and_overlap_is_seen(grid_streets):
+    """The lookup works the radius out again from the manifest's rows, with the rule and settings that made the junction."""
+    manifest = manifest_from(grid_streets, 60.0)
+    ids = [r.segment_id for r in manifest.candidate_roads]
+    widths = {i: 8.0 + 3.0 * k for k, i in enumerate(ids)}
+    roads = tuple(replace(r, width=widths[r.segment_id]) for r in manifest.candidate_roads)
+    one = _builder(60.0).lookup_candidates(_pose(60.0), manifest).intersections[0].junction
+    beside = replace(one, lon=one.lon + 5e-5)  # about 4 m east
+    rules = StreetRules(intersection_radius_m=6.5)
+    builder = SliceBuilder(_builder(60.0).conops, FlatGround(GROUND_M), street_rules=rules)
+    found = builder.lookup_candidates(_pose(60.0), replace(manifest, candidate_roads=roads, intersections=(one, beside)))
+    assert len(found.intersections) == 2
+    for j in found.intersections:
+        assert j.radius_m == rules.junction_radius_m(widths[i] for i in j.segment_ids)
+        assert 0.3 < j.covered_share < 1.0
+    assert _builder(60.0).lookup_candidates(_pose(60.0), manifest).intersections[0].covered_share == 0.0

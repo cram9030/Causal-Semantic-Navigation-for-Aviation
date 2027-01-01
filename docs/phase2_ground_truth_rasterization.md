@@ -108,7 +108,7 @@ uv run python scripts/check_ground_truth.py --labels-dir data/ground_truth/stree
 
 uv run python scripts/visualize_ground_truth.py \
     --labels-dir data/ground_truth/streets_current_l21 \
-    --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \
+    --imagery-dir data/raw/dpw_imagery_native/DPW_ImageryCached2025 \
     --map out/viz_ground_truth/current_map.html \
     --gallery-dir out/viz_ground_truth/current_gallery
 ```

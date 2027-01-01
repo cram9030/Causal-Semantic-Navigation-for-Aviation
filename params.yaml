@@ -386,7 +386,7 @@ causal_model:
   # solve_slices.
   solver:
     # joint     = one inference: the roads constrain each other through one shared position
-    # two_stage = N4 matches detections to the manifest, then N5 solves the factor graph
+    # two_stage = N4 matches detections to the manifest, then N5 solves position
     mode: joint
     # Detections of a road that are not clean:
     # support = weigh on the CSJ IDs, never on position; ignore = dropped; localize = treated as clean
@@ -411,6 +411,15 @@ causal_model:
       - {below_m: 12.5, clear: 0.42, partial: 0.57, hidden: 0.01}
       - {below_m: 18.5, clear: 0.41, partial: 0.56, hidden: 0.03}
       - {below_m: null, clear: 0.73, partial: 0.26, hidden: 0.01}
+    # P(a row's occlusion state is drawn afresh from the prior above within one second, instead of staying
+    # as it was in the previous slice). PLACEHOLDER: nothing measured here says how long an occlusion
+    # lasts from a moving aircraft, so this is an expert value for every noise set. 1 = no memory.
+    occlusion_change_per_s: 0.1
+    # P(a CSJ row is not there as mapped). From the hand labels: 4 of 559 rows were marked "not there".
+    absent_rate: 0.01
+    # Covered share from which a disc under other discs on the map counts as partial, hidden: the
+    # labels' cut-offs (occlusion_labels.state_cutoffs; a test keeps them equal).
+    state_cutoffs: [0.15, 0.75]
     width_range_m: [3.0, 33.0]
     topology_penalty: 0.05
     min_visible_m: 10.0
@@ -432,10 +441,16 @@ causal_model:
       localization_sigma_m: 1.0
       bearing_sigma_deg: 2.0
       piece_sigma_m: 3.0
-      center_sigma_m: 1.5
+      center_sigma_m: 1.5       # an intersection seen whole
+      center_part_sigma_m: 5.0  # ... or only in part (covered, under another disc, cut by the frame edge)
       width_rel_sigma: 0.08
       legs_exact: 0.8
-      junction_detect: 0.6
+      junction_outcomes:        # P(seen whole, seen in part, not detected | the intersection's state)
+        clear: [0.60, 0.05, 0.35]
+        partial: [0.15, 0.35, 0.50]
+        hidden: [0.01, 0.04, 0.95]
+      junction_follows_rows: 0.25  # P(covered like one of its rows, picked at random; else clear)
+      row_follows_street: 0.5   # P(a row is in the state of its street, e.g. tree-lined; else its own)
       fp_road_per_m2: 5.0e-5
       fp_junction_per_m2: 1.0e-5
     # Written by fit_noise from the segmenter's errors on the hand-labeled windows.
@@ -446,20 +461,25 @@ causal_model:
   # slice's causal diagram. Bounded: tracks are streamed and reading stops at
   # max_slices. chain: each slice starts from the previous slice's answer (the
   # filter loop); false = from the simulator's stored prediction, which starts
-  # from the previous true state. segmenter as in slice_view. occlusion cuts tree crowns out of
-  # that share of the roads in each frame (0 = none). compare_modes also runs
-  # the solver mode that solver.mode does not select.
+  # from the previous true state. compare_modes also runs the solver mode that
+  # solver.mode does not select.
+  # segmenter:
+  #   mask2former   the trained network's masks on imagery_dir, which must be a
+  #                 hold-out vintage (stage predict_flight_masks)
+  #   oracle        synthetic: drawn from the street map without error, to tell
+  #                 the solver's errors from the network's
+  #   noisy_oracle  synthetic: the same with random misses and false detections
+  #                 (seed)
   solve_slices:
     tracks: [0, 1, 2]
     every_n_slices: 1
     max_slices: 72
     chain: true
-    segmenter: oracle
+    segmenter: mask2former
     seed: 0
-    occlusion: {broken_share: 0.5, crowns: 5, crown_radius_m: 6.0}
     compare_modes: false
-    imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2025
-    image_px: 640
+    imagery_dir: data/raw/dpw_imagery_native/DPW_ImageryCached2026
+    image_px: 1024  # width of the stored frames; the camera's own, so zooming in shows every pixel
 
   # V5/V6 width calibration (scripts/calibrate_features.py). Stage A runs on
   # stitched windows, not single ~15 m tiles: one per spatial-test block,
@@ -532,6 +552,7 @@ causal_model:
     predictions_dir: data/phase3/labeled_windows  # masks over the hand-labeled windows
     noise_dir: out/phase3/noise
     sim_dir: data/phase3/sim
+    flight_masks_dir: data/phase3/flight_masks  # the network's masks for the frames solve_slices solves
 
 # Hand-labeled road occlusion (docs/occlusion_labeling.md): how often a CSJ row
 # is clear, partly covered or hidden, for the slice SCM's occlusion prior.

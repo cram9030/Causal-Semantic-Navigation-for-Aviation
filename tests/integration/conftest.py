@@ -102,9 +102,8 @@ def real_project(tmp_path_factory, window_bounds) -> Path:
     cm["sim"]["wander"].update(cross_track_sigma_m=3.0, vertical_sigma_m=1.0)
     cm["slice_view"].update(tracks=[0], every_n_slices=1, max_slices=4, imagery_dir=str(IMAGERY / "v2026"))
     cm["noise_sets"]["measured"] = str(ROOT / cm["noise_sets"]["measured"])
-    cm["solve_slices"].update(compare_modes=True, tracks=[0, 1, 2], every_n_slices=1, max_slices=12, imagery_dir=str(IMAGERY / "v2026"),
-                              occlusion={"broken_share": 0.5, "crowns": 3, "crown_radius_m": 3.0})  # fmt: skip
-    cm["output"] = {"features_dir": "features", "sim_dir": "sim"}
+    cm["solve_slices"].update(compare_modes=True, tracks=[0, 1, 2], every_n_slices=1, max_slices=12, imagery_dir=str(IMAGERY / "v2026"))
+    cm["output"] = {"features_dir": "features", "sim_dir": "sim", "flight_masks_dir": "flight_masks"}
     (root / "params.yaml").write_text(yaml.safe_dump(params), encoding="utf-8")
     _scenario(root)
     gt = params["ground_truth"]

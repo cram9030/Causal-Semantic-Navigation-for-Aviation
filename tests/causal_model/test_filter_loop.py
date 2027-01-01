@@ -48,7 +48,7 @@ def flight(tmp_path_factory):
 
 def _answer(step):
     w = step.posterior.waypoint
-    return w.lat, w.lon, w.height, step.solution.best.roads
+    return w.lat, w.lon, w.height, step.solution.best.roads, {r: tuple(step.posterior.streets.row(r)) for r in step.posterior.streets.rows}
 
 
 def test_the_chain_follows_the_aircraft(flight):
@@ -82,3 +82,25 @@ def test_a_slice_depends_on_the_past_only_through_the_state_before_it(flight):
     before = steps[2].posterior
     alone = loop.step(loop.predict(before, frames[3].time_s), frames[3], before)
     assert _answer(alone) == _answer(steps[3])
+
+
+def test_streets_and_rows_are_handed_on_and_occlusion_can_be_forgotten(flight):
+    """A row keeps what the slice before found of it, faded by the time between, and a street what was found of its rows."""
+    loop, start, frames, _ = flight
+    first, second = list(loop.run(start, frames[:2]))
+    dt, handed, before = frames[1].time_s - frames[0].time_s, first.posterior.streets, second.streets_before
+    roads = {k.segment_id: k for k in second.evidence.candidates.roads}
+    assert set(before.rows) == set(roads) and set(before.rows) & set(handed.rows)
+    for row, table in before.rows.items():
+        width = roads[row].width_m
+        known = handed.rows.get(row)
+        assert table == pytest.approx(loop.mechanisms.row_given_street(width) if known is None else loop.mechanisms.row_later(known, width, dt))
+        assert second.posterior.streets.row(row).sum() == pytest.approx(1.0)
+    for street, p in before.streets.items():
+        assert street not in handed.streets or p == pytest.approx(handed.streets[street])
+    forgetful = FilterLoop(loop.builder, loop.manifests, loop.trajectory, replace(loop.mechanisms, occlusion_change_per_s=1.0, row_follows_street=0.0),
+                           loop.config)  # fmt: skip
+    _, again = list(forgetful.run(start, frames[:2]))
+    for row in again.streets_before.rows:  # only whether the road is there is remembered
+        now = again.streets_before.row(row)[:3]
+        assert now / now.sum() == pytest.approx(loop.mechanisms.occlusion_rates(roads[row].width_m))

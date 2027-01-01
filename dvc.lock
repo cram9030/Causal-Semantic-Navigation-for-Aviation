@@ -5606,16 +5606,16 @@ stages:
       size: 10094
     - path: src/csnav/scene_graph/predict.py
       hash: md5
-      md5: bb766cd55e8065cf49d6ffae3d0d5620
-      size: 4162
+      md5: 096a9c2ea47ba95dfbeea918bd105fef
+      size: 5130
     - path: src/csnav/sim/track_io.py
       hash: md5
       md5: 68a5937c5765e0ee4b19e1344b2288af
       size: 7252
     - path: src/csnav/sim/tracks.py
       hash: md5
-      md5: d24b1ea867c562696133e0c688d8b23a
-      size: 7131
+      md5: c22cc98fa166f7e4632c873ab27a88d2
+      size: 7113
     - path: src/csnav/trajectory/config.py
       hash: md5
       md5: 04a124b2755a0ce8b185b636e3c33775
@@ -5659,8 +5659,8 @@ stages:
     outs:
     - path: data/phase3/sim/tracks.parquet
       hash: md5
-      md5: 62e7397ff261a504dcf9bcd6f7a72f18
-      size: 201595
+      md5: f027ca79ec6e8a43b3ba0285bf60f853
+      size: 202204
     - path: data/phase3/sim/tracks_summary.json
       hash: md5
       md5: 3d98057145bb0ec4cf66e5e175c5f76d
@@ -7189,8 +7189,8 @@ stages:
       size: 20276
     - path: src/csnav/segmentation/feature_errors.py
       hash: md5
-      md5: 54c9878295224a32ae081fd1759723bb
-      size: 19485
+      md5: dbf6393aadaa2ad94a9a302d56ed96ac
+      size: 19503
     - path: src/csnav/segmentation/features.py
       hash: md5
       md5: 03e5250621d455e29498715a68c7a73b
@@ -7376,7 +7376,7 @@ stages:
       size: 19150
     - path: out/phase3/noise/roads.csv
       hash: md5
-      md5: e24f4e27894d1b677b35d589097bba8c
+      md5: 21f06f977ba679f2c21d853bcb322e52
       size: 319251
     - path: out/phase3/noise/rows.csv
       hash: md5
@@ -7386,3 +7386,829 @@ stages:
       hash: md5
       md5: 64c61c02cc314c7e43d355bd57f43452
       size: 9927
+  fit_noise:
+    cmd: python scripts/fit_noise.py --params params.yaml --tables 
+      out/phase3/noise --output out/phase3/noise/measured.json
+    deps:
+    - path: out/phase3/noise/junctions.csv
+      hash: md5
+      md5: a0e3bfeb7bb1334c2ad32eaa4d2b3e5d
+      size: 39782
+    - path: out/phase3/noise/roads.csv
+      hash: md5
+      md5: 21f06f977ba679f2c21d853bcb322e52
+      size: 319251
+    - path: out/phase3/noise/rows.csv
+      hash: md5
+      md5: 05fc746aa61eeb72e5d8a05cd0117e40
+      size: 174807
+    - path: out/phase3/noise/windows.csv
+      hash: md5
+      md5: 64c61c02cc314c7e43d355bd57f43452
+      size: 9927
+    - path: scripts/fit_noise.py
+      hash: md5
+      md5: f460567d104f59c9eb1149cc9230f7e0
+      size: 2292
+      isexec: true
+    - path: src/csnav/causal_model/config.py
+      hash: md5
+      md5: 5398d87f1c5f1f0d75f073926275103f
+      size: 15583
+    - path: src/csnav/causal_model/noise_fit.py
+      hash: md5
+      md5: ff17b2d751fa68a24c343235fb79698d
+      size: 9587
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: 096a9c2ea47ba95dfbeea918bd105fef
+      size: 5130
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    params:
+      params.yaml:
+        causal_model.mechanisms:
+          occlusion_prior:
+          - below_m: 12.5
+            clear: 0.42
+            partial: 0.57
+            hidden: 0.01
+          - below_m: 18.5
+            clear: 0.41
+            partial: 0.56
+            hidden: 0.03
+          - below_m:
+            clear: 0.73
+            partial: 0.26
+            hidden: 0.01
+          occlusion_change_per_s: 0.1
+          absent_rate: 0.01
+          state_cutoffs:
+          - 0.15
+          - 0.75
+          width_range_m:
+          - 3.0
+          - 33.0
+          topology_penalty: 0.05
+          min_visible_m: 10.0
+          whole_coverage: 0.8
+          end_tolerance_m: 6.0
+        causal_model.solver.clean:
+          min_length_widths: 1.5
+          min_width_samples: 5
+          max_width_iqr: 0.25
+          reject_poor_fit: true
+          max_width_error: 0.25
+    outs:
+    - path: out/phase3/noise/measured.json
+      hash: md5
+      md5: 7dd45f75f2b80068ccec9b893b151655
+      size: 1619
+  solve_slices:
+    cmd: python scripts/solve_slices.py --params params.yaml --page 
+      out/phase3/slices/inspector.html --errors out/phase3/slices/errors.csv 
+      --traces out/phase3/slices/traces.jsonl --summary 
+      out/phase3/slices/summary.json
+    deps:
+    - path: configs/scenarios/san_jose_dev_block.yaml
+      hash: md5
+      md5: b434cb9cfcfd42f980ecc5a25415f5fa
+      size: 3137
+    - path: data/phase3/flight_masks
+      hash: md5
+      md5: 45b6fe53f9385609c6f55c1aac2d6556.dir
+      size: 1015316
+      nfiles: 72
+    - path: data/phase3/sim/manifests.json
+      hash: md5
+      md5: a2a42e41ec3398d7cf3868c06dc39681
+      size: 1736998
+    - path: data/phase3/sim/tracks.parquet
+      hash: md5
+      md5: f027ca79ec6e8a43b3ba0285bf60f853
+      size: 202204
+    - path: data/raw/csj_streets/aoi.geojson
+      hash: md5
+      md5: 5a9e5dc3f71190e05ac6aa372783844e
+      size: 137000
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2026
+      hash: md5
+      md5: 04fc2b1c2331ea18b8840401369fe357.dir
+      size: 587684604
+      nfiles: 3068
+    - path: data/raw/lidar/aoi_dem.tif
+      hash: md5
+      md5: 6681eeb36ca6722f51ae051c6eefa517
+      size: 611544
+    - path: out/phase3/noise/measured.json
+      hash: md5
+      md5: 7dd45f75f2b80068ccec9b893b151655
+      size: 1619
+    - path: scripts/solve_slices.py
+      hash: md5
+      md5: da20285e1c97b1dff5c8fa6700635ff8
+      size: 15197
+    - path: src/csnav/causal_model/association.py
+      hash: md5
+      md5: c62687a77a6d63944aff180740d67f4e
+      size: 39646
+    - path: src/csnav/causal_model/config.py
+      hash: md5
+      md5: 5398d87f1c5f1f0d75f073926275103f
+      size: 15583
+    - path: src/csnav/causal_model/filter_loop.py
+      hash: md5
+      md5: 2788780675ac1412375b6bea20a767c8
+      size: 5400
+    - path: src/csnav/causal_model/localization.py
+      hash: md5
+      md5: 67fb1062ecf135a1ed640101d8fa1727
+      size: 4376
+    - path: src/csnav/causal_model/slice_dag_spec.py
+      hash: md5
+      md5: 5c37257ec8e31c3fde6de0c0e5a6a93f
+      size: 12861
+    - path: src/csnav/causal_model/streets.py
+      hash: md5
+      md5: 711748d6b7b2ddda3c38b11a72f599d7
+      size: 9437
+    - path: src/csnav/causal_model/tables.py
+      hash: md5
+      md5: b4ff42fd808e7feb800715f12c44916c
+      size: 6639
+    - path: src/csnav/causal_model/trace.py
+      hash: md5
+      md5: fe0eb25d5facdaf343141caeaf1c14a1
+      size: 13622
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/reproject.py
+      hash: md5
+      md5: b6c82fdde32244b85f566604587acf6e
+      size: 4730
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/data/lidar.py
+      hash: md5
+      md5: f9958d1ed82e6c2389c8d02740eaebc0
+      size: 12464
+    - path: src/csnav/data/street_topology.py
+      hash: md5
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/centerline_match.py
+      hash: md5
+      md5: d796225e90867a9d92e881befc1cb504
+      size: 2337
+    - path: src/csnav/geometry/discs.py
+      hash: md5
+      md5: e0327af27b81df7658f428624efeb542
+      size: 798
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/frame_change.py
+      hash: md5
+      md5: 71f4bcb34a893d169fae4d5c6232a35e
+      size: 1457
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/scene_graph/expected.py
+      hash: md5
+      md5: e4f28e9ba993a5a8f7b95faa07181d4c
+      size: 6672
+    - path: src/csnav/scene_graph/metric.py
+      hash: md5
+      md5: 5b74eacd263fca80a8d7e0efe6bfa073
+      size: 11174
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: 096a9c2ea47ba95dfbeea918bd105fef
+      size: 5130
+    - path: src/csnav/scene_graph/slice_builder.py
+      hash: md5
+      md5: ec63617a7237b1e3e8eede4c001da9d4
+      size: 8938
+    - path: src/csnav/scene_graph/slice_pose.py
+      hash: md5
+      md5: 8a2df18e7dd2941d5f0f58afd5e97d9f
+      size: 7860
+    - path: src/csnav/segmentation/confusion_matrix.py
+      hash: md5
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
+    - path: src/csnav/segmentation/features.py
+      hash: md5
+      md5: 03e5250621d455e29498715a68c7a73b
+      size: 39692
+    - path: src/csnav/segmentation/metrics.py
+      hash: md5
+      md5: a917f3804a4832e0d454cfc65f09c8bf
+      size: 11419
+    - path: src/csnav/segmentation/noise_priors.py
+      hash: md5
+      md5: b144ad668b54e2eeb938dba8025c0747
+      size: 11464
+    - path: src/csnav/sim/flight_masks.py
+      hash: md5
+      md5: 272d777a23853c87e9a4f893372fc4c4
+      size: 5566
+    - path: src/csnav/sim/frames.py
+      hash: md5
+      md5: 47b58d7eef77f1b946766c845f75efc3
+      size: 13803
+    - path: src/csnav/sim/segmenters.py
+      hash: md5
+      md5: b4138dd886e3d4cb6b4ae55fa60f3f22
+      size: 8527
+    - path: src/csnav/sim/slice_scoring.py
+      hash: md5
+      md5: e6b8818668416aa8b09f4359b0f22b45
+      size: 5422
+    - path: src/csnav/sim/track_io.py
+      hash: md5
+      md5: 68a5937c5765e0ee4b19e1344b2288af
+      size: 7252
+    - path: src/csnav/sim/tracks.py
+      hash: md5
+      md5: c22cc98fa166f7e4632c873ab27a88d2
+      size: 7113
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/manifest.py
+      hash: md5
+      md5: 8e888f21d21ac954faa46bcedf0f10d1
+      size: 16128
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    - path: src/csnav/viz/map_view.py
+      hash: md5
+      md5: 021bf8567784d2d70ad78eb4690ed4aa
+      size: 35257
+    - path: src/csnav/viz/slice_inspector.py
+      hash: md5
+      md5: a05ca75c0b85074a72d6ff13afc2b741
+      size: 11245
+    - path: src/csnav/viz/slice_view.py
+      hash: md5
+      md5: 8408a343478cfa43d136b0c53c748a83
+      size: 35406
+    - path: src/csnav/viz/static/slice_inspector.css
+      hash: md5
+      md5: e8685f810df6cbc022e7d7bb74abb0f7
+      size: 6678
+    - path: src/csnav/viz/static/slice_inspector.html
+      hash: md5
+      md5: 6c619805a065d591bcda650eb22376ed
+      size: 4740
+    - path: src/csnav/viz/static/slice_inspector.js
+      hash: md5
+      md5: 0cab2265b8cef245bacf1b948c864cdb
+      size: 53458
+    - path: src/csnav/viz/static/window_selector.js
+      hash: md5
+      md5: 4f482a6c3efc0d100ce07e6f354b9215
+      size: 9692
+    - path: src/csnav/viz/style.py
+      hash: md5
+      md5: 055f7210de0a31317853f399688c9336
+      size: 2716
+    - path: src/csnav/viz/window_selector.py
+      hash: md5
+      md5: d1cec539978f89458ea257900454d3d1
+      size: 8244
+    params:
+      params.yaml:
+        causal_model.calibration.piece_min_inside: 0.5
+        causal_model.features:
+          max_degree: 3
+          degree_rel_tol: 0.1
+          degree_abs_tol_m: 0.05
+          min_curve_aspect: 1.5
+          section_spacing_px: 4.0
+          cut_gap_px: 3.0
+          min_sections: 5
+          width_tol: 0.15
+          poor_fit_frac: 0.05
+          max_outside_frac: 0.2
+          min_road_area_px: 64
+          max_centerline_points: 40
+          leg_ring:
+          - 1.1
+          - 1.5
+          leg_merge_deg: 15.0
+        causal_model.mechanisms:
+          occlusion_prior:
+          - below_m: 12.5
+            clear: 0.42
+            partial: 0.57
+            hidden: 0.01
+          - below_m: 18.5
+            clear: 0.41
+            partial: 0.56
+            hidden: 0.03
+          - below_m:
+            clear: 0.73
+            partial: 0.26
+            hidden: 0.01
+          occlusion_change_per_s: 0.1
+          absent_rate: 0.01
+          state_cutoffs:
+          - 0.15
+          - 0.75
+          width_range_m:
+          - 3.0
+          - 33.0
+          topology_penalty: 0.05
+          min_visible_m: 10.0
+          whole_coverage: 0.8
+          end_tolerance_m: 6.0
+        causal_model.noise_sets:
+          use:
+          - expert
+          - measured
+          expert:
+            outcomes:
+              clear:
+              - 0.9
+              - 0.07
+              - 0.03
+              partial:
+              - 0.1
+              - 0.45
+              - 0.45
+              hidden:
+              - 0.01
+              - 0.01
+              - 0.98
+            piece_rate:
+              clear: 0.1
+              partial: 1.5
+              hidden: 0.05
+            localization_sigma_m: 1.0
+            bearing_sigma_deg: 2.0
+            piece_sigma_m: 3.0
+            center_sigma_m: 1.5
+            center_part_sigma_m: 5.0
+            width_rel_sigma: 0.08
+            legs_exact: 0.8
+            junction_outcomes:
+              clear:
+              - 0.6
+              - 0.05
+              - 0.35
+              partial:
+              - 0.15
+              - 0.35
+              - 0.5
+              hidden:
+              - 0.01
+              - 0.04
+              - 0.95
+            junction_follows_rows: 0.25
+            row_follows_street: 0.5
+            fp_road_per_m2: 5e-05
+            fp_junction_per_m2: 1e-05
+          measured: out/phase3/noise/measured.json
+        causal_model.sim.scenario: configs/scenarios/san_jose_dev_block.yaml
+        causal_model.sim.tube_radius_m:
+        causal_model.solve_slices:
+          tracks:
+          - 0
+          - 1
+          - 2
+          every_n_slices: 1
+          max_slices: 72
+          chain: true
+          segmenter: mask2former
+          seed: 0
+          compare_modes: false
+          imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+          image_px: 1024
+        causal_model.solver:
+          mode: joint
+          occluded_roads: support
+          clean:
+            min_length_widths: 1.5
+            min_width_samples: 5
+            max_width_iqr: 0.25
+            reject_poor_fit: true
+            max_width_error: 0.25
+          gate_probability: 0.997
+          beam_width: 100
+          max_hypotheses: 30
+        ground_truth.default_width_m: 6.0
+        ground_truth.intersection_radius_m: 3.0
+        ground_truth.intersection_snap_m: 2.0
+        lidar.output: data/raw/lidar/aoi_dem.tif
+        segmentation.eval.iou_thresh: 0.5
+        streets.output: data/raw/csj_streets/aoi.geojson
+        vertical_datum:
+          target_crs: EPSG:10605
+          epoch: 2026.0
+    outs:
+    - path: out/phase3/slices/errors.csv
+      hash: md5
+      md5: 926ad307c447335a1da55c97702a8c36
+      size: 41196
+    - path: out/phase3/slices/inspector.html
+      hash: md5
+      md5: d1853b9c021b342945a0fad0372169dd
+      size: 19601405
+    - path: out/phase3/slices/summary.json
+      hash: md5
+      md5: 91db114807ab4ed4fb8dcd04c29ebe7d
+      size: 2946
+    - path: out/phase3/slices/traces.jsonl
+      hash: md5
+      md5: 7bf973c9bd0fd554e628dd0ed068d4b1
+      size: 1893079
+  predict_flight_masks:
+    cmd: python scripts/predict_flight_masks.py --params params.yaml 
+      --checkpoint models/mask2former/best.pt --out-dir data/phase3/flight_masks
+    deps:
+    - path: configs/scenarios/san_jose_dev_block.yaml
+      hash: md5
+      md5: b434cb9cfcfd42f980ecc5a25415f5fa
+      size: 3137
+    - path: data/phase3/sim/tracks.parquet
+      hash: md5
+      md5: f027ca79ec6e8a43b3ba0285bf60f853
+      size: 202204
+    - path: data/raw/dpw_imagery/DPW_ImageryCached2026
+      hash: md5
+      md5: 04fc2b1c2331ea18b8840401369fe357.dir
+      size: 587684604
+      nfiles: 3068
+    - path: models/mask2former/best.pt
+      hash: md5
+      md5: 5b010e0975fe35f931197b12e93048e7
+      size: 189931751
+    - path: scripts/predict_flight_masks.py
+      hash: md5
+      md5: c7e91db2400fa4df24ac492204b45638
+      size: 3786
+    - path: src/csnav/data/arcgis/intersections.py
+      hash: md5
+      md5: a01bcba44d8eb674a8d3b802bce4ba75
+      size: 8479
+    - path: src/csnav/data/arcgis/models.py
+      hash: md5
+      md5: 4fea26da14a22b113070754f37821a94
+      size: 2224
+    - path: src/csnav/data/arcgis/projections.py
+      hash: md5
+      md5: 2fe19ae8f75ee8ca2c433bbd53f7de2d
+      size: 1859
+    - path: src/csnav/data/arcgis/query.py
+      hash: md5
+      md5: 1948503bd5639bbaa845114043bdba42
+      size: 7588
+    - path: src/csnav/data/arcgis/streets.py
+      hash: md5
+      md5: 4f1ada838c8cd1606f490f0151367442
+      size: 12423
+    - path: src/csnav/data/arcgis/tiles.py
+      hash: md5
+      md5: a47bdc972aa51b53478681f69582b633
+      size: 7097
+    - path: src/csnav/data/ground_truth/labels.py
+      hash: md5
+      md5: 9b1df0c3982d286b22013fdb350bdfd5
+      size: 12479
+    - path: src/csnav/data/ground_truth/rasterize.py
+      hash: md5
+      md5: c3f19e76ddaf6669ed5d812d32d2d4f2
+      size: 28940
+    - path: src/csnav/data/imagery.py
+      hash: md5
+      md5: 758f91522a67967c0b8b5abbc7bcdc45
+      size: 955
+    - path: src/csnav/data/street_topology.py
+      hash: md5
+      md5: 3d06b0208cdeac200257fd364dea3bf0
+      size: 14366
+    - path: src/csnav/geometry/angles.py
+      hash: md5
+      md5: 90588a4244d47430ce26372b7e9ecfc0
+      size: 1260
+    - path: src/csnav/geometry/camera.py
+      hash: md5
+      md5: 876548ccadbe0e5252e31bd644d59a28
+      size: 18693
+    - path: src/csnav/geometry/fov.py
+      hash: md5
+      md5: 34e3c2c53e18097107e46795fc6e8f95
+      size: 2955
+    - path: src/csnav/geometry/local_frame.py
+      hash: md5
+      md5: f8bae7df99fd75426e4af6ac5ca861e9
+      size: 3451
+    - path: src/csnav/geometry/polyline.py
+      hash: md5
+      md5: 1a153511666d7dd232d2fdb5a6364de0
+      size: 7213
+    - path: src/csnav/geometry/raster.py
+      hash: md5
+      md5: 10b20baaf94237b6946e86a0bfa39a0c
+      size: 2829
+    - path: src/csnav/geometry/shapes.py
+      hash: md5
+      md5: 77b5f91e26111bb301079719807b0b01
+      size: 3678
+    - path: src/csnav/geometry/vertical.py
+      hash: md5
+      md5: 360e68a467f95606c2ae489fe9490df4
+      size: 10094
+    - path: src/csnav/scene_graph/predict.py
+      hash: md5
+      md5: 096a9c2ea47ba95dfbeea918bd105fef
+      size: 5130
+    - path: src/csnav/segmentation/config.py
+      hash: md5
+      md5: 9bbd6421e64d43f5fc034ed050b39b6d
+      size: 9424
+    - path: src/csnav/segmentation/confusion_matrix.py
+      hash: md5
+      md5: 62cb8362216246942b55462fac866715
+      size: 10548
+    - path: src/csnav/segmentation/dataset.py
+      hash: md5
+      md5: dc3f09e558c649b1c40a1fff41df9774
+      size: 8901
+    - path: src/csnav/segmentation/features.py
+      hash: md5
+      md5: 03e5250621d455e29498715a68c7a73b
+      size: 39692
+    - path: src/csnav/segmentation/metrics.py
+      hash: md5
+      md5: a917f3804a4832e0d454cfc65f09c8bf
+      size: 11419
+    - path: src/csnav/segmentation/model.py
+      hash: md5
+      md5: 37c044d6898cec87bd3cda5f4bbfe101
+      size: 8823
+    - path: src/csnav/segmentation/noise_priors.py
+      hash: md5
+      md5: b144ad668b54e2eeb938dba8025c0747
+      size: 11464
+    - path: src/csnav/segmentation/reference.py
+      hash: md5
+      md5: a6a2c5aa4f489a97a923bfde413ec61e
+      size: 11805
+    - path: src/csnav/segmentation/splits.py
+      hash: md5
+      md5: 694aa5869982372e80d4a0e0f459135e
+      size: 20087
+    - path: src/csnav/segmentation/windows.py
+      hash: md5
+      md5: 92e87bdcd1ce4e8eb7b6950466d75a30
+      size: 38522
+    - path: src/csnav/sim/flight_masks.py
+      hash: md5
+      md5: 272d777a23853c87e9a4f893372fc4c4
+      size: 5566
+    - path: src/csnav/sim/flight_prediction.py
+      hash: md5
+      md5: e3843a2b0ebcbd410dfdc9c61855b8e5
+      size: 9866
+    - path: src/csnav/sim/frames.py
+      hash: md5
+      md5: 47b58d7eef77f1b946766c845f75efc3
+      size: 13803
+    - path: src/csnav/sim/segmenters.py
+      hash: md5
+      md5: b4138dd886e3d4cb6b4ae55fa60f3f22
+      size: 8527
+    - path: src/csnav/sim/track_io.py
+      hash: md5
+      md5: 68a5937c5765e0ee4b19e1344b2288af
+      size: 7252
+    - path: src/csnav/sim/tracks.py
+      hash: md5
+      md5: c22cc98fa166f7e4632c873ab27a88d2
+      size: 7113
+    - path: src/csnav/trajectory/config.py
+      hash: md5
+      md5: 04a124b2755a0ce8b185b636e3c33775
+      size: 19843
+    - path: src/csnav/trajectory/coverage.py
+      hash: md5
+      md5: 75f36db1fa24d1907d6c65efa62eea07
+      size: 11530
+    - path: src/csnav/trajectory/trajectory.py
+      hash: md5
+      md5: 58dea30e56e477e86a893d4677bd6977
+      size: 29147
+    - path: src/csnav/trajectory/transition.py
+      hash: md5
+      md5: 23d0dfbd69a2f133b200281f6495840c
+      size: 18440
+    - path: src/csnav/trajectory/tube.py
+      hash: md5
+      md5: 15edf92e4d79f6c3decc839a9451443f
+      size: 7364
+    - path: src/csnav/trajectory/waypoints.py
+      hash: md5
+      md5: f10438455de5a871730828bbc67114c0
+      size: 2326
+    params:
+      params.yaml:
+        causal_model.calibration.min_vote: 0.5
+        causal_model.calibration.tile_overlap: 0.5
+        causal_model.solve_slices.every_n_slices: 1
+        causal_model.solve_slices.imagery_dir: 
+          data/raw/dpw_imagery/DPW_ImageryCached2026
+        causal_model.solve_slices.max_slices: 72
+        causal_model.solve_slices.tracks:
+        - 0
+        - 1
+        - 2
+        ground_truth.vintages:
+          current:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2025
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2025
+          v2001:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2001
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2001
+          v2006:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2006
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2006
+          v2011:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2011
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2011
+          v2016:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2016
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2016
+          v2017:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2017
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2017
+          v2018:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2018
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2018
+          v2019:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2019
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2019
+          v2020:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2020
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2020
+          v2021:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2021
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2021
+          v2022:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2022
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2022
+          v2023:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2023
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2023
+          v2024:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2024
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2024
+          v2026:
+            imagery_dir: data/raw/dpw_imagery/DPW_ImageryCached2026
+            streets_geojson: data/raw/csj_streets/aoi.geojson
+            year: 2026
+        segmentation.eval:
+          score_thresh: 0.5
+          mask_thresh: 0.5
+          overlap_thresh: 0.8
+          iou_thresh: 0.5
+          edge_ignore_px: 3
+          batch_size: 8
+        segmentation.holdout_vintages:
+        - v2026
+        - v2016
+        segmentation.split:
+          block_tiles: 8
+          buffer_tiles: 1
+          fractions:
+          - 0.7
+          - 0.15
+          - 0.15
+          seed: 0
+          canonical_level: 21
+          min_intersections: 10
+        segmentation.train_vintages:
+        - v2001
+        - v2006
+        - v2017
+        - v2018
+        - v2019
+        - v2020
+        - v2021
+        - v2022
+        - v2023
+        - v2024
+        - current
+    outs:
+    - path: data/phase3/flight_masks
+      hash: md5
+      md5: 45b6fe53f9385609c6f55c1aac2d6556.dir
+      size: 1015316
+      nfiles: 72

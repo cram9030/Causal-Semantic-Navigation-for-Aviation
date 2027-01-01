@@ -63,14 +63,19 @@ def test_true_state_sits_at_its_recorded_offsets(scenario):
 
 def test_prediction_is_n1_from_the_previous_true_state(scenario):
     traj, slices = _track(scenario)
-    c = scenario.conops
+    c, straight = scenario.conops, 0
     for prev, cur in zip(slices[:-1:7], slices[1::7]):
-        expected = predict(traj, prev.state.lat, prev.state.lon, 1.0, c.tube_radius, c.vertical_containment)
+        expected = predict(traj, prev.state, 1.0, c.tube_radius, c.vertical_containment)
         assert cur.prediction.arc_length_m == pytest.approx(expected.arc_length_m)
         err = cur.prediction_error_enu
-        # The prediction is on-track; the truth wanders - error is dominated by the cross-track offset.
-        assert math.hypot(err[0], err[1]) >= abs(cur.cross_track_m) - 1e-6
-        assert err[2] == pytest.approx(cur.vertical_m, abs=0.5)
+        # The previous offset from the route is kept, so only its change since then is an error.
+        assert err[2] == pytest.approx(cur.vertical_m - prev.vertical_m, abs=0.5)
+        heading = math.radians(cur.prediction.heading_deg)
+        if abs(traj.heading_at(prev.arc_length_m) - cur.prediction.heading_deg) < 1e-3:
+            left = -err[0] * math.cos(heading) + err[1] * math.sin(heading)
+            assert left == pytest.approx(cur.cross_track_m - prev.cross_track_m, abs=0.05)
+            straight += 1
+    assert straight >= 3
 
 
 def test_wander_statistics_match_the_configured_scales(scenario):

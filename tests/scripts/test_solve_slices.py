@@ -13,7 +13,15 @@ import pytest
 import tests.scripts.test_visualize_slices as v4
 from csnav.causal_model.config import Mechanisms
 from csnav.causal_model.slice_dag_spec import SLICE_DAG
+from csnav.data.arcgis.streets import segments_from_geojson
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.data.street_topology import StreetRules
+from csnav.sim.flight_masks import FrameMasks, selected_slices
+from csnav.sim.frames import StreetIndex, camera_view, render_label_frame
+from csnav.sim.segmenters import OracleSource
+from csnav.trajectory.config import load_scenario
 from csnav.viz.slice_inspector import LAYOUT, SliceInspector, diagram
+from tests.sim.occluded import OccludedSource
 
 
 def _settings(tmp_path, **changes):
@@ -24,9 +32,27 @@ def _settings(tmp_path, **changes):
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     solve = repo["solve_slices"] | {"tracks": [0], "every_n_slices": 4, "max_slices": 2, "imagery_dir": None} | changes
     sets = repo["noise_sets"] | {"measured": str(v4.ROOT / repo["noise_sets"]["measured"])}
+    raw["causal_model"]["output"]["flight_masks_dir"] = "masks"
+    raw["causal_model"]["calibration"] = repo["calibration"]
+    raw["segmentation"] = {"eval": {"iou_thresh": 0.5}}
     raw["causal_model"].update(solver=repo["solver"], mechanisms=repo["mechanisms"], noise_sets=sets, solve_slices=solve)
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return path
+
+
+def _save_broken_masks(params):
+    """Stands in for ``predict_flight_masks``: the true masks with holes in half the roads."""
+    import yaml
+
+    raw = yaml.safe_load(params.read_text(encoding="utf-8"))
+    cm, streets = raw["causal_model"], json.loads((params.parent / raw["streets"]["output"]).read_text(encoding="utf-8"))
+    camera = load_scenario(cm["sim"]["scenario"]).conops.camera
+    streets, builder = StreetIndex(segments_from_geojson(streets)), GroundTruthBuilder(**StreetRules.from_params(raw["ground_truth"]).builder_kwargs())
+    source = OccludedSource(OracleSource(), 0.5, 5, 30.0)
+    for stored in selected_slices(params.parent / "sim/tracks.parquet", cm["solve_slices"]):
+        view = camera_view(camera, stored.truth.state, stored.truth.attitude, stored.ground_height_m)
+        seg = source.segment(render_label_frame(builder, streets, view))
+        FrameMasks(seg.semantic, seg.instance, seg.scores, 0.9, 0.25).save(FrameMasks.path(params.parent / "masks", stored), view)
 
 
 def _run(tmp_path, monkeypatch, **changes):
@@ -36,6 +62,8 @@ def _run(tmp_path, monkeypatch, **changes):
         script = v4._script(name)
         monkeypatch.setattr(script, "Navd88ToWgs84", v4._ShiftConverter)
         assert script.main(["--params", params, "--output", str(tmp_path / out)]) == 0
+    if changes.get("segmenter") is None:
+        _save_broken_masks(tmp_path / "params.yaml")
     script = v4._script("solve_slices")
     monkeypatch.setattr(script, "Navd88ToWgs84", v4._ShiftConverter)
     out = tmp_path / "out"
@@ -71,7 +99,10 @@ def test_every_slice_can_be_opened_with_its_diagram(tmp_path, monkeypatch):
     assert len(rows) == 2 * 4 * 2
     assert sum(1 for _ in (out / "t.jsonl").open()) == 2 * 4
     summary = json.loads((out / "s.json").read_text())
-    assert summary["segmenter"] == "oracle+occlusion" and summary["runs"]["expert/joint"]["updated"]["horizontal_m"]["max"] < 2.0
+    assert summary["segmenter"] == "mask2former" and summary["trained_ground_share_mean"] == 0.25
+    assert 0.02 < summary["road_outside_mask_median"] < 0.5 and "SYNTHETIC" not in page and "25% of this ground" in first["facts"]
+    assert any(t["presence"]["status"] == "in pieces" or not t["presence"]["detections"] for t in first["runs"][runs[0]]["trace"]["rows"].values())
+    assert summary["runs"]["expert/joint"]["updated"]["horizontal_m"]["max"] < 2.0
 
 
 @pytest.mark.skipif(shutil.which("node") is None or subprocess.run(
@@ -85,8 +116,10 @@ def test_the_chain_can_be_followed_in_a_browser(tmp_path, monkeypatch):
 
 
 def test_slices_solved_separately(tmp_path, monkeypatch):
-    out = _run(tmp_path, monkeypatch, chain=False, occlusion=None)
+    out = _run(tmp_path, monkeypatch, chain=False, segmenter="oracle")
     summary = json.loads((out / "s.json").read_text())
+    assert "SYNTHETIC MASKS" in (out / "p.html").read_text(encoding="utf-8")  # never mistaken for the network's
+    assert summary["road_outside_mask_median"] == 0.0 and summary["trained_ground_share_mean"] is None
     assert summary["chain"] is False and set(summary["runs"]) == {"expert/joint", "measured/joint"}
     assert not any("prev" in json.loads(line)["nodes"] for line in (out / "t.jsonl").open())
 

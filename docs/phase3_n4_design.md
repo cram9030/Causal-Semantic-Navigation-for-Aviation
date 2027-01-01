@@ -1,7 +1,8 @@
 # N4 design: causal diagram, occlusion, traceability
 
 **Status (2026-12-24), revision 3.** Decided: §1. Built: the N4/N5 solver with occlusion as a
-hidden state and a choice of algorithm (§4), the tile-overlap setting and the labelling of road
+hidden state and a choice of algorithm (§4; every formula is in
+[`phase3_n4_math.md`](phase3_n4_math.md)), the tile-overlap setting and the labelling of road
 pieces (§5). The solver's mechanisms are hand-set until the calibration rerun; the integrity
 flag and the DoWhy-GCM fits are not built. Traceability is built (§6). Symbols follow the Phase 3
 plan §6.1. "The screenshot" is the V5 map of calibration block 101726_42311, current vintage;
@@ -33,43 +34,57 @@ measured quantity.
 <!-- slice-dag -->
 ```mermaid
 flowchart TD
-  prev([Updated State, slice t-1])
-  pred([Predicted State])
-  noise_x[Motion Noise]
-  xprev(x_t-1)
-  x(x_t)
-  attitude(Attitude, ground height)
-  FoV(FoV_t)
-  segment(CSJ Row)
-  cause[Trees, paint, lean]
-  occ(Occlusion of the row)
-  Image(Image)
-  noise_L[Label Noise]
-  Label([Label])
-  hat_FoV([FoV Estimate])
-  occ_hat([Occlusion State])
-  presence([Object Presence])
-  loc(Centerline)
-  FoC(Face of Curb Distance)
-  bearing(Bearing)
-  inter(Intersection)
-  radius(Intersection Radius)
-  legs(Number of Legs)
-  center(Intersection Center)
-  noise_loc[Localization Noise]
-  noise_FoC[FoC Noise]
-  noise_bearing[Bearing Noise]
-  noise_center[Center Noise]
-  noise_radius[Radius Noise]
-  noise_legs[Legs Noise]
-  loc_hat([Centerline Estimate])
-  FoC_hat([FoC Estimate])
-  bearing_hat([Bearing Estimate])
-  center_hat([Center Estimate])
-  radius_hat([Radius Estimate])
-  legs_hat([Number of Legs Estimate])
-  upd([Updated State, slice t])
-  meas{{"for every estimate: Label, Object Presence, Predicted State"}}
+  prev(["x̂<sub>t-1|t-1</sub><br>Updated State"])
+  pred(["x̂<sub>t|t-1</sub><br>Predicted State"])
+  noise_x["w<sub>t</sub><br>Motion Noise"]
+  xprev("x<sub>t-1</sub><br>True State")
+  x("x<sub>t</sub><br>True State")
+  attitude("a<sub>t</sub><br>Attitude, ground")
+  FoV("F<sub>t</sub><br>FoV")
+  Image("Image")
+  noise_L["ε<sub>L,t</sub><br>Label Noise"]
+  Label(["D<sub>t</sub><br>Label"])
+  hat_FoV(["F̂<sub>t</sub><br>FoV Estimate"])
+  upd(["x̂<sub>t|t</sub><br>Updated State"])
+  subgraph plate_street["for each street g"]
+  street("g<br>Street")
+  street_state("V<sub>g</sub><br>Street Condition")
+  street_hat_prev(["V̂<sub>g,t-1</sub><br>Street State"])
+  street_hat(["V̂<sub>g,t</sub><br>Street State"])
+  end
+  subgraph plate_row["for each CSJ row k"]
+  segment("k<br>CSJ Row")
+  occ_prev("O<sub>k,t-1</sub><br>Row Occlusion")
+  noise_O["c<sub>k,t</sub><br>Occlusion Change"]
+  occ("O<sub>k,t</sub><br>Row Occlusion")
+  occ_hat_prev(["Ô<sub>k,t-1</sub><br>Row State"])
+  occ_hat(["Ô<sub>k,t</sub><br>Row State"])
+  presence(["κ<sub>k,t</sub><br>Object Presence"])
+  loc("C<sub>k</sub><br>Centerline")
+  FoC("W<sub>k</sub><br>Face of Curb Distance")
+  bearing("β<sub>k</sub><br>Bearing")
+  noise_loc["ε<sub>o,k</sub><br>Localization Noise"]
+  noise_FoC["ε<sub>W,k</sub><br>FoC Noise"]
+  noise_bearing["ε<sub>β,k</sub><br>Bearing Noise"]
+  loc_hat(["Ĉ<sub>k,t</sub><br>Centerline Estimate"])
+  FoC_hat(["Ŵ<sub>k,t</sub><br>FoC Estimate"])
+  bearing_hat(["β̂<sub>k,t</sub><br>Bearing Estimate"])
+  end
+  subgraph plate_junction["for each intersection j"]
+  inter("j<br>Intersection")
+  occ_j("O<sub>j,t</sub><br>Intersection Occlusion")
+  occ_j_hat(["Ô<sub>j,t</sub><br>Intersection State"])
+  presence_j(["κ<sub>j,t</sub><br>Intersection Presence"])
+  center("q<sub>j</sub><br>Center")
+  legs("L<sub>j</sub><br>Number of Legs")
+  radius("r<sub>j</sub><br>Radius")
+  noise_center["ε<sub>q,j</sub><br>Center Noise"]
+  noise_legs["ε<sub>L,j</sub><br>Legs Noise"]
+  noise_radius["ε<sub>r,j</sub><br>Radius Noise"]
+  center_hat(["q̂<sub>j,t</sub><br>Center Estimate"])
+  legs_hat(["L̂<sub>j,t</sub><br>Legs Estimate"])
+  radius_hat(["r̂<sub>j,t</sub><br>Radius Estimate"])
+  end
   prev --> pred
   xprev --> x
   noise_x --> x
@@ -77,22 +92,43 @@ flowchart TD
   attitude --> FoV
   FoV --> Image
   segment --> Image
-  cause --> occ
+  inter --> Image
+  street --> segment
+  street --> street_state
+  street_state --> occ
+  street_hat_prev --> street_hat
+  street --> street_hat
+  street_hat --> occ_hat
+  occ_prev --> occ
+  noise_O --> occ
+  segment --> occ
   occ --> Image
+  segment --> inter
+  occ --> occ_j
+  inter --> occ_j
+  occ_j --> Image
   Image --> Label
   noise_L --> Label
   pred --> hat_FoV
   attitude --> hat_FoV
+  occ_hat_prev --> occ_hat
+  segment --> occ_hat
+  hat_FoV --> occ_hat
+  occ_hat --> occ_j_hat
+  inter --> occ_j_hat
+  hat_FoV --> occ_j_hat
   hat_FoV --> presence
   segment --> presence
   Label --> presence
-  segment --> occ_hat
-  hat_FoV --> occ_hat
   occ_hat --> presence
+  hat_FoV --> presence_j
+  inter --> presence_j
+  Label --> presence_j
+  occ_j_hat --> presence_j
+  presence_j --> presence
   segment --> loc
   segment --> FoC
   segment --> bearing
-  segment --> inter
   FoC --> radius
   inter --> radius
   inter --> legs
@@ -113,25 +149,27 @@ flowchart TD
   center_hat --> upd
   FoC_hat --> upd
   presence --> upd
+  presence_j --> upd
   pred --> upd
-  Label --> meas
-  presence --> meas
-  pred --> meas
-  meas --> loc_hat & FoC_hat & bearing_hat & center_hat & radius_hat & legs_hat
+  meas0{{"for each estimate: Label, Object Presence, Predicted State"}}
+  Label & presence & pred --> meas0
+  meas0 --> loc_hat & FoC_hat & bearing_hat
+  meas1{{"for each estimate: Label, Intersection Presence, Predicted State"}}
+  Label & presence_j & pred --> meas1
+  meas1 --> center_hat & legs_hat & radius_hat
   classDef noise fill:#eeeeee,stroke:#777777,color:#000
-  class noise_x,cause,noise_L,noise_loc,noise_FoC,noise_bearing,noise_center,noise_radius,noise_legs noise
+  class noise_x,noise_L,noise_O,noise_loc,noise_FoC,noise_bearing,noise_center,noise_legs,noise_radius noise
   classDef state fill:#dff0d8,stroke:#3c763d,color:#000
   class prev,pred,upd state
   classDef hidden fill:#fff3cd,stroke:#997404,color:#000
-  class x,occ hidden
+  class x,street_state,occ,occ_j hidden
 ```
 
-Rounded boxes are the world (yellow: hidden, solved for), stadium shapes are what the software
+The three frames hold one copy per street, per CSJ row and per intersection. Rounded boxes are the world (yellow: hidden, solved for), stadium shapes are what the software
 computes (green: the position), grey is noise.
 The graph has no cycles: arrows are causes, and inference runs against them, so a measured
-bearing, leg count or missing road still changes Object Presence and the Occlusion State. The
-hexagon is only a drawing aid: it stands for its three inputs going to each of the six
-estimates.
+bearing, leg count or missing road still changes Object Presence and the Occlusion State. A
+hexagon is only a drawing aid: it stands for its three inputs going to each estimate below it.
 
 **Additions to the proposed diagram, and why:**
 
@@ -141,13 +179,17 @@ estimates.
 | Object Presence → every estimate | Presence says which mask belongs to which row. Without the edge, nothing says which mask Sharks Way's width is measured on |
 | Bearing → identity only | Attitude is known, so a road's bearing says which road it is but nothing about where the aircraft is |
 | Predicted State → every estimate in meters | Pixels become meters through the predicted height, so one height error scales all widths together |
+| Street → CSJ Row, and Street Condition | The proposed diagram had Street as the cause of its rows. The condition is what its rows share, so seeing one row raises the confidence in the others (§3) |
+| Previous occlusion and Occlusion Change | A row hidden now is probably still hidden a second later. The noise input is how likely that is to have changed (§3) |
+| Row Occlusion → Intersection Occlusion | A disc is covered by what covers its roads. This is the path by which evidence on one row reaches rows of other streets (§3) |
 | Occlusion, and its estimate | A hidden state per row (§3). It explains "present, but in pieces", and separates a road that is hidden from a road that is not there |
 | FoC → Radius | The label disc is drawn with half the widest road's width, so radius adds nothing beyond width. It is shown but not counted as evidence |
 
-**Kalman form.** Predict is N1. The update solves the Phase 3 plan's J_θ by Gauss-Newton,
-which is an iterated extended Kalman update. One choice is open (§8): r3 resets the
-predicted covariance to the tube every slice, while a textbook filter would carry
-P(t-1|t-1) forward.
+**Kalman form.** Predict is N1: the previous estimate plus planned velocity times elapsed time.
+The update is a Kalman update of this slice alone, repeated once where roads curve. That is a
+stand-in for N5's factor graph (§8, item 5). One choice is open (§8, item 1): the predicted
+covariance is reset to the tube every slice, while a textbook filter would carry P(t-1|t-1)
+forward.
 
 ## 3. Object Presence with CSJ rows
 
@@ -178,14 +220,43 @@ Each row in view has a hidden state O_k:
 | `clear` | the whole visible row, cleanly |
 | `partial` | pieces, perhaps with one clean stretch |
 | `hidden` | nothing |
+| absent, shown as "not there" | nothing: the row is not there as the map says |
 
 The model has P(O_k), P(what is seen of the row | O_k) and the number of pieces expected in
 each state. The solver returns P(O_k | everything measured) for every row. Label noise stays
 separate: a `clear` road the network simply missed. Two uses:
 - a missing road counts little against a match when the row is probably hidden, and more
   when it should be clear;
-- the state can be carried to the next slice by the filter loop, since a tree that hides a
-  road now probably still hides it a second later. Not built.
+- the state is carried to the next slice, since a tree that hides a road now probably still
+  hides it a second later. Whether a row is there does not change between slices. `mechanisms.occlusion_change_per_s` is the probability that a row's
+  state is drawn afresh within one second. Nothing measures it yet; the value is a first estimate.
+
+**A street links its rows.** Each street has a hidden condition with the same four states. A row is
+in the state of its street with probability `row_follows_street`, else in one of its own. So for a
+row that was not detected:
+- if another row of its street was, it is more likely to be there, and as visible as that one;
+- if none of them was, it is less likely to be there;
+- both are carried on, so a row that enters the view later starts from what is known of its street.
+
+In the hand labels, a row is clear in 61 % of the cases where another row of its street is, and in
+36 % where that one is not (163 pairs; rows of different streets in one window: 53 % and 36 %, 755
+pairs). That gives `row_follows_street` = 0.51. `absent_rate` is 1 %: 4 of 559 rows were marked "not
+there". The effect on whether a row is there is therefore small, because the map is right 99 % of the
+time to begin with. On 49 simulated grid slices, with holes cut
+into the roads artificially, it changed no CSJ ID and no position; the largest
+change was a missed row going from 93.4 % to 99.7 % likely to be there. It never moves the position
+of a set of IDs.
+
+**Intersections have the first three states**, and no threshold of their own. An intersection is
+covered like one of its rows with probability `junction_follows_rows`, and at least as much as
+other discs overlap it on the map. The state gives the chance of seeing the disc whole, in part or
+not at all, and a disc seen in part measures its center badly. So whether a center can be trusted
+is solved for, together with the rows, instead of being a rule.
+
+**Partial detections.** Each is a piece of some row or false, with probabilities that are solved
+for and shown. It raises the probability of the row under it being partial, which changes what is
+expected of that row's intersections and so of the rows that meet there. The steps are in
+[`phase3_n4_math.md`](phase3_n4_math.md) §7-§8.
 
 Occlusion never moves the position by itself: pieces change the IDs' probabilities only.
 
@@ -197,7 +268,7 @@ occlusion states and search over sets of CSJ IDs.
 | | `two_stage` | `joint` |
 |---|---|---|
 | N4 | Matches detections to the manifest. Each detection's position is judged against the *prediction*, on its own | Scores each set of IDs with one true position shared by all its roads |
-| N5 | Commits to the best set and solves the factor graph for position | The same factor graph, already solved for each set |
+| N5 | Commits to the best set and solves position with a Kalman update (§8, item 5) | The same update, already done for each set |
 | Probability of the IDs | From N4 alone: agreement between roads is not used | The model's full posterior |
 
 In both, position enters each probability once. (Plan §6.5-§6.6 multiplied N4's result by N5's
@@ -283,6 +354,9 @@ outcomes; those stay set by hand.
 
 ### 4.3 "Clean", and the setting that controls it
 
+This rule is for roads only; intersections have none (§3). It decides which detections may set
+position, not which count as evidence. It lives in `CleanRule` (`causal_model/config.py`).
+
 A detection is **clean** for a row when all of these hold. All but the width check use
 numbers Stage A already reports.
 
@@ -339,7 +413,8 @@ measured never needs the network again. `measure_noise` writes raw measurements 
 | `localization_sigma_m`, `bearing_sigma_deg` | `roads.csv`: `offset_m`, `bearing_error_deg`, signed, at the detection's middle, where the solver measures |
 | `piece_sigma_m` | the same `offset_m`, for detections that are not clean |
 | `width_rel_sigma` | `width_rel_error`, `width_p75_rel_error` |
-| `center_sigma_m`, `legs_exact`, `junction_detect` | `junctions.csv`: `east_error_m`, `north_error_m`, `legs` and `true_legs`, `status` |
+| `center_sigma_m`, `center_part_sigma_m`, `legs_exact`, `junction_outcomes`, `junction_follows_rows` | `junctions.csv` with the labeled states of the disc and its rows: `east_error_m`, `north_error_m`, `legs` and `true_legs`, `status` |
+| `row_follows_street` | `rows.csv`: how much more often two rows of one street in a window have the same labeled state than two rows at random. Part of it is what all roads of a window share |
 | `fp_road_per_m2`, `fp_junction_per_m2` | `false_positive` lines over `windows.csv`'s `area_m2` |
 
 - **No rule for "clean" is built in.** The tables hold the numbers `CleanRule` tests, so the fit
@@ -351,8 +426,9 @@ measured never needs the network again. `measure_noise` writes raw measurements 
 - Lines with `source` `gt` are Stage A on the true mask: the extractor's own error. It is not
   always zero: Post St has a kink in CSJ that a smooth curve cuts, which reads as 2.6°.
 
-`mechanisms.min_visible_m`, `whole_coverage`, `end_tolerance_m`, `topology_penalty` and
-`width_range_m` stay settings; nothing here measures them.
+`mechanisms.min_visible_m`, `whole_coverage`, `end_tolerance_m`, `topology_penalty`,
+`width_range_m`, `state_cutoffs`, `absent_rate` and `occlusion_change_per_s` stay settings; nothing here
+fits them. The last needs the same road labeled at two times seconds apart, which still imagery cannot give.
 
 **First results** (144 windows, 3.3 km2, `native_6cm`; the network trained on the 1 km dev area).
 Exploratory numbers with the solver's clean rule, not yet fits:
@@ -448,35 +524,59 @@ Running once with `tile_overlap: 0.0` first gives the size of the tiling effect.
 tested with stand-in models only: the checkpoint and imagery are not available where it was
 written.
 
-**Fitting data.** `Mask2FormerSource` still gives a piece the identity "false positive"
-(IoU ≥ 0.5 with the whole road; 102 of 106 test pieces fail it). It moves to the same rule
-(`features.containing_instances`) in step 6.4, or N4 would learn to ignore occluded roads.
+**Fitting data.** The network's masks over a flight (`sim.flight_masks.SavedMasks`) use the same rule
+(`features.containing_instances`): with IoU ≥ 0.5 against the whole road alone, 102 of 106 test
+pieces would count as false positives.
 
 ## 6. Traceability
 
 Built, as DVC stage `solve_slices` -> `out/phase3/slices/`:
 
 1. **`SLICE_DAG`** (`causal_model/slice_dag_spec.py`) holds the diagram of §2 once: node, kind,
-   mechanism, whether it has a copy per CSJ row, and edges. The Mermaid blocks here and in the
+   mechanism, symbol, whether it has a copy per street, CSJ row or intersection, and edges. The Mermaid blocks here and in the
    README are generated from it; a test fails if they differ.
 2. **`trace_slice`** (`causal_model/trace.py`) writes one solved slice onto the diagram: each
-   value sits under its node's id, per CSJ row where the node is. One JSON line per slice and
+   value sits under its node's id, per street, CSJ row or intersection where the node is. One JSON line per slice and
    solver in `traces.jsonl`. It holds no truth.
 3. **The slice inspector** (`viz/slice_inspector.py`, `inspector.html`) covers V1, V11 and the
    error part of V8:
    - the error distribution, as one clickable dot per slice, as a cumulative curve for the
      prediction and each solver, and along the flight; horizontal, along-track, cross-track or height;
-   - for the chosen slice: the frame with its detections and the map as seen from the predicted,
-     updated and true states; every CSJ row with its Object Presence and occlusion state; the
-     diagram with each node's value for the chosen row, its causes and what it causes; the
-     competing sets of IDs with the terms of their probability; every detection against the truth.
-4. **Scoring** (`sim/slice_scoring.py`) is the only place the truth meets the answer.
+   - lists to choose the slice, street, CSJ row and intersection, which stay in view while scrolling. An
+     intersection stays chosen from slice to slice, found again by the rows that meet there;
+   - for the chosen slice: the frame (zoom by wheel, pinch, double-click or buttons; drag to move) with its detections and the map as seen from the predicted,
+     updated and true states; every CSJ row with its Object Presence and occlusion state;
+   - the slices around it with their numbers, shaded on the error-along-the-flight chart, and what
+     one hands to the next. Subscripts in the diagram are the actual slice, street, row and intersection;
+   - which detections show which rows, which rows are one street, and which meet at which intersections;
+   - for each row in view that was not detected, what its street adds;
+   - the diagram with each node's value. Clicking a node shows its conditional probability tables
+     (`causal_model/tables.py`, computed from the noise set in use), its causes and what it causes;
+   - what the partial detections changed: the row each belongs to, and the probabilities without it;
+   - the competing sets of IDs with the terms of their probability; every detection against the truth.
+4. **The masks** (`causal_model.solve_slices.segmenter`) are the trained network's by default. Stage
+   `predict_flight_masks` (`sim/flight_prediction.py`) runs it on tile-sized crops of the ground, the
+   scale it was trained at, and projects the result into each camera frame. Crops lie on one fixed
+   lattice, so ground that several frames see is predicted once: about 4,000 crops instead of 31,700
+   for two dev tracks. Rules and limits:
+   - only hold-out imagery is accepted (2026 by default). Half of the ground under the dev flight is
+     in the training blocks, so the network has seen it in other years; the page gives the share for
+     each slice and `summary.json` the mean. Errors on this flight are therefore better than on new ground;
+   - the page and `summary.json` give the share of the mapped road surface the masks do not show. That
+     is not occlusion: it includes shade, the network's errors and errors of the map;
+   - the masks have the detail of the native imagery, not of a 20 cm/px camera. The network is not
+     trained for that yet;
+   - `oracle` and `noisy_oracle` are synthetic masks drawn from the street map, to tell the solver's
+     errors from the network's. The page says so at the top. They contain no occlusion; tests that need
+     broken roads make them themselves (`tests/sim/occluded.py`).
+5. **Scoring** (`sim/slice_scoring.py`) is the only place the truth meets the answer.
 
 Slices are solved in a chain (`causal_model/filter_loop.py`): each prediction starts from the
 previous slice's answer. The chain holds no state of its own, so slices affect each other only
 through the state between them; tests check that a later frame cannot change an earlier slice,
-and that a slice handed the same state gives the same answer however it was reached. On the page,
-"Updated State, slice t-1" opens the slice that computed it. `chain: false` goes back to the
+and that a slice handed the same state gives the same answer however it was reached. The state is
+the position and what is known of each street and row. On the page, the previous updated state opens the slice that
+computed it. `chain: false` goes back to the
 simulator's stored predictions, which start from the previous *true* state. Integrity (rest of
 V8) is not built. Neither is removing one road and
 solving again from the page, which needs the solver in the browser or precomputed runs.
@@ -492,16 +592,15 @@ come from our own mechanism densities and are checked against its samples.
 | 6.0 | Tile overlap, seam-break measure, piece labels | Code done, rerun to do |
 | 6.1 | `SLICE_DAG`, Mermaid export, README block, `trace_slice` | Done |
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
-| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. `sim.segmenters.OccludedSource` breaks roads up in any simulated source |
+| 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. Tests break roads up with `tests/sim/occluded.py` |
 | 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measured once (§4.4); fits wait for a network trained on more ground |
 | 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
 | 6.6 | Slice inspector and error distributions | Done (§6) |
 | 6.7 | Filter loop, noise sets | Done. Integrity to do |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
-per input pixel), a dev flight frame about 210 m (41 cm). Fits on Mask2Former flight frames
-would mostly measure that 14× change, so start with the noisy oracle at break-up rates
-measured on the calibration windows.
+per input pixel), a dev flight frame about 210 m (41 cm). Run on whole flight frames it would
+mostly measure that 14× change, so flights use tile-sized crops of the ground (§6).
 
 ## 8. Open
 
@@ -509,14 +608,26 @@ measured on the calibration windows.
    Recommendation: keep the reset for now. The same tree hides the same road, and a wrong map
    record stays wrong, in every following slice. Carrying the covariance forward would count
    that one error as new evidence each time and make the filter overconfident.
-2. **Junctions have no clean rule.** Found on the first chained run over a synthetic street grid:
-   three streets cross within a few meters, their discs overlap, and the smallest disc's center
-   is measured 4 m off. With `center_sigma_m` 1.5 the solver accepts it and the position moves by
-   0.6 m; with 0.75 it rejects it. In the diagram, occlusion causes the road estimates but nothing
-   similar causes the center estimate.
-3. **N1 forgets the offset from the route.** It projects the previous state onto the trajectory
-   (core decision 5), so a known 10 m offset to the side is dropped at every step and has to be
-   found again. In the same run the prediction is 3.5 m off (median) and up to 20 m. The tube
-   covers it; keeping the offset would make the prediction tighter.
-4. **Not used yet:** detection scores, the place along a road where its width changes, and
-   occlusion carried from one slice to the next.
+2. **Resolved: junctions without a clean rule.** Where discs overlap on the map or the frame cuts
+   one, the measured center can be meters off. In the simulator the error was over 1 m in 10 of 36
+   detections with an overlapping disc and 7 of 20 cut by the frame, and in 0 of 26 others. This is
+   now part of the causal model (§3) and needs no threshold.
+3. **Resolved: N1 forgot the offset from the route.** It put the prediction on the route, which
+   dropped any known offset to the side at every step. It now adds the planned displacement to the
+   previous estimate, so it moves parallel to the route. Aiming at the next waypoint was considered
+   and not chosen (2026-12-31): beside a waypoint it predicts a sharp turn, and on a transition,
+   whose points are samples of a curve, it would pull the prediction back onto the path.
+4. **Not used yet:** detection scores, and the place along a road where its width changes.
+5. **N5 is not a factor graph yet. Return to this when N5 is built.** `localization.fuse` is a
+   Kalman update of one slice. The plan is a factor graph over the chain of slices in the sense of
+   Dellaert and Kaess, *Factor Graphs for Robot Perception*: one variable per slice's state, motion
+   factors between consecutive slices, landmark factors from N4's IDs, and a choice of solver
+   (batch, fixed-lag smoothing, incremental). It also differs from the Phase 3 plan §6.6:
+   - §6.6 measures every sample point of a centerline through the candidate state; the code uses
+     one offset at the detection's middle, plus the width;
+   - §6.6 multiplies N4's probability by N5's fit; the code scores position once, inside N4;
+   - §6.6 has integrity outputs (PL, I); the code has only P_CA;
+   - neither §6.6 nor the code links slices: both reset the prior to the tube. Item 1 belongs to
+     this work.
+6. **One missed road in several frames.** A road the network misses repeatedly looks occluded in
+   the carried state, because misses are taken as independent between slices.

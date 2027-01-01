@@ -26,10 +26,29 @@
     "localization_sigma_m": 0.6463,
     "bearing_sigma_deg": 1.364,
     "piece_sigma_m": 5.894,
-    "center_sigma_m": 0.745,
+    "center_sigma_m": 0.5111,
+    "center_part_sigma_m": 1.711,
     "width_rel_sigma": 0.07398,
     "legs_exact": 0.5588,
-    "junction_detect": 0.131,
+    "junction_outcomes": {
+      "clear": [
+        0.1009,
+        0.0457,
+        0.8534
+      ],
+      "partial": [
+        0.0053,
+        0.0025,
+        0.9922
+      ],
+      "hidden": [
+        0.09,
+        0.0422,
+        0.8678
+      ]
+    },
+    "junction_follows_rows": 0.2444,
+    "row_follows_street": 0.5128,
     "fp_road_per_m2": 0.0001086,
     "fp_junction_per_m2": 1.522e-05
   },
@@ -44,9 +63,14 @@
     "bearing_sigma_deg": 103,
     "piece_sigma_m": 287,
     "center_sigma_m": 16,
+    "center_part_sigma_m": 16,
     "width_rel_sigma": 103,
     "legs_exact": 16,
-    "junction_detect": 125,
+    "junction_outcomes.clear": 109,
+    "junction_outcomes.partial": 16,
+    "junction_outcomes.hidden": 0,
+    "junction_follows_rows": 125,
+    "row_follows_street": 163,
     "fp_road_per_m2": 360,
     "fp_junction_per_m2": 50
   }

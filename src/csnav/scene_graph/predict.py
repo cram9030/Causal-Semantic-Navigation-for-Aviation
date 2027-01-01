@@ -3,24 +3,29 @@
 Plan reference: ``docs/phase3_feature_extraction_plan.md`` §6.2, and
 CLAUDE.md core decision 5 (``Predict x(t)`` is deterministic, never fitted).
 
-Given the previous state estimate ``x_{t-1}`` (WGS84) and the active
-trajectory ``tau``:
+The aircraft is taken to fly as planned for one step, from where it was
+estimated to be. With ``x_{t-1}`` the previous estimate, ``tau`` the active
+trajectory (ENU meters along its arc length) and ``dt`` in seconds:
 
-    s_{t-1} = Pi_tau(x_{t-1})                  (closest arc length, m)
-    s_t     = s_{t-1} + v_tau(s_{t-1}) * dt    (scheduled speed, m/s; dt in s)
-    x_hat_t = tau(s_t)                         (on the trajectory)
+    s_{t-1} = Pi_tau(x_{t-1})                        (closest arc length, m)
+    s_t     = s_{t-1} + v_tau(s_{t-1}) * dt          (scheduled speed, m/s)
+    x_hat_t = x_{t-1} + (tau(s_t) - tau(s_{t-1}))    (velocity times time)
 
-and the prior covariance is set by the CONOPS containment, not fitted:
+On a straight leg the last term is the planned velocity times ``dt``, in all
+three axes. The estimate is not pulled onto the trajectory: an offset to the
+side or in height is kept, because any point inside the tube is a valid state.
+The arc length only says how fast and which way the plan flies here, and the
+prior covariance is set by the CONOPS containment, not fitted:
 ``sigma_lat = r_tube / 2.448`` (95 % of a 2-D Gaussian inside the tube radius)
 and ``sigma_v = r_vert / 1.960`` (95 % two-sided vertically). The arc length
-``s_t`` is carried explicitly (core decision 5): it picks the trajectory
+``s_t`` is carried explicitly (core decision 5): it also picks the trajectory
 window, and so the pinned manifest, that the next slice reads.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -40,7 +45,8 @@ Z_90 = 1.6448536269514722
 class Prediction:
     """N1's output for one slice.
 
-    ``arc_length_m`` is ``s_t`` on ``trajectory_id`` (meters). ``waypoint`` is
+    ``arc_length_m`` is ``s_t``, progress along ``trajectory_id`` (meters);
+    the prediction itself need not lie on the trajectory. ``waypoint`` is
     ``x_hat_t`` in WGS84 (degrees; height in meters above the ellipsoid; time
     in seconds). ``enu`` is the same point in the trajectory's local ENU frame
     (meters). ``covariance_enu`` is the 3x3 prior covariance in that frame
@@ -86,23 +92,24 @@ def predict_at(
 
 
 def predict(
-    trajectory: Trajectory,
-    previous_lat: float,
-    previous_lon: float,
-    dt_s: float,
-    tube_radius_m: float,
-    vertical_containment_m: float,
+    trajectory: Trajectory, previous: Waypoint, dt_s: float, tube_radius_m: float, vertical_containment_m: float
 ) -> Prediction:
-    """N1: project the previous estimate (WGS84 degrees) onto ``trajectory`` and advance ``dt_s`` seconds.
+    """N1: the estimate ``previous`` (WGS84) moved by what ``trajectory`` plans for the next ``dt_s`` seconds.
 
-    The previous estimate's height does not enter: the prediction sits on
-    the trajectory, whose height is the plan's. A leg with no scheduled
-    duration (speed 0) holds position. ``tube_radius_m`` and
-    ``vertical_containment_m`` come from the scenario's CONOPS config, never
-    a constant (core decision 4).
+    A leg with no scheduled duration (speed 0) holds position, as does the end
+    of the trajectory. ``tube_radius_m`` and ``vertical_containment_m`` come
+    from the scenario's CONOPS config, never a constant (core decision 4).
     """
     if dt_s < 0.0:
         raise ValueError(f"dt_s must be >= 0 seconds, got {dt_s}")
-    s_prev = trajectory.project(previous_lat, previous_lon)
-    s = s_prev + trajectory.speed_at(s_prev) * dt_s
-    return predict_at(trajectory, s, tube_radius_m, vertical_containment_m)
+    s_prev = trajectory.project(previous.lat, previous.lon)
+    planned = predict_at(
+        trajectory, s_prev + trajectory.speed_at(s_prev) * dt_s, tube_radius_m, vertical_containment_m
+    )
+    frame, start = trajectory.local_frame, trajectory.point_at(s_prev)
+    before = frame.to_enu(start.lat, start.lon, start.height)
+    at = frame.to_enu(previous.lat, previous.lon, previous.height)
+    to = planned.enu
+    enu = Point(at.east + to.east - before.east, at.north + to.north - before.north, at.up + to.up - before.up)
+    ll = frame.to_wgs84(enu.east, enu.north, enu.up)
+    return replace(planned, enu=enu, waypoint=Waypoint(ll.lat, ll.lon, ll.height, planned.waypoint.time))

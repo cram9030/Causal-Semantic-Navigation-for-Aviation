@@ -11,11 +11,9 @@ the ideal label (`CameraFrameLabel`) it came from (0 = false positive):
   per-road width noise as whole-pixel erosion/dilation of the mask. Fast and
   needs no model, so the N4 mechanisms can be fitted and tested before real
   imagery frames exist.
-* `OccludedSource` - any of the others with round tree crowns cut out of some
-  roads; what is left of a road becomes several instances.
-* `Mask2FormerSource` - the fine-tuned checkpoint on the rendered imagery
-  frame; identities come from IoU matching against the ideal label. Imports
-  torch only when constructed.
+
+The trained network's masks over simulated flights come from
+`csnav.sim.flight_masks`, not from here.
 
 Pixel conventions match `csnav.sim.frames`; widths are in pixels.
 """
@@ -30,7 +28,6 @@ import numpy as np
 from scipy import ndimage
 
 from csnav.data.ground_truth.labels import PanopticClass
-from csnav.segmentation.features import match_instances
 from csnav.segmentation.noise_priors import DetectionParameters, NoisePriors
 from csnav.sim.frames import CameraFrameLabel
 
@@ -201,69 +198,3 @@ class NoisyOracleSource:
             rr, cc = polygon(corners[:, 1], corners[:, 0], out.shape)
         out[rr, cc] = True
         return out
-
-
-class OccludedSource:
-    """``inner``'s segmentation with tree crowns over some roads.
-
-    Each road instance is hit with probability ``broken_share``; it then loses
-    ``crowns`` discs of ``crown_radius_px`` pixels centred on its own surface.
-    Its separated remains get their own instance ids and keep its true identity.
-    """
-
-    def __init__(self, inner: SegmentationSource, broken_share: float, crowns: int, crown_radius_px: float, seed: int = 0) -> None:
-        if not 0.0 <= broken_share <= 1.0 or crowns < 0 or crown_radius_px <= 0:
-            raise ValueError("need 0 <= broken_share <= 1, crowns >= 0 and crown_radius_px > 0")
-        self.inner, self.broken_share, self.crowns, self.crown_radius_px = inner, broken_share, crowns, crown_radius_px
-        self.name = f"{inner.name}+occlusion"
-        self._rng = np.random.default_rng(seed)
-
-    def segment(self, label: CameraFrameLabel, image: np.ndarray | None = None) -> Segmentation:
-        seg, rng = self.inner.segment(label, image), self._rng
-        semantic, instance = seg.semantic.copy(), seg.instance.copy()
-        scores, truth = dict(seg.scores), dict(seg.true_instance)
-        next_id = int(instance.max()) + 1
-        rr, cc = np.indices(instance.shape)
-        for i in sorted(set(np.unique(instance[semantic == CLASS_IDS["road"]]).tolist()) - {0}):
-            if rng.random() >= self.broken_share:
-                continue
-            rows, cols = np.nonzero(instance == i)
-            for q in rng.integers(len(rows), size=self.crowns):
-                crown = (rr - rows[q]) ** 2 + (cc - cols[q]) ** 2 < self.crown_radius_px**2
-                hidden = crown & (instance == i)
-                semantic[hidden] = instance[hidden] = 0
-            blobs, count = ndimage.label(instance == i)
-            for k in range(2, count + 1):
-                instance[blobs == k] = next_id
-                scores[next_id], truth[next_id] = scores[i], truth[i]
-                next_id += 1
-            if not count:
-                del scores[i], truth[i]
-        return Segmentation(semantic, instance, scores, truth, self.name)
-
-
-class Mask2FormerSource:
-    """The fine-tuned Mask2Former on the rendered imagery frame (torch imported on construction).
-
-    ``eval_cfg`` is `csnav.segmentation.config.EvalConfig` (thresholds and
-    the IoU used to attach each prediction to a true instance).
-    """
-
-    name = "mask2former"
-
-    def __init__(self, checkpoint: str, eval_cfg, device: str | None = None) -> None:
-        from csnav.segmentation.model import Mask2FormerModel
-
-        self.model, _ = Mask2FormerModel.load(checkpoint, device=device)
-        self.eval_cfg = eval_cfg
-
-    def segment(self, label: CameraFrameLabel, image: np.ndarray | None = None) -> Segmentation:
-        if image is None:
-            raise ValueError("Mask2FormerSource needs the rendered imagery frame")
-        cfg = self.eval_cfg
-        (pred,) = self.model.infer([image], cfg.score_thresh, cfg.mask_thresh, cfg.overlap_thresh)
-        matches = match_instances(label.instance, pred.instance, max(cfg.iou_thresh, 0.5))
-        ids = sorted(set(np.unique(pred.instance).tolist()) - {0})
-        truth = {i: matches[i][0] if i in matches else 0 for i in ids}
-        return Segmentation(pred.semantic.astype(np.uint32), pred.instance.astype(np.uint32), dict(pred.scores),
-                            truth, self.name)  # fmt: skip

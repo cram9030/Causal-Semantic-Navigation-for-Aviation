@@ -13,7 +13,8 @@ Full architecture and rationale: see `docs/INTEGRATION_PLAN.md` in this repo —
 of truth for design decisions and should be read before making structural changes. It includes
 the status of each phase and the UML class diagrams. Phase 3 (the slice SCM, in progress) is
 specified in `docs/phase3_feature_extraction_plan.md`: node equations, build order, and the choices
-still pending confirmation (§12). Update both when a step is finished.
+still pending confirmation (§12). Update both when a step is finished. The formulas the solver
+evaluates today are in `docs/phase3_n4_math.md`; a change to the solver changes them in the same commit.
 The UML (§7) is kept in step with the code: a new class or module, a new shared rule (a row in
 §7.0 and an arrow from each user to the `<<module>>` that owns it) or a moved responsibility
 updates it in the same commit.
@@ -40,14 +41,18 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
 4. **Tube radius is a configurable input, not a constant.** It will be swept across CONOPS/
    altitude scenarios. Never hardcode a radius value inside the manifest builder or containment
    check — it must be a parameter passed in from trajectory/CONOPS configuration.
-5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. The first
-   implementation selects a valid point along the active trajectory (or transition path) toward
-   the next waypoint under a constant-velocity assumption. Track arc-length progress along the
-   trajectory as an explicit value (not just derived from lat/lon) — it's what decides which
-   trajectory window's precomputed manifest applies next.
+5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. It is
+   simple kinematics: the previous estimate plus the velocity planned on the active trajectory (or
+   transition path) times the elapsed time. Its purpose is to let the direction we should be flying
+   inform where the FoV is projected. Any point inside the tube is a valid state, so an offset from
+   the route is kept: the prediction moves parallel to the route, and is never snapped onto it or
+   aimed at the next waypoint. Track arc-length progress along the trajectory as an explicit value (not just
+   derived from lat/lon) — it's what decides which trajectory window's precomputed manifest applies
+   next.
 6. **DoWhy-GCM fits mechanisms within a slice; it does not chain slices itself.** The
    slice-to-slice filter loop (`causal_model/filter_loop.py`) is custom code that feeds the
-   previous posterior in as evidence and reads the new one back out. Don't try to make
+   previous posterior (position, and the state of each street and row) in as evidence and reads the new one
+   back out. Don't try to make
    GCM hold the whole flight's DAG at once. Within a slice (N1 Predict, N2 Possible roads,
    N3 Features, N4 Match, N5 Posterior) only N4, landmark identity, is fitted; N5 computes the MAP
    state and the integrity outputs deterministically from N4's hypotheses.
@@ -91,9 +96,10 @@ src/csnav/
                         (N3 Stage A) and its scoring against CSJ geometry
   occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
                         data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
-  sim/                  offline only: simulated tracks, camera frames, segmentation sources
+  sim/                  offline only: simulated tracks, camera frames, the trained network's masks over a flight
+                        (held-out imagery only), synthetic masks
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
-  causal_model/         N4 CSJ IDs and hidden occlusion, N5 position; solved jointly or in two stages
+  causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position; solved jointly or in two stages
                         (params.yaml causal_model.solver). filter_loop.py chains slices;
                         noise values come in named sets (noise_sets). (planned) DoWhy-GCM fits, integrity
   viz/                  folium maps, Plotly figures, review pages
