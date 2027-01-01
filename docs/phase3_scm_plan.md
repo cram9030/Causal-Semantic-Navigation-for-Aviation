@@ -199,9 +199,10 @@ interaction, not spread over the causes. Shapley values would add up, at a cost 
 predicted time to alert. The same calculation on simulated slices of an alternative route compares routes.
 
 **Order**
-1. Noise inputs and the landmark's map error as nodes of the graph file, read by the solver.
-2. N5 as a factor graph that takes landmarks with their existence, ID and location uncertainty, and keeps one covariance term per cause.
-3. The allocation, first on the toy slice: inflate one noise, and its share must grow and no other cause be blamed.
+1. This PR: noise inputs and the landmark's map error as nodes of the graph file, read by the solver.
+2. N5 implementation, **not this PR**: a factor graph that takes landmarks with their existence, ID and location uncertainty, and keeps
+   one covariance term per cause.
+3. After N5: the allocation, first on the toy slice: inflate one noise, and its share must grow and no other cause be blamed.
 
 ## 5. Go/no-go check
 
@@ -226,7 +227,7 @@ intersections, partial detections, one detection showing several rows, and heigh
 | 6 | **Intervention.** `do(a row is clear)` and `do(identity of d = k)` | equals the brute-force sum with that mechanism replaced |
 | 7 | **Counterfactual.** "Would the missed row have been detected if clear?" given the whole slice | equals a hand-built twin model |
 | 8 | **Inspectable.** Every number shown for a node | read from the model, not computed beside it |
-| 9 | **Allocation** (R7, added later; pass value proposed). One noise input made larger, or one CSJ ID removed | the cause that was changed gets the largest increase; shares of continuous causes add up to the PL |
+| 9 | **Allocation** (R7, added later; pass value proposed). Needs N5, so it is checked then, not in the go/no-go. One noise input made larger, or one CSJ ID removed | the cause that was changed gets the largest increase; shares of continuous causes add up to the PL |
 
 **Decision**
 - Both pass: prefer bnlearn if the study stays discrete, because its tables can be read directly;
@@ -235,7 +236,7 @@ intersections, partial detections, one detection showing several rows, and heigh
 - Exact inference fails 3 or 4 in both: test ChiRho with identity sets proposed by the current search
   and scored by the causal model. Whether that is acceptable is a decision for the project owner,
   not a fallback to be taken silently.
-- Neither answers 5 to 7 and 9: **no-go**. Return to the survey (pyAgrum, NumPyro) before any custom solver.
+- Neither answers 5 to 7: **no-go**. Return to the survey (pyAgrum, NumPyro) before any custom solver.
 
 The report gives every check for both libraries, including failures, and the current solver's answer
 for the same slice.
