@@ -20,6 +20,8 @@ import yaml
 
 #: Steps of a mechanism's cumulative probabilities closer than this are the same step.
 _SAME = 1e-12
+#: The kinds of node that `GraphSpec.map_sigma_m` gives a size.
+MAP_ERRORS = ("row_map_error", "disc_map_error")
 #: States of an observed piece of evidence: it was made, or not.
 OBSERVED = ("observed", "other")
 
@@ -31,14 +33,14 @@ class GraphSpec:
     ``edges`` are ``(cause kind, effect kind)``. A file gives every edge, or
     ``extends`` another file in its directory and lists ``remove_nodes`` and
     ``remove_edges``. ``one_street`` puts all rows on one street. ``map_sigma_m``
-    is the standard deviation (meters) of a mapped landmark's position across the road, or per
-    axis for an intersection. ``removed`` are the nodes and edges left out on purpose.
+    is the standard deviation (meters) of each of `MAP_ERRORS`: across the road for a row, per
+    axis for an intersection; a file that ``extends`` another may give only one. ``removed`` are the nodes and edges left out on purpose.
     """
 
     name: str
     nodes: frozenset[str]
     edges: frozenset[tuple[str, str]]
-    map_sigma_m: float
+    map_sigma_m: Mapping[str, float]
     one_street: bool = False
     removed: frozenset[str | tuple[str, str]] = frozenset()
 
@@ -52,17 +54,17 @@ class GraphSpec:
             raise ValueError(f"{path}: unknown keys {sorted(unknown)}")
         if "extends" not in raw:
             nodes, edges = frozenset(raw["nodes"]), frozenset(map(tuple, raw["edges"]))
-            spec = cls(path.stem, nodes, edges, float(raw["map_sigma_m"]))
+            spec = cls(path.stem, nodes, edges, dict(raw["map_sigma_m"]))
         else:
             base = cls.load(path.with_name(f"{raw['extends']}.yaml"))
             gone, cut = set(raw.get("remove_nodes", ())), set(map(tuple, raw.get("remove_edges", ())))
             if absent := (gone - base.nodes) | (cut - base.edges):
                 raise ValueError(f"{path}: cannot remove what {base.name} does not have: {sorted(map(str, absent))}")
             edges = frozenset(e for e in base.edges - cut if not gone & set(e))
-            spec = cls(path.stem, base.nodes - gone, edges, float(raw.get("map_sigma_m", base.map_sigma_m)), raw.get("one_street", base.one_street),
+            spec = cls(path.stem, base.nodes - gone, edges, {**base.map_sigma_m, **raw.get("map_sigma_m", {})}, raw.get("one_street", base.one_street),
                        base.removed | gone | (base.edges - edges))  # fmt: skip
-        if not spec.map_sigma_m > 0.0:
-            raise ValueError(f"{path}: map_sigma_m must be > 0 meters, got {spec.map_sigma_m}")
+        if set(spec.map_sigma_m) != set(MAP_ERRORS) or not all(s > 0.0 for s in spec.map_sigma_m.values()):
+            raise ValueError(f"{path}: map_sigma_m must give {MAP_ERRORS}, each > 0 meters, got {spec.map_sigma_m}")
         if stray := {n for e in spec.edges for n in e} - spec.nodes:
             raise ValueError(f"{path}: edges between unknown nodes {sorted(stray)}")
         if not nx.is_directed_acyclic_graph(nx.DiGraph([e for e in spec.edges if e[0] != e[1]])):  # a count follows on from the last one

@@ -2,11 +2,13 @@
 # A slice has one copy of each node per street, CSJ ID, intersection ("disc") or detection.
 # Everything left to chance has a noise input: a graph without it is refused.
 # Variants: a file beside this one with `extends: base`, and any of
-#   remove_nodes: [kind, ...]   remove_edges: [[cause, effect], ...]   one_street: true   map_sigma_m: 1.0
+#   remove_nodes: [kind, ...]   remove_edges: [[cause, effect], ...]   one_street: true   map_sigma_m: {disc_map_error: 0.1}
 
-# Standard deviation of where the map puts a landmark (m): across the road for a CSJ ID, per axis for an intersection.
-# PLACEHOLDER, an expert value: nothing measured here separates it from the segmenter's error yet.
-map_sigma_m: 0.5
+# Standard deviation of where the map puts a landmark (m).
+# PLACEHOLDERS, expert values: nothing measured here separates them from the segmenter's error yet.
+map_sigma_m:
+  row_map_error: 0.5    # a CSJ ID, across the road
+  disc_map_error: 0.25  # an intersection, per axis. Its measured total is only 0.51 m
 
 nodes:
   # Noise inputs: what the model leaves to chance

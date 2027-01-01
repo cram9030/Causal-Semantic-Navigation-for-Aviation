@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Hashable, Iterator, Sequence
+from collections.abc import Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -134,9 +134,9 @@ def _cells(sigma_m: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 class _Builder:
-    def __init__(self, p: SliceProblem, grid: GridSettings, one_street: bool, map_sigma_m: float) -> None:
+    def __init__(self, p: SliceProblem, grid: GridSettings, one_street: bool, map_sigma_m: Mapping[str, float]) -> None:
         self.p, self.one_street, self.map_sigma_m = p, one_street, map_sigma_m
-        self.map_errors, self.map_spread, self.map_p = _cells(map_sigma_m)
+        self.map_cells = {kind: _cells(s) for kind, s in map_sigma_m.items()}
         self.nodes, self.prior = grid.positions(p.prior.cov)
         self.grid = PositionGrid(p, self.nodes, self.prior)
         self.options, self.fits = road_options(p)
@@ -194,26 +194,28 @@ class _Builder:
         return 1.0 - (np.arccos(x) - x * np.sqrt(1.0 - x**2)) / math.pi
 
     def _map_errors(self) -> Iterator[Node]:
-        states = tuple(round(float(e), 3) for e in self.map_errors)
+        states = {kind: tuple(round(float(e), 3) for e in errors) for kind, (errors, _, _) in self.map_cells.items()}
         for r in self.p.row_ids:
-            yield Node(f"map error of {r}", "row_map_error", states, (), self.map_p)
+            yield Node(f"map error of {r}", "row_map_error", states["row_map_error"], (), self.map_cells["row_map_error"][2])
         for j, axis in itertools.product(range(len(self.p.junctions)), ("east", "north")):
-            yield Node(f"map error of disc {j} {axis}", "disc_map_error", states, (), self.map_p)
+            yield Node(f"map error of disc {j} {axis}", "disc_map_error", states["disc_map_error"], (), self.map_cells["disc_map_error"][2])
 
-    def _segmenter_sigma(self, total_m: float) -> float:
-        """What is left of a position noise of ``total_m`` once the map error is taken out (meters).
+    def _segmenter_sigma(self, total_m: float, kind: str) -> float:
+        """What is left of a position noise of ``total_m`` once the map error ``kind`` is taken out (meters).
 
         The noise values were set or measured against the map, so they hold both. Raises ``ValueError`` if the map error alone is larger.
         """
-        if total_m <= self.map_sigma_m:
-            raise ValueError(f"map_sigma_m = {self.map_sigma_m} m leaves nothing of a measured noise of {total_m} m to the segmenter")
-        return math.sqrt(total_m**2 - self.map_sigma_m**2)
+        map_m = self.map_sigma_m[kind]
+        if total_m <= map_m:
+            raise ValueError(f"map_sigma_m {kind} = {map_m} m leaves nothing of a measured noise of {total_m} m to the segmenter")
+        return math.sqrt(total_m**2 - map_m**2)
 
-    def _with_map_error(self, m: Measurement) -> np.ndarray:
-        """``(Q, cells)``: density of the scalar measurement ``m`` if the landmark is off by each map error along its direction."""
-        seen = np.sqrt(self._segmenter_sigma(math.sqrt(m.R[0, 0])) ** 2 + self.map_spread**2)
+    def _with_map_error(self, m: Measurement, kind: str) -> np.ndarray:
+        """``(Q, cells)``: density of the scalar measurement ``m`` if the landmark is off by each map error ``kind`` along its direction."""
+        errors, spread, _ = self.map_cells[kind]
+        seen = np.sqrt(self._segmenter_sigma(math.sqrt(m.R[0, 0]), kind) ** 2 + spread**2)
         nu = (m.z - self.nodes @ m.H.T)[:, 0]
-        return norm.pdf(nu[:, None] + self.map_errors, scale=seen)
+        return norm.pdf(nu[:, None] + errors, scale=seen)
 
     # The detections
 
@@ -236,10 +238,10 @@ class _Builder:
             yield _evidence(f"{name} located", "road_located", ("position", f"{name} is"), np.stack(weight, axis=1))
             under = [self._row_under(m) for m in self.options[i]]
             for k in dict.fromkeys(under):  # its offset from the CSJ ID in its middle
-                offset = np.ones((len(self.nodes), len(states), len(self.map_errors)))
+                offset = np.ones((len(self.nodes), len(states), len(_MAP_CELLS) - 1))
                 for a, f in enumerate(fits):
                     if under[a] == k:
-                        offset[:, a] = self._with_map_error(f.measurements[0])
+                        offset[:, a] = self._with_map_error(f.measurements[0], "row_map_error")
                 yield _evidence(f"{name} offset from {p.row_ids[k]}", "road_located",
                                 ("position", f"{name} is", f"map error of {p.row_ids[k]}"), offset)  # fmt: skip
             yield _evidence(f"{name} bearing", "road_bearing", (f"{name} is",), bearing)
@@ -303,11 +305,11 @@ class _Builder:
             yield _evidence(f"{name} located", "disc_located", (f"{name} is",), np.array([*(1.0 for _ in options), p.mech.fp_junction_per_m2]))
             yield _evidence(f"{name} legs", "disc_legs", (f"{name} is",), np.array([*(math.exp(p.log_legs(q, j)) for j, _ in options), 1.0 / LEG_CHOICES]))
             for j, (axis, label) in itertools.product(dict.fromkeys(j for j, _ in options), enumerate(("east", "north"))):
-                offset = np.ones((len(self.nodes), len(states), len(self.map_errors)))
+                offset = np.ones((len(self.nodes), len(states), len(_MAP_CELLS) - 1))
                 for a, (other, x) in enumerate(options):
                     if other == j:
                         m = p.junction_fit(q, j, x)
-                        offset[:, a] = self._with_map_error(Measurement(m.z[[axis]], m.H[[axis]], m.R[[axis]][:, [axis]]))
+                        offset[:, a] = self._with_map_error(Measurement(m.z[[axis]], m.H[[axis]], m.R[[axis]][:, [axis]]), "disc_map_error")
                 yield _evidence(f"{name} {label} of disc {j}", "disc_located", ("position", f"{name} is", f"map error of disc {j} {label}"), offset)
             for i, det in enumerate(p.dets):
                 if disc.instance_id in det.intersection_ids:

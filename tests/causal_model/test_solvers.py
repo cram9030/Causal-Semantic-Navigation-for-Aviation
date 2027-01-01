@@ -154,7 +154,7 @@ def test_the_map_error_is_a_property_of_the_landmark(tmp_path):
     """One look at each CSJ ID: taking the map error out of the measurement noise changes no answer. Its size does matter."""
     evidence = toy_evidence(junctions=True, street_of=SHARED)
     (tmp_path / "base.yaml").write_text((GRAPHS / "base.yaml").read_text())
-    (tmp_path / "sure.yaml").write_text("extends: base\nmap_sigma_m: 0.01\n")
+    (tmp_path / "sure.yaml").write_text("extends: base\nmap_sigma_m: {row_map_error: 0.01}\n")
     answers, spread = {}, {}
     for name, path in {"base": GRAPHS / "base.yaml", "no_map_error": GRAPHS / "no_map_error.yaml", "sure": tmp_path / "sure.yaml"}.items():
         solver = make_solver("bnlearn", MECH, SolverConfig(), path)
@@ -166,6 +166,21 @@ def test_the_map_error_is_a_property_of_the_landmark(tmp_path):
             spread[name] = np.sqrt(np.array(list(p.values())) @ (e - np.array(list(p.values())) @ e) ** 2)
     assert answers["no_map_error"] == pytest.approx(answers["base"], abs=0.002) == answers["sure"]
     assert 0.3 < spread["base"] < 0.5 and spread["sure"] < 0.02
+
+
+def test_rows_and_intersections_have_their_own_map_error(tmp_path):
+    shutil.copy(GRAPHS / "base.yaml", tmp_path)
+    variant = tmp_path / "variant.yaml"
+    variant.write_text("extends: base\nmap_sigma_m: {disc_map_error: 0.1}\n")
+    largest = {}
+    for path in (GRAPHS / "base.yaml", variant):
+        nodes = make_solver("bnlearn", MECH, SolverConfig(), path).model(toy_evidence(junctions=True, street_of=SHARED)).model.nodes
+        largest[path.stem] = [max(nodes[f"map error of {n}"].states) for n in ("X", "disc 0 east")]
+    (row, disc), (same_row, smaller) = largest["base"], largest["variant"]
+    assert row == same_row == pytest.approx(2 * disc, abs=0.002) and smaller == pytest.approx(0.4 * disc, abs=0.002)
+    variant.write_text("extends: base\nmap_sigma_m: {street: 0.1}\n")
+    with pytest.raises(ValueError, match="map_sigma_m must give"):
+        GraphSpec.load(variant)
 
 
 def test_a_noise_input_can_be_asked_for_and_set():

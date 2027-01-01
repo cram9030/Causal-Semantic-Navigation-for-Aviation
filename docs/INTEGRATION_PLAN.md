@@ -1247,7 +1247,7 @@ class CausalSolver {
 class GraphSpec {
   +Set nodes
   +Set edges
-  +float map_sigma_m
+  +Dict~float~ map_sigma_m
   +load(path) GraphSpec
 }
 class CausalModel {

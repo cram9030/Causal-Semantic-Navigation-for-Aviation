@@ -158,11 +158,12 @@ is left to chance without one. Queries sum the noise out. A noise input becomes 
 (`noise of O seen`): it can then be asked for, or set with `do(...)`. Those of continuous measurements cannot yet; they are for N5.
 
 **Where a landmark is** (`row_map_error`, `disc_map_error`). Each CSJ ID has a hidden error across the road, and each
-intersection one per axis, with `map_sigma_m` = 0.5 m from the graph file.
-- **0.5 m is an expert placeholder**, to be measured (§4.1). It joins the noise sets when `solve_slices` uses a causal solver.
+intersection one per axis. Their sizes are `map_sigma_m` in the graph file: 0.5 m for a CSJ ID, 0.25 m for an intersection.
+- **Both are expert placeholders**, to be measured (§4.1). They join the noise sets when `solve_slices` uses a causal solver.
 - The noise values hold the segmenter's and the map's error together, so the map's is taken out:
-  $`\sqrt{1.0^2 - 0.5^2} = 0.87`$ m is left for the segmenter in the `expert` set. In the `measured` set a whole disc's center
-  has 0.511 m in total, which leaves it 0.11 m: **for intersections 0.5 m is probably too large.** More than the total is refused.
+  $`\sqrt{1.0^2 - 0.5^2} = 0.87`$ m is left for the segmenter on a CSJ ID in the `expert` set, 0.41 m in the `measured` set. A whole
+  disc's center keeps 1.48 m and 0.45 m. Intersections have the smaller value because their measured total is only 0.511 m: 0.5 m
+  would leave the segmenter 0.11 m. A map error above the total is refused.
 - Errors of different CSJ IDs, and of an intersection and the CSJ IDs that meet there, are independent: an assumption, as the graph shows.
 - A piece's noise is not split. A detection over several CSJ IDs measures the one under its middle.
 
@@ -258,7 +259,7 @@ for the same slice.
 A first comparison, not the check itself: the brute-force sum, the finer grid and the questions on a real slice are still to do.
 
 - **Size.** The fullest fixture slice: 5.7 million table cells, 12,789 positions. `bnlearn` solves it in 7 to 9 s with three runs at
-  once, and needs about 2 GB. **It is not always under 10 s:** most slices take 1 to 5 s, but four took 17 to 24 s. `chirho` took 83 s and
+  once, and needs about 2 GB. **It is not always under 10 s:** most slices take 1 to 5 s, but four took 17 to 24 s. Ten of the 48 did not fit in 4.5 GB; all fit in 7 GB. `chirho` took 83 s and
   3.4 GB on the fullest slice, before the map error was added, over the limit of check 4 on a slice smaller than stage B's.
 - **One gap in the model, found here.** An intersection closer than `min_visible_m` to the frame edge counted as out of view,
   so the causal model called its detection impossible. The multi-hypothesis solver avoids this only by treating an
