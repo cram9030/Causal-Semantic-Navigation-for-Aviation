@@ -27,6 +27,14 @@ def test_it_asks_the_questions(script, capsys):
     assert sum(line.startswith("estimate 50 m off") for line in out.splitlines()) == 2
 
 
+def test_it_shows_the_uncertainty_of_every_landmark(script, capsys):
+    script.main(["--parts", "landmarks", "--step-m", "4"])
+    rows = {line.split()[0]: line.split() for line in capsys.readouterr().out.splitlines() if line[:3].strip() in {"A1", "A2", "A3", "X", "O"}}
+    assert set(rows) == {"A1", "A2", "A3", "X", "O"}
+    assert float(rows["A1"][2]) > 0.9 > float(rows["A2"][2])
+    assert float(rows["A1"][-1]) < float(rows["A2"][-1])  # a road that was seen is located better than one that was not
+
+
 def test_it_compares_solvers_and_graphs(script, capsys):
     script.main(["--parts", "solvers", "graphs", "--solvers", "multi_hypothesis", "bnlearn", "--graphs", "base", "no_street", "--step-m", "4"])
     lines = capsys.readouterr().out.splitlines()

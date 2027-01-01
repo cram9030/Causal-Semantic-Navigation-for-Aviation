@@ -11,6 +11,11 @@ view if it was matched and out of view if it was not. A row matched by two clean
 once as a stretch. And a curved road is laid out once, at the predicted
 position, instead of again at the corrected one.
 
+Where a landmark is on the map is uncertain too: each CSJ ID has a hidden error
+across the road, and each intersection one per axis. The solver above has it only inside its
+measurement noise, so here it is taken out of that noise (`_Builder._segmenter_sigma`).
+A piece's noise still includes it.
+
 Frame: slice ENU, meters. A position is a state error ``delta`` of
 `csnav.causal_model.localization`: ``(east m, north m, height fraction)``.
 """
@@ -19,11 +24,11 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Hashable, Iterator
+from collections.abc import Hashable, Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import chi2, norm
+from scipy.stats import chi2, norm, truncnorm
 
 from csnav.causal_model.config import (
     JUNCTION_OUTCOMES,
@@ -37,26 +42,32 @@ from csnav.causal_model.config import (
 from csnav.causal_model.hypothesis_score import PositionGrid
 from csnav.causal_model.hypothesis_search import EDGE_M, road_options
 from csnav.causal_model.localization import Measurement
-from csnav.causal_model.scm.model import CausalModel, GraphSpec, Node, build
+from csnav.causal_model.scm.model import OBSERVED, CausalModel, GraphSpec, Node, build
 from csnav.causal_model.slice_problem import FLOOR, PART, Match, SliceProblem
 from csnav.causal_model.streets import StreetBelief
 from csnav.scene_graph.slice_builder import SliceEvidence
 
-#: States of an observed piece of evidence: it was made, or not.
-OBSERVED = ("observed", "other")
 #: A piece this much less likely than clutter everywhere is not considered.
 _PIECE_FLOOR = 1e-6
-#: The kinds of node, and the kinds of cause each one's mechanism can use. A graph file chooses among these.
+#: The kinds of node, and the kinds of cause each one's mechanism can use, its noise input first. A graph file chooses among these.
 CAUSES: dict[str, tuple[str, ...]] = {
-    "position": (), "street_state": (), "row_state": ("street_state",), "disc_state": ("row_state",),
-    "row_seen": ("position", "row_state"), "disc_seen": ("position", "disc_state"),
-    "road_identity": (), "disc_identity": (),
-    "road_measured": ("position", "road_identity"), "disc_measured": ("position", "disc_identity"),
-    "row_pieces": ("position", "row_state"), "piece_of": ("row_state", "road_identity"),
-    "touching": ("road_identity", "disc_identity"), "overlap": ("road_identity",),
+    "motion_noise": (), "street_noise": (), "occlusion_noise": (), "map_noise": (), "label_noise": (),
+    "location_noise": (), "bearing_noise": (), "width_noise": (), "center_noise": (), "legs_noise": (),
+    "position": ("motion_noise",), "street_state": ("street_noise",),
+    "row_state": ("occlusion_noise", "street_state"), "disc_state": ("occlusion_noise", "row_state"),
+    "row_map_error": ("map_noise",), "disc_map_error": ("map_noise",),
+    "row_seen": ("label_noise", "position", "row_state"), "disc_seen": ("label_noise", "position", "disc_state"),
+    "road_identity": ("label_noise",), "disc_identity": ("label_noise",),
+    "road_located": ("location_noise", "position", "road_identity", "row_map_error"),
+    "road_bearing": ("bearing_noise", "road_identity"), "road_width": ("width_noise", "position", "road_identity"),
+    "disc_located": ("center_noise", "position", "disc_identity", "disc_map_error"), "disc_legs": ("legs_noise", "disc_identity"),
+    "row_pieces": ("label_noise", "position", "row_state"), "piece_of": ("label_noise", "row_state", "road_identity"),
+    "touching": ("label_noise", "road_identity", "disc_identity"), "overlap": ("road_identity",),
     "row_count": ("road_identity", "row_count"), "row_agrees": ("position", "row_count", "row_seen"),
     "disc_count": ("disc_identity", "disc_count"), "disc_agrees": ("disc_count", "disc_seen"),
 }  # fmt: skip
+#: Edges of the cells that a map error is sorted into, in standard deviations.
+_MAP_CELLS = np.array([-np.inf, -1.5, -0.5, 0.5, 1.5, np.inf])
 NO_MATCH, FALSE, SEVERAL = None, "false", "several"
 
 
@@ -107,7 +118,7 @@ def _evidence(name: str, kind: str, parents: tuple[str, ...], weight: np.ndarray
     return Node(name, kind, OBSERVED, parents, np.stack([p, 1.0 - p], axis=-1))
 
 
-def _density(ms: tuple[Measurement, ...], nodes: np.ndarray) -> np.ndarray:
+def _density(ms: Sequence[Measurement], nodes: np.ndarray) -> np.ndarray:
     """``(Q,)``: density of the measurements if the state error is each of ``nodes``."""
     log_p = np.zeros(len(nodes))
     for m in ms:
@@ -116,9 +127,16 @@ def _density(ms: tuple[Measurement, ...], nodes: np.ndarray) -> np.ndarray:
     return np.exp(log_p)
 
 
+def _cells(sigma_m: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A Gaussian of standard deviation ``sigma_m`` in `_MAP_CELLS`: mean, standard deviation (meters) and P of each cell."""
+    low, high = _MAP_CELLS[:-1], _MAP_CELLS[1:]
+    return truncnorm.mean(low, high, scale=sigma_m), truncnorm.std(low, high, scale=sigma_m), np.diff(norm.cdf(_MAP_CELLS))
+
+
 class _Builder:
-    def __init__(self, p: SliceProblem, grid: GridSettings, one_street: bool) -> None:
-        self.p, self.one_street = p, one_street
+    def __init__(self, p: SliceProblem, grid: GridSettings, one_street: bool, map_sigma_m: float) -> None:
+        self.p, self.one_street, self.map_sigma_m = p, one_street, map_sigma_m
+        self.map_errors, self.map_spread, self.map_p = _cells(map_sigma_m)
         self.nodes, self.prior = grid.positions(p.prior.cov)
         self.grid = PositionGrid(p, self.nodes, self.prior)
         self.options, self.fits = road_options(p)
@@ -132,6 +150,7 @@ class _Builder:
         yield Node("position", "position", places, (), self.prior)
         yield from self._rows()
         yield from self._discs()
+        yield from self._map_errors()
         yield from self._road_detections()
         yield from self._disc_detections()
         yield from self._agreement()
@@ -174,6 +193,28 @@ class _Builder:
         x = np.clip(self.p.junction_depth(self.nodes)[:, j] / disc.radius_m, -1.0, 1.0)  # center to edge, in radii
         return 1.0 - (np.arccos(x) - x * np.sqrt(1.0 - x**2)) / math.pi
 
+    def _map_errors(self) -> Iterator[Node]:
+        states = tuple(round(float(e), 3) for e in self.map_errors)
+        for r in self.p.row_ids:
+            yield Node(f"map error of {r}", "row_map_error", states, (), self.map_p)
+        for j, axis in itertools.product(range(len(self.p.junctions)), ("east", "north")):
+            yield Node(f"map error of disc {j} {axis}", "disc_map_error", states, (), self.map_p)
+
+    def _segmenter_sigma(self, total_m: float) -> float:
+        """What is left of a position noise of ``total_m`` once the map error is taken out (meters).
+
+        The noise values were set or measured against the map, so they hold both. Raises ``ValueError`` if the map error alone is larger.
+        """
+        if total_m <= self.map_sigma_m:
+            raise ValueError(f"map_sigma_m = {self.map_sigma_m} m leaves nothing of a measured noise of {total_m} m to the segmenter")
+        return math.sqrt(total_m**2 - self.map_sigma_m**2)
+
+    def _with_map_error(self, m: Measurement) -> np.ndarray:
+        """``(Q, cells)``: density of the scalar measurement ``m`` if the landmark is off by each map error along its direction."""
+        seen = np.sqrt(self._segmenter_sigma(math.sqrt(m.R[0, 0])) ** 2 + self.map_spread**2)
+        nu = (m.z - self.nodes @ m.H.T)[:, 0]
+        return norm.pdf(nu[:, None] + self.map_errors, scale=seen)
+
     # The detections
 
     def _road_detections(self) -> Iterator[Node]:
@@ -181,11 +222,28 @@ class _Builder:
         for i, det in enumerate(p.dets):
             near = self.grid.near(i) if p.roads else np.zeros((len(self.nodes), 0))
             sources, states, uniform = self.sources[i], self.identities[i], math.exp(p.log_uniform)
-            weight = [self._match_density(m) for m in self.options[i]]
-            weight += [uniform * near[:, k] for k in sources] + [np.full(len(self.nodes), uniform * p.mech.fp_road_per_m2)]
+            fits = [self.fits[m.det, m.run] for m in self.options[i]]
+            weight = [self._along(m) for m in self.options[i]]
+            weight += [near[:, k] for k in sources] + [np.full(len(self.nodes), p.mech.fp_road_per_m2)]
+            bearing = np.full(len(states), 1.0 / 180.0)  # of a piece or false detection: any
+            bearing[: len(fits)] = [norm.pdf(f.bearing_error_deg, scale=p.mech.bearing_sigma_deg) for f in fits]
+            width = np.full((len(self.nodes), len(states)), uniform * 180.0)
+            for a, (m, f) in enumerate(zip(self.options[i], fits, strict=True)):
+                if len(f.measurements) > 1:
+                    width[:, a] = _density(f.measurements[1:], self.nodes) / p.runs[m.run].width_m
             name = f"road {det.instance_id}"
             yield Node(f"{name} is", "road_identity", states, (), np.full(len(states), 1.0 / len(states)))
-            yield _evidence(f"{name} measured", "road_measured", ("position", f"{name} is"), np.stack(weight, axis=1))
+            yield _evidence(f"{name} located", "road_located", ("position", f"{name} is"), np.stack(weight, axis=1))
+            under = [self._row_under(m) for m in self.options[i]]
+            for k in dict.fromkeys(under):  # its offset from the CSJ ID in its middle
+                offset = np.ones((len(self.nodes), len(states), len(self.map_errors)))
+                for a, f in enumerate(fits):
+                    if under[a] == k:
+                        offset[:, a] = self._with_map_error(f.measurements[0])
+                yield _evidence(f"{name} offset from {p.row_ids[k]}", "road_located",
+                                ("position", f"{name} is", f"map error of {p.row_ids[k]}"), offset)  # fmt: skip
+            yield _evidence(f"{name} bearing", "road_bearing", (f"{name} is",), bearing)
+            yield _evidence(f"{name} width", "road_width", ("position", f"{name} is"), width)
             for k in sources:
                 is_piece = np.array([s == ("piece", p.row_ids[k]) for s in states])
                 yield _evidence(f"{name} a piece of {p.row_ids[k]}", "piece_of", (f"state of {p.row_ids[k]}", f"{name} is"),
@@ -211,13 +269,18 @@ class _Builder:
         (a, b), (c, d) = self.fits[m.det, m.run].span, self.fits[n.det, n.run].span
         return min(b, d) - max(a, c) > self.p.mech.end_tolerance_m
 
-    def _match_density(self, m: Match) -> np.ndarray:
-        """``(Q,)``: density of detection ``m.det`` being measured as it was if it shows the rows of ``m``."""
+    def _row_under(self, m: Match) -> int:
+        """The row of ``m`` that the detection's middle lies on, seen from the predicted position."""
+        run, middle = self.p.runs[m.run], sum(self.fits[m.det, m.run].span) / 2.0
+        return min(self._rows_of(m), key=lambda k: max((e := run.edges[run.rows.index(k)])[0] - middle, middle - e[1]))
+
+    def _along(self, m: Match) -> np.ndarray:
+        """``(Q,)``: density of detection ``m.det`` lying where it does along the road if it shows the rows of ``m``."""
         p, fit = self.p, self.fits[m.det, m.run]
         slide, (low, high) = fit.shift(self.nodes), p.window(m, fit)
         there = np.maximum(norm.cdf((high - slide) / EDGE_M) - norm.cdf((low - slide) / EDGE_M), FLOOR)
         room = np.maximum(self.grid.visible[:, list(self._rows_of(m))].sum(axis=1), p.dets[m.det].length_m)
-        return _density(fit.measurements, self.nodes) * math.exp(fit.log_fixed) * there / room
+        return there / room
 
     def _rows_of(self, m: Match) -> tuple[int, ...]:
         return self.p.runs[m.run].rows[m.first : m.last + 1]
@@ -236,10 +299,16 @@ class _Builder:
         for q, disc in enumerate(p.obs_junctions):
             options, name = self.disc_options[q], f"disc detection {disc.instance_id}"
             states = (*options, FALSE)
-            weight = [_density((p.junction_fit(q, j, x),), self.nodes) * math.exp(p.log_legs(q, j)) for j, x in options]
-            weight.append(np.full(len(self.nodes), p.mech.fp_junction_per_m2 / LEG_CHOICES))
             yield Node(f"{name} is", "disc_identity", states, (), np.full(len(states), 1.0 / len(states)))
-            yield _evidence(f"{name} measured", "disc_measured", ("position", f"{name} is"), np.stack(weight, axis=1))
+            yield _evidence(f"{name} located", "disc_located", (f"{name} is",), np.array([*(1.0 for _ in options), p.mech.fp_junction_per_m2]))
+            yield _evidence(f"{name} legs", "disc_legs", (f"{name} is",), np.array([*(math.exp(p.log_legs(q, j)) for j, _ in options), 1.0 / LEG_CHOICES]))
+            for j, (axis, label) in itertools.product(dict.fromkeys(j for j, _ in options), enumerate(("east", "north"))):
+                offset = np.ones((len(self.nodes), len(states), len(self.map_errors)))
+                for a, (other, x) in enumerate(options):
+                    if other == j:
+                        m = p.junction_fit(q, j, x)
+                        offset[:, a] = self._with_map_error(Measurement(m.z[[axis]], m.H[[axis]], m.R[[axis]][:, [axis]]))
+                yield _evidence(f"{name} {label} of disc {j}", "disc_located", ("position", f"{name} is", f"map error of disc {j} {label}"), offset)
             for i, det in enumerate(p.dets):
                 if disc.instance_id in det.intersection_ids:
                     fits = np.ones((len(self.identities[i]), len(states)))
@@ -314,7 +383,7 @@ def slice_model(
     """The causal model of one slice under the graph ``spec``. ``streets``: as for `csnav.causal_model.association.solve_slice`."""
     streets = streets or StreetBelief.before_frame(evidence.candidates.roads, mechanisms)
     p = SliceProblem(evidence, mechanisms, config, streets)
-    b = _Builder(p, grid, spec.one_street)
+    b = _Builder(p, grid, spec.one_street, spec.map_sigma_m)
     model = build(b.nodes_of_slice(), spec, CAUSES)
     observed = {n.name: OBSERVED[0] for n in model.nodes.values() if n.states == OBSERVED}
     roads, discs = {}, {}

@@ -98,12 +98,17 @@ of the right CSJ ID for road detection 1.
 
 | Graph | Edges | Table cells | P(A1), hard | P(A1), full | P(O partly covered), hard |
 |---|---|---|---|---|---|
-| `base` | 69 | 1.29 million | 0.378 | 0.998 | 0.535 |
-| `no_street` | 64 | 1.29 million | 0.497 | 0.998 | 0.650 |
-| `no_occlusion` | 44 | 0.77 million | 0.497 | 0.998 | - |
-| `one_street` | 69 | 1.29 million | 0.494 | 0.997 | 0.377 |
-| `no_row_to_disc` | 69 | 1.29 million | 0.378 | 0.998 | 0.535 |
+| `base` | 87 | 3.85 million | 0.378 | 0.998 | 0.535 |
+| `no_map_error` | 83 | 1.98 million | 0.378 | 0.998 | 0.535 |
+| `no_street` | 82 | 3.85 million | 0.497 | 0.998 | 0.650 |
+| `no_occlusion` | 62 | 3.33 million | 0.497 | 0.998 | - |
+| `one_street` | 87 | 3.85 million | 0.494 | 0.997 | 0.377 |
+| `no_row_to_disc` | 87 | 3.85 million | 0.378 | 0.998 | 0.535 |
 
+Edges are without the noise inputs.
+
+- **The map error changes no answer here**, as it should: with one look at each CSJ ID it only names a part of the noise that was
+  there before. It matters once a CSJ ID is seen more than once: over a flight, in N5.
 - The connection from street to row lowers P(A1): O is on A1's street and was missed.
 - **Occlusion nodes that link no rows change no identity.** `no_street` and `no_occlusion` agree.
 - The easy slice does not tell the graphs apart. A study of topology needs hard slices. Edge counts are of the
@@ -147,10 +152,19 @@ remove_edges: [[street_state, row_state]]
 **A removed edge** needs no separate rule: the new topology says it. Without street → CSJ ID, the occlusion of CSJ ID O comes
 only from its remaining input, its own noise. The code gives that noise the distribution O had on average.
 
-**Assumptions belong in the graph.** The noise inputs are part of it. Today they are not in the graph files: the
-solver keeps each node's noise inside its probability table, and only the drawn diagram (`slice_dag_spec.py`) shows them. They
-have to become nodes of the graph file that is solved, for two reasons: the assumptions are then visible, and noise inputs are
-what a protection level is allocated to (§4.1).
+**Assumptions are in the graph.** Every variable that chance has a part in has a noise input in the graph file: motion, street,
+occlusion, map, label (the segmenter), location, bearing, width, center and legs. `build` refuses a graph in which something
+is left to chance without one. Queries sum the noise out. A noise input becomes a variable of its own when a question names it
+(`noise of O seen`): it can then be asked for, or set with `do(...)`. Those of continuous measurements cannot yet; they are for N5.
+
+**Where a landmark is** (`row_map_error`, `disc_map_error`). Each CSJ ID has a hidden error across the road, and each
+intersection one per axis, with `map_sigma_m` = 0.5 m from the graph file.
+- **0.5 m is an expert placeholder**, to be measured (§4.1). It joins the noise sets when `solve_slices` uses a causal solver.
+- The noise values hold the segmenter's and the map's error together, so the map's is taken out:
+  $`\sqrt{1.0^2 - 0.5^2} = 0.87`$ m is left for the segmenter in the `expert` set. In the `measured` set a whole disc's center
+  has 0.511 m in total, which leaves it 0.11 m: **for intersections 0.5 m is probably too large.** More than the total is refused.
+- Errors of different CSJ IDs, and of an intersection and the CSJ IDs that meet there, are independent: an assumption, as the graph shows.
+- A piece's noise is not split. A detection over several CSJ IDs measures the one under its middle.
 
 **Approximations and differences from the multi-hypothesis solver**
 - An intersection cut by the frame edge is found in proportion to its share in view (§5, stage A).
@@ -166,17 +180,15 @@ time. It needs harder slices: the smoke test already gets 210 of 210 identities 
 
 ### 4.1 Allocating the protection level (R7)
 
-*Design, nothing built.*
-
-**What is missing in the model**
+*Design. Only the landmark uncertainties are built.*
 
 | Uncertainty of a landmark | In the model today |
 |---|---|
 | Existence | yes: the state `absent` of a CSJ ID (`absent_rate`) |
 | Which CSJ ID a detection shows | yes |
-| **Location** | **no.** `localization_sigma_m` is one number for the segmenter's error and the map's together, so neither can be blamed. Needs a hidden map error per CSJ ID and intersection, with its own noise input |
+| Location | yes: a hidden map error per CSJ ID and intersection (§4). `scripts/toy_causal_models.py --parts landmarks` shows all three |
 
-The map error also matters for the size of the PL. It is the same each time a CSJ ID is seen, so looking longer does not average it
+The map error matters for the size of the PL. It is the same each time a CSJ ID is seen, so looking longer does not average it
 out. As independent noise per frame, the PL would shrink too far over a flight.
 
 **Continuous causes** (motion, segmenter location and bearing, map location). In the factor graph the position error is linear in
@@ -199,7 +211,7 @@ interaction, not spread over the causes. Shapley values would add up, at a cost 
 predicted time to alert. The same calculation on simulated slices of an alternative route compares routes.
 
 **Order**
-1. This PR: noise inputs and the landmark's map error as nodes of the graph file, read by the solver.
+1. This PR, done: noise inputs and the landmark's map error as nodes of the graph file, read by the solver.
 2. N5 implementation, **not this PR**: a factor graph that takes landmarks with their existence, ID and location uncertainty, and keeps
    one covariance term per cause.
 3. After N5: the allocation, first on the toy slice: inflate one noise, and its share must grow and no other cause be blamed.
@@ -245,8 +257,9 @@ for the same slice.
 
 A first comparison, not the check itself: the brute-force sum, the finer grid and the questions on a real slice are still to do.
 
-- **Size.** The fullest fixture slice: 2.6 million table cells, 12,789 positions. `bnlearn` needs 7 to 9 s and about 1 GB, alongside
-  other runs; `chirho` 83 s and 3.4 GB, over the time limit of check 4 on a slice smaller than stage B's.
+- **Size.** The fullest fixture slice: 5.7 million table cells, 12,789 positions. `bnlearn` solves it in 7 to 9 s with three runs at
+  once, and needs about 2 GB. **It is not always under 10 s:** most slices take 1 to 5 s, but four took 17 to 24 s. `chirho` took 83 s and
+  3.4 GB on the fullest slice, before the map error was added, over the limit of check 4 on a slice smaller than stage B's.
 - **One gap in the model, found here.** An intersection closer than `min_visible_m` to the frame edge counted as out of view,
   so the causal model called its detection impossible. The multi-hypothesis solver avoids this only by treating an
   intersection as in view when it was matched and as out of view when it was not, which no single

@@ -9,8 +9,9 @@ it says which kinds of node cause which, and so which edges a model gets.
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Hashable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import networkx as nx
@@ -19,6 +20,8 @@ import yaml
 
 #: Steps of a mechanism's cumulative probabilities closer than this are the same step.
 _SAME = 1e-12
+#: States of an observed piece of evidence: it was made, or not.
+OBSERVED = ("observed", "other")
 
 
 @dataclass(frozen=True)
@@ -27,13 +30,15 @@ class GraphSpec:
 
     ``edges`` are ``(cause kind, effect kind)``. A file gives every edge, or
     ``extends`` another file in its directory and lists ``remove_nodes`` and
-    ``remove_edges``. ``one_street`` puts all rows on one street. ``removed``
-    are the nodes and edges left out on purpose.
+    ``remove_edges``. ``one_street`` puts all rows on one street. ``map_sigma_m``
+    is the standard deviation (meters) of a mapped landmark's position across the road, or per
+    axis for an intersection. ``removed`` are the nodes and edges left out on purpose.
     """
 
     name: str
     nodes: frozenset[str]
     edges: frozenset[tuple[str, str]]
+    map_sigma_m: float
     one_street: bool = False
     removed: frozenset[str | tuple[str, str]] = frozenset()
 
@@ -42,19 +47,22 @@ class GraphSpec:
         """Reads a YAML graph file. Raises ``ValueError`` for unknown keys, nodes or edges, and for a cycle."""
         path = Path(path)
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        keys = {"extends", "remove_nodes", "remove_edges", "one_street"} if "extends" in raw else {"nodes", "edges"}
+        keys = {"extends", "remove_nodes", "remove_edges", "one_street", "map_sigma_m"} if "extends" in raw else {"nodes", "edges", "map_sigma_m"}
         if unknown := set(raw) - keys:
             raise ValueError(f"{path}: unknown keys {sorted(unknown)}")
         if "extends" not in raw:
             nodes, edges = frozenset(raw["nodes"]), frozenset(map(tuple, raw["edges"]))
-            spec = cls(path.stem, nodes, edges)
+            spec = cls(path.stem, nodes, edges, float(raw["map_sigma_m"]))
         else:
             base = cls.load(path.with_name(f"{raw['extends']}.yaml"))
             gone, cut = set(raw.get("remove_nodes", ())), set(map(tuple, raw.get("remove_edges", ())))
             if absent := (gone - base.nodes) | (cut - base.edges):
                 raise ValueError(f"{path}: cannot remove what {base.name} does not have: {sorted(map(str, absent))}")
             edges = frozenset(e for e in base.edges - cut if not gone & set(e))
-            spec = cls(path.stem, base.nodes - gone, edges, raw.get("one_street", base.one_street), base.removed | gone | (base.edges - edges))
+            spec = cls(path.stem, base.nodes - gone, edges, float(raw.get("map_sigma_m", base.map_sigma_m)), raw.get("one_street", base.one_street),
+                       base.removed | gone | (base.edges - edges))  # fmt: skip
+        if not spec.map_sigma_m > 0.0:
+            raise ValueError(f"{path}: map_sigma_m must be > 0 meters, got {spec.map_sigma_m}")
         if stray := {n for e in spec.edges for n in e} - spec.nodes:
             raise ValueError(f"{path}: edges between unknown nodes {sorted(stray)}")
         if not nx.is_directed_acyclic_graph(nx.DiGraph([e for e in spec.edges if e[0] != e[1]])):  # a count follows on from the last one
@@ -64,13 +72,18 @@ class GraphSpec:
 
 @dataclass(frozen=True)
 class Node:
-    """One variable. ``table`` is P(state | parents): one axis per parent, in the order of ``parents``, then the states."""
+    """One variable. ``table`` is P(state | parents): one axis per parent, in the order of ``parents``, then the states.
+
+    ``noise`` is the kind of its noise input, ``None`` if its parents decide it. The table has the noise
+    summed out; `CausalModel.with_noise` makes it a variable.
+    """
 
     name: str
     kind: str
     states: tuple[Hashable, ...]
     parents: tuple[str, ...]
     table: np.ndarray = field(repr=False)
+    noise: str | None = None
 
 
 class CausalModel:
@@ -96,11 +109,30 @@ class CausalModel:
 
     @property
     def graph(self) -> nx.DiGraph:
-        """The graph that is solved, for drawing. Node attributes: ``kind``."""
+        """The graph that is solved, noise inputs included, for drawing. Node attributes: ``kind``."""
         g = nx.DiGraph()
         g.add_nodes_from((n.name, {"kind": n.kind}) for n in self.nodes.values())
         g.add_edges_from((p, n.name) for n in self.nodes.values() for p in n.parents)
+        for n in self.nodes.values():
+            if n.noise is not None:
+                g.add_node(noise_name(n.name), kind=n.noise)
+                g.add_edge(noise_name(n.name), n.name)
         return g
+
+    def with_noise(self, names: Iterable[str]) -> CausalModel:
+        """The same model with the noise inputs of ``names`` as variables of their own, called `noise_name`.
+
+        Each of ``names`` is then a function of its parents and its noise (`noise_form`).
+        """
+        names, out = set(names), CausalModel()
+        for n in self.nodes.values():
+            if n.name in names:
+                p, f = noise_form(n)
+                out.add(Node(noise_name(n.name), n.noise or "noise", tuple(range(len(p))), (), p))
+                out.add(Node(n.name, n.kind, n.states, (*n.parents, noise_name(n.name)), np.eye(len(n.states))[f]))
+            else:
+                out.add(n)
+        return out
 
     @property
     def cells(self) -> int:
@@ -136,8 +168,56 @@ class CausalModel:
         for n in self.nodes.values():
             if n.name in keep:
                 forced = n.name in cut and not set(n.parents) <= keep
-                out.add(Node(n.name, n.kind, n.states, (), self.marginal(n.name)) if forced else n)
+                out.add(replace(n, parents=(), table=self.marginal(n.name)) if forced else n)
         return out
+
+    def condensed(self, evidence: Mapping[str, int], keep: Iterable[str]) -> tuple[CausalModel, dict[str, int]]:
+        """The same model and evidence in fewer tables: exact, and much faster to solve.
+
+        Observed effects that say something about the same variables become one, and a root
+        variable that only observed effects depend on (a map error) is summed out of them, unless that
+        needs a larger table than the ones it replaces. Variables in ``keep`` stay as they are.
+        """
+        keep = set(keep)
+        children: dict[str, set[str]] = {n: set() for n in self.nodes}
+        for n in self.nodes.values():
+            for q in n.parents:
+                children[q].add(n.name)
+        leaves = [n for n in evidence if not children[n] and n not in keep and self.nodes[n].parents]
+        factors = [(self.nodes[n].parents, self.nodes[n].table[..., evidence[n]]) for n in leaves]
+        gone = set(leaves)
+        size = {n.name: len(n.states) for n in self.nodes.values()}
+        for v in self.nodes.values():
+            if v.parents or v.name in keep or v.name in evidence or not children[v.name] or not children[v.name] <= set(leaves):
+                continue
+            having = [f for f in factors if v.name in f[0]]
+            over = tuple(dict.fromkeys(q for names, _ in having for q in names if q != v.name))
+            if not over or math.prod(size[q] for q in over) > sum(t.size for _, t in having):
+                continue
+            place = {q: i for i, q in enumerate((*over, v.name))}
+            operands = [x for names, t in having for x in (t, [place[q] for q in names])]
+            total = np.einsum(*operands, v.table, [place[v.name]], list(range(len(over))), optimize="greedy")
+            factors = [f for f in factors if v.name not in f[0]] + [(over, total)]
+            gone.add(v.name)
+        merged: list[tuple[tuple[str, ...], np.ndarray]] = []
+        for names, table in sorted(factors, key=lambda f: -len(f[0])):
+            # Into the largest: the one with the position, where it lets `without_negligible` rule out the most.
+            into = max((i for i, (wide, _) in enumerate(merged) if set(names) <= set(wide)), key=lambda i: merged[i][1].size, default=None)
+            if into is None:
+                merged.append((names, table))
+                continue
+            wide, t = merged[into]
+            order = sorted(range(len(names)), key=lambda a: wide.index(names[a]))
+            merged[into] = (wide, t * table.transpose(order).reshape([size[q] if q in names else 1 for q in wide]))
+        out = CausalModel(n for n in self.nodes.values() if n.name not in gone)
+        seen = {n: s for n, s in evidence.items() if n not in gone}
+        for i, (names, table) in enumerate(merged):
+            if not table.max() > 0.0:
+                raise ValueError("the evidence is impossible under this model")
+            p = table / table.max()
+            out.add(Node(f"evidence {i}", "evidence", OBSERVED, names, np.stack([p, 1.0 - p], axis=-1)))
+            seen[f"evidence {i}"] = 0
+        return out, seen
 
     def without_negligible(self, evidence: Mapping[str, int], keep: Iterable[str], share: float) -> tuple[CausalModel, dict[str, np.ndarray]]:
         """Leaves out states of root variables that ``evidence`` all but rules out, such as most positions.
@@ -177,7 +257,7 @@ class CausalModel:
             if n.name in stay:
                 table = table[stay[n.name]] / table[stay[n.name]].sum()
                 states = tuple(states[i] for i in stay[n.name])
-            out.add(Node(n.name, n.kind, states, n.parents, table))
+            out.add(replace(n, states=states, table=table))
         return out
 
     def with_joint(self, names: Sequence[str]) -> tuple[CausalModel, str]:
@@ -195,6 +275,11 @@ class CausalModel:
             if n.name not in at:
                 at[n.name] = int(rng.choice(len(n.states), p=n.table[tuple(at[p] for p in n.parents)]))
         return {n: self.nodes[n].states[i] for n, i in at.items()}
+
+
+def noise_name(name: str) -> str:
+    """What the noise input of variable ``name`` is called."""
+    return f"noise of {name}"
 
 
 def noise_form(node: Node) -> tuple[np.ndarray, np.ndarray]:
@@ -221,7 +306,9 @@ def build(nodes: Iterable[Node], spec: GraphSpec, causes: Mapping[str, tuple[str
     on average, and only the connection is gone. ``causes`` gives, for every kind
     of node there can be, the kinds its mechanism can use.
     Raises ``ValueError`` if ``spec`` has a kind of edge that no mechanism can
-    use, or lacks a node or edge without having removed it.
+    use, or lacks a node or edge without having removed it. Also if a variable is left to
+    chance without a noise input in ``spec``: every assumption about chance is in the graph.
+    ``causes`` tells noise kinds by their name, which ends in ``_noise``; a mechanism has at most one.
     """
     full = CausalModel(nodes)
     kind = {n.name: n.kind for n in full.nodes.values()}
@@ -242,5 +329,8 @@ def build(nodes: Iterable[Node], spec: GraphSpec, causes: Mapping[str, tuple[str
                 kept.append(p)
             else:
                 table = np.tensordot(table, full.marginal(p), axes=(len(kept), 0))
-        out.add(Node(n.name, n.kind, n.states, tuple(kept), table))
+        noise = next((c for c in causes[n.kind] if c.endswith("_noise") and (c, n.kind) in spec.edges), None)
+        if noise is None and np.any((table > _SAME) & (table < 1.0 - _SAME)):
+            raise ValueError(f"graph {spec.name}: {n.kind} depends on chance but has no noise input")
+        out.add(Node(n.name, n.kind, n.states, tuple(kept), table, noise))
     return out

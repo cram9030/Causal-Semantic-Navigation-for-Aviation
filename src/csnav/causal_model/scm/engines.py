@@ -13,7 +13,7 @@ from collections.abc import Hashable, Iterable, Mapping, Sequence
 
 import numpy as np
 
-from csnav.causal_model.scm.model import CausalModel, Node, noise_form
+from csnav.causal_model.scm.model import OBSERVED, CausalModel, Node, noise_form, noise_name
 
 States = Mapping[str, Hashable]
 #: Times that negligible states are looked for.
@@ -32,6 +32,7 @@ class CausalEngine(ABC):
         ``do`` sets variables whatever their causes are. Evidence is what is observed in the world so changed.
         """
         evidence, do = dict(evidence or {}), dict(do or {})
+        model = _noises_asked(model, [*([of] if isinstance(of, str) else of), *evidence, *do])
         if both := set(evidence) & set(do):
             raise ValueError(f"both observed and set: {sorted(both)}")
         if isinstance(of, str) and of in {**evidence, **do}:
@@ -48,6 +49,7 @@ class CausalEngine(ABC):
 
         The noise of every variable is the same in both worlds (`noise_form` has the assumption this needs).
         """
+        model = _noises_asked(model, [of, *evidence, *do])
         if of in do:
             return _certain(model, of, do[of])
         if of not in affected(model, list(do)):
@@ -57,7 +59,8 @@ class CausalEngine(ABC):
         return self._ask(self._solve_counterfactual, part, of, *places)
 
     def _ask(self, solve, model: CausalModel, of: str, evidence: dict[str, int], do: dict[str, int]) -> dict[Hashable, float]:
-        small, keep = model, np.arange(len(model.nodes[of].states))
+        small, evidence = model.condensed(evidence, {of, *do, *(affected(model, list(do)) if do else ())})
+        keep = np.arange(len(model.nodes[of].states))
         for _ in range(_PASSES):  # fewer positions leave fewer identities, and the other way around
             small, stay = small.without_negligible(evidence, do, self.negligible / _PASSES)
             keep = keep[stay.get(of, slice(None))]
@@ -93,6 +96,15 @@ def elimination_order(model: CausalModel, of: str, given: Iterable[str]) -> list
     return order
 
 
+def _noises_asked(model: CausalModel, names: Iterable[str]) -> CausalModel:
+    """``model`` with every noise input among ``names`` as a variable, so that it can be asked about, observed or set."""
+    of = {noise_name(n.name): n for n in model.nodes.values() if n.noise is not None}
+    asked = [of[n] for n in names if n in of and n not in model.nodes]
+    if densities := [n.name for n in asked if n.states == OBSERVED]:
+        raise ValueError(f"the noise of a measurement is continuous and summed out, it cannot be asked for: {densities}")
+    return model.with_noise(n.name for n in asked) if asked else model
+
+
 def _certain(model: CausalModel, of: str, state: Hashable) -> dict[Hashable, float]:
     place = model.index(of, state)
     return {s: float(i == place) for i, s in enumerate(model.nodes[of].states)}
@@ -114,14 +126,7 @@ def twin(model: CausalModel, of: str, do: dict[str, int]) -> tuple[CausalModel, 
     """
     causes = set(model.relevant([of]).nodes)
     copied = [n for n in affected(model, list(do)) if n in causes]
-    out = CausalModel()
-    for n in model.nodes.values():
-        if n.name in copied:
-            p, f = noise_form(n)
-            out.add(Node(f"noise of {n.name}", "noise", tuple(range(len(p))), (), p))
-            out.add(Node(n.name, n.kind, n.states, (*n.parents, f"noise of {n.name}"), np.eye(len(n.states))[f]))
-        else:
-            out.add(n)
+    out = model.with_noise(copied)
     other = {n: f"{n} otherwise" for n in (*do, *copied)}
     for n in do:
         out.add(Node(other[n], model.nodes[n].kind, model.nodes[n].states, (), model.marginal(n)))

@@ -551,6 +551,7 @@ gets a row.
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
 | Which kinds of node and edge a solved causal model has | `configs/slice_graphs/*.yaml`, read by `causal_model/scm/model.py` `GraphSpec` | causal solvers, toy script |
 | Which causes each mechanism can use (must equal `base.yaml`, tested) | `causal_model/scm/slice_model.py` `CAUSES` | `build` |
+| How far the map may be wrong about where a landmark is | `configs/slice_graphs/base.yaml` `map_sigma_m` | `SliceModel`; taken out of the measurement noise there |
 | The names of the solvers, and which settings each takes | `causal_model/solvers.py` `SOLVERS`, `make_solver` | toy script |
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
 | Running the segmenter over a window | `segmentation/window_prediction.py` `predict_window` | `calibrate_features`, `predict_labeled_windows` |
@@ -1246,11 +1247,14 @@ class CausalSolver {
 class GraphSpec {
   +Set nodes
   +Set edges
+  +float map_sigma_m
   +load(path) GraphSpec
 }
 class CausalModel {
   +Dict~Node~ nodes
   +sample(rng, do) world
+  +with_noise(names) CausalModel
+  +condensed(evidence, keep) CausalModel
 }
 class SliceModel {
   +CausalModel model
