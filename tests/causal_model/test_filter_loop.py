@@ -17,9 +17,11 @@ from csnav.scene_graph.slice_builder import SliceBuilder
 from csnav.sim.frames import StreetIndex
 from csnav.sim.segmenters import OracleSource
 from csnav.sim.track_io import read_tracks
+from csnav.sim import setup
+from csnav.sim.rendering import render_slice
 from csnav.trajectory.config import load_scenario
 from csnav.trajectory.manifest import ManifestBundle
-from csnav.viz.slice_view import render_slice
+from tests.helpers import ShiftConverter, load_script
 from tests.scene_graph.conftest import FlatGround
 
 
@@ -31,9 +33,9 @@ def flight(tmp_path_factory):
     root = tmp_path_factory.mktemp("flight")
     params = v4._world(root, {})
     with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(setup, "Navd88ToWgs84", ShiftConverter)
         for name, out in (("simulate_flights", "tracks.parquet"), ("build_sim_manifests", "manifests.json")):
-            script = v4._script(name)
-            mp.setattr(script, "Navd88ToWgs84", v4._ShiftConverter)
+            script = load_script(name)
             assert script.main(["--params", str(params), "--output", str(root / "sim" / out)]) == 0
     stored = [s for s in read_tracks(root / "sim/tracks.parquet") if s.track == 0][:5]
     scenario = load_scenario(yaml.safe_load(params.read_text())["causal_model"]["sim"]["scenario"])

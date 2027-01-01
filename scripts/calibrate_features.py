@@ -66,11 +66,11 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.ground_truth.labels import PanopticClass  # noqa: E402
-from csnav.data.ground_truth.rasterize import GroundTruthBuilder  # noqa: E402
-from csnav.data.street_topology import StreetRules  # noqa: E402
-from csnav.segmentation.config import load_params  # noqa: E402
-from csnav.segmentation.feature_calibration import (  # noqa: E402
+from csnav.data.ground_truth.labels import PanopticClass
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.data.street_topology import StreetRules
+from csnav.segmentation.config import load_params
+from csnav.segmentation.feature_calibration import (
     CalibrationConfig,
     TileMeta,
     WidthRecordWriter,
@@ -78,7 +78,7 @@ from csnav.segmentation.feature_calibration import (  # noqa: E402
     label_width_records,
     prediction_width_records,
 )
-from csnav.segmentation.feature_errors import (  # noqa: E402
+from csnav.segmentation.feature_errors import (
     ErrorWriter,
     FeatureErrorSummary,
     IntersectionError,
@@ -86,14 +86,14 @@ from csnav.segmentation.feature_errors import (  # noqa: E402
     compare_to_reference,
     match_predictions,
 )
-from csnav.segmentation.features import (  # noqa: E402
+from csnav.segmentation.features import (
     FeatureConfig,
 )
-from csnav.segmentation.window_prediction import (  # noqa: E402
+from csnav.segmentation.window_prediction import (
     native_tile_shape,
     predict_window,
 )
-from csnav.segmentation.windows import (  # noqa: E402
+from csnav.segmentation.windows import (
     WindowGroundTruth,
     blank_uncovered,
     count_seam_breaks,
@@ -101,12 +101,12 @@ from csnav.segmentation.windows import (  # noqa: E402
     select_windows,
     stitch_tiles,
 )
-from csnav.viz.feature_map import (  # noqa: E402
+from csnav.viz.feature_map import (
     FeatureMapBuilder,
     PredictionInput,
     save_feature_map,
 )
-from csnav.viz.feature_view import write_calibration_report  # noqa: E402
+from csnav.viz.feature_view import write_calibration_report
 
 logger = logging.getLogger("calibrate_features")
 
@@ -269,9 +269,10 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
             meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
         )
         pred_frame, _ = drop_cut_intersections(pred_frame, label.transform, reference)
-        matches, on_road = match_predictions(label.instance, instance, reference, seg.eval.iou_thresh, cal_cfg.piece_min_inside)
-        shown = {r.instance_id for r in pred_frame.roads}
-        pieces = {pid: gid for pid, gid in on_road.items() if pid in shown}
+        matches, pieces = match_predictions(
+            label.instance, instance, [r.instance_id for r in reference.roads], [r.instance_id for r in pred_frame.roads],
+            seg.eval.iou_thresh, cal_cfg.piece_min_inside,
+        )  # fmt: skip
         scored.append(compare_to_reference(meta.key, meta.vintage, "pred", pred_frame, reference, label.transform, matches,
                                            pieces))  # fmt: skip
         prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores, pieces)

@@ -43,12 +43,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True, help="JSON to write")
     args = parser.parse_args(argv)
     cm = yaml.safe_load(Path(args.params).read_text(encoding="utf-8"))["causal_model"]
+    scale = json.loads((args.tables / "noise_summary.json").read_text(encoding="utf-8"))["scale"]
     area = sum(float(w["area_m2"]) for w in _lines(args.tables / "windows.csv"))
     values, counts = fit_noise(
         *(_lines(args.tables / f"{name}.csv") for name in ("roads", "rows", "junctions")), area,
         SolverConfig.from_dict(cm["solver"]).clean, Mechanisms.from_dict(cm["mechanisms"]).whole_coverage,
     )  # fmt: skip
-    out = {"scale": "native_6cm", "values": _rounded(values), "measurements": counts}
+    out = {"scale": scale, "values": _rounded(values), "measurements": counts}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(out["values"]))

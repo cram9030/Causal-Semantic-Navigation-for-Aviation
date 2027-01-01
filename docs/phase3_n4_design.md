@@ -1,10 +1,11 @@
 # N4 design: causal diagram, occlusion, traceability
 
-**Status (2026-12-24), revision 3.** Decided: §1. Built: the N4/N5 solver with occlusion as a
+**Status (2027-01-01), revision 4.** Decided: §1. Built: the N4/N5 solver with occlusion as a
 hidden state and a choice of algorithm (§4; every formula is in
-[`phase3_n4_math.md`](phase3_n4_math.md)), the tile-overlap setting and the labelling of road
-pieces (§5). The solver's mechanisms are hand-set until the calibration rerun; the integrity
-flag and the DoWhy-GCM fits are not built. Traceability is built (§6). Symbols follow the Phase 3
+[`phase3_n4_math.md`](phase3_n4_math.md)), two sets of noise values, by hand and measured (§4.5), the
+filter loop, traceability (§6), the tile-overlap setting and the labelling of road pieces (§5). It has
+flown 72 simulated slices on the trained network's own masks (§6.1). Next is N5 as a factor graph (§8,
+item 5); the integrity flag and the DoWhy-GCM fits are not built. Symbols follow the Phase 3
 plan §6.1. "The screenshot" is the V5 map of calibration block 101726_42311, current vintage;
 the test fixture `skewed_cross` is the same block.
 
@@ -274,7 +275,8 @@ occlusion states and search over sets of CSJ IDs.
 In both, position enters each probability once. (Plan §6.5-§6.6 multiplied N4's result by N5's
 fit, which used it twice.)
 
-**Steps**, in `causal_model/association.py`:
+**Steps** of `solve_slice` (`causal_model/association.py`): step 1 is `hypothesis_search.py`, steps 2 to 4
+`hypothesis_score.py`.
 1. Junctions, then roads from longest to shortest, are matched to candidates. The most
    promising `beam_width` partial sets are kept at each step.
 2. `localization.fuse` solves position for each complete set: the prior, each centerline
@@ -344,13 +346,13 @@ cannot be forgotten. A row with no recorded width counts as narrow.
 
 So the answers do not depend on this prior in these scenes; the reported occlusion does.
 
-**The states and the outcomes do not yet mean the same thing.** `outcomes` and `piece_rate`
-are still set by hand, for a partial road that is badly broken up: seen whole 10 % of the
+**The states and the outcomes do not yet mean the same thing.** In the `expert` set,
+`outcomes` and `piece_rate` are set by hand, for a partial road that is badly broken up: seen whole 10 % of the
 time, not at all 45 %. The labels call 15 to 75 % covered `partial`, which includes a street
-whose only cover is parked cars. The network may well see those whole. Until P(seen | state) is
-measured by running it on the labeled windows, the solver probably finds missing roads too
-easy to explain. With 4 hidden rows among about 470, the labels cannot supply `hidden`'s
-outcomes; those stay set by hand.
+whose only cover is parked cars. The network may well see those whole, and then
+the solver finds missing roads too easy to explain. The `measured` set has P(seen | state) from the
+labeled windows (§4.4), but there the network's own misses outweigh occlusion. With 4 hidden rows
+among about 470, the labels say little about `hidden`: its values in `measured` rest on those 4.
 
 ### 4.3 "Clean", and the setting that controls it
 
@@ -433,7 +435,7 @@ fits them. The last needs the same road labeled at two times seconds apart, whic
 **First results** (144 windows, 3.3 km2, `native_6cm`; the network trained on the 1 km dev area).
 Exploratory numbers with the solver's clean rule, not yet fits:
 
-| | Hand-set now | Measured |
+| | `expert` (by hand) | Measured |
 |---|---|---|
 | Clear road with no clean detection | 0.03 | 0.84 (90 % interval 0.80-0.88) |
 | Partly covered road with no clean detection | 0.45 | 0.74 (0.67-0.81) |
@@ -474,9 +476,9 @@ another set. To try other estimates, copy `expert` under a new name and add it t
 each value rests on. Probabilities are shares; a spread is that of the normal distribution with
 90 % of the errors in the same range.
 
-**What the comparison means today.** The simulated segmenter is nearly perfect apart from tree
-crowns, so it makes neither set's errors. The comparison shows how the values steer the solver,
-not which set is right.
+**What the comparison means today.** The masks are the network's own, so both sets meet the errors
+they describe. But half of the ground under the flight is in the training blocks (§6), while
+`measured` comes from windows that are not. §6.1 has the first results.
 
 ## 5. Why roads break at tile edges
 
@@ -524,8 +526,8 @@ Running once with `tile_overlap: 0.0` first gives the size of the tiling effect.
 tested with stand-in models only: the checkpoint and imagery are not available where it was
 written.
 
-**Fitting data.** The network's masks over a flight (`sim.flight_masks.SavedMasks`) use the same rule
-(`features.containing_instances`): with IoU ≥ 0.5 against the whole road alone, 102 of 106 test
+**Fitting data.** The network's masks over a flight (`sim.segmenters.SavedMasks`) use the same rule
+(`feature_errors.match_predictions`): with IoU ≥ 0.5 against the whole road alone, 102 of 106 test
 pieces would count as false positives.
 
 ## 6. Traceability
@@ -585,6 +587,26 @@ solving again from the page, which needs the solver in the browser or precompute
 from interventions but has no function for the density of an observation, so likelihoods
 come from our own mechanism densities and are checked against its samples.
 
+### 6.1 First results on the network's masks
+
+`out/phase3/slices/summary.json`: the dev flight, three tracks, 72 slices in chains, imagery of 2026,
+solver `joint`. The masks show 90 % of the mapped road surface (median slice), and 54.5 % of the ground
+was in the training blocks in other years.
+
+| | `expert` | `measured` |
+|---|---|---|
+| Horizontal error, predicted (median) | 3.2 m | 3.2 m |
+| Horizontal error, updated: median, 90 % | 0.99 m, 4.1 m | 1.06 m, 3.9 m |
+| Height error: predicted, updated (median) | 5.8 m, 5.4 m | 4.0 m, 4.3 m |
+| Detections given the right CSJ rows | 210 of 210 | 205 of 205 |
+| Mean P_CA | 0.94 | 0.90 |
+| NEES, horizontal (2 is honest) | 2.3 | 5.7 |
+
+- **The identities are right.** In no slice was a detection given a wrong CSJ row.
+- **Height is hardly corrected** (§8, item 7).
+- **`measured` claims too much**: errors are larger than its covariance says, by the NEES.
+- One flight over partly known ground is a smoke test, not a performance figure.
+
 ## 7. Build order (replaces step 6 of the plan's §11)
 
 | Step | Work | Status |
@@ -594,9 +616,10 @@ come from our own mechanism densities and are checked against its samples.
 | 6.2 | Split detections along CSJ rows | Done in the solver, for rows of one width |
 | 6.3 | `clean` rule, `occluded_roads` setting, hidden occlusion state | Done. Tests break roads up with `tests/sim/occluded.py` |
 | 6.4 | Mechanism fits on `out/phase3/noise/` (§4.4), V3 | Measured once (§4.4); fits wait for a network trained on more ground |
-| 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and otherwise hand-set mechanisms. Integrity flag to do |
+| 6.5 | The solver, `joint` and `two_stage` | Done, with a measured occlusion prior (§4.2) and the other noise values as sets (§4.5). Integrity flag to do |
 | 6.6 | Slice inspector and error distributions | Done (§6) |
 | 6.7 | Filter loop, noise sets | Done. Integrity to do |
+| 6.8 | The network's masks over the simulated flight, smoke test | Done (§6.1) |
 
 **Scale risk for 6.4.** The network resizes its input to 512 px. A tile is 15 m across (3 cm
 per input pixel), a dev flight frame about 210 m (41 cm). Run on whole flight frames it would
@@ -631,3 +654,7 @@ mostly measure that 14× change, so flights use tile-sized crops of the ground (
      this work.
 6. **One missed road in several frames.** A road the network misses repeatedly looks occluded in
    the carried state, because misses are taken as independent between slices.
+7. **Height. Return to this when N5 is built.** The update removes most of the horizontal error and almost
+   none of the height error (§6.1). Only road width and the spread of several measurements over the
+   frame say anything about height, and one width is good to 7 to 8 %, no better than the prediction.
+   N5's factor graph changes what is measured and links the slices, so the cause is looked into then.

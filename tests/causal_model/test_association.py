@@ -13,7 +13,7 @@ import pytest
 import yaml
 from scipy.stats import norm
 
-from csnav.causal_model.association import is_clean, solve_slice
+from csnav.causal_model.association import solve_slice
 from csnav.causal_model.config import (
     NOISE_VALUES,
     OCCLUSION_STATES,
@@ -31,6 +31,7 @@ from csnav.causal_model.localization import (
     position_enu,
     prior_belief,
 )
+from csnav.causal_model.slice_problem import is_clean
 from csnav.causal_model.streets import Factor, RowStates, StreetBelief
 from csnav.geometry.camera import Attitude
 from csnav.occlusion_labels.config import width_class
@@ -267,6 +268,9 @@ def test_joint_solution_is_the_models_posterior(pieces, junctions, streets):
         solved[key] = solved.get(key, 0.0) + h.probability
     for key, p in ids.items():
         assert solved.get(key, 0.0) == pytest.approx(p, abs=0.01), key
+        if p > 1e-6:  # one set often has nearly all the probability, so the unlikely ones are compared as ratios
+            # Partial detections and intersections together make loops, where the solver is approximate (math note §13).
+            assert math.log(solved[key] / p) == pytest.approx(0.0, abs=0.3 if pieces and junctions else 0.12), key
     row = solution.occlusion["O"]
     assert row.in_view > 0.95
     for state, p in occlusion.items():
@@ -279,14 +283,31 @@ def test_joint_solution_is_the_models_posterior(pieces, junctions, streets):
 def test_a_partial_detection_can_be_taken_out_again():
     """What one partial detection says about the IDs, against solving without it."""
     evidence = _toy_evidence(junctions=True)
-    solution = solve_slice(evidence, MECH, SolverConfig())
-    fewer = replace(evidence, observation=replace(evidence.observation, roads=evidence.observation.roads[:3]))
-    again = solve_slice(fewer, MECH, SolverConfig())
-    after = {(str(h.roads), str(h.junctions)): h.probability for h in again.hypotheses}
-    for h, p in zip(solution.hypotheses, solution.without([4])):
-        if p > 0.01:
-            assert p == pytest.approx(after[str(h.roads), str(h.junctions)], abs=0.02)
+    solution, moved = solve_slice(evidence, MECH, SolverConfig()), []
+    for taken in (3, 4):
+        fewer = replace(evidence, observation=replace(evidence.observation, roads=tuple(r for r in evidence.observation.roads if r.instance_id != taken)))
+        after = {(str(h.roads), str(h.junctions)): h.log_weight for h in solve_slice(fewer, MECH, SolverConfig()).hypotheses}
+        odds = np.log(solution.without([taken]))
+        for h, p in zip(solution.hypotheses, odds):  # log odds against the best set, which do not hide the unlikely ones
+            ids, best = (str(h.roads), str(h.junctions)), solution.best
+            if ids in after:
+                solved = after[ids] - after[str(best.roads), str(best.junctions)]
+                assert p - odds[0] == pytest.approx(solved, abs=0.05)
+                moved.append(abs(solved - h.log_weight + best.log_weight))
+    assert max(moved) > 0.5
     assert solution.without()[0] < solution.best.probability
+
+
+def test_the_answer_is_averaged_over_the_sets_of_ids():
+    solution = solve_slice(_toy_evidence(pieces=False), MECH, SolverConfig())
+    assert solution.best.probability < 0.6
+    shown = {row: sum(h.probability for h in solution.hypotheses if (row,) in h.roads.values()) for row in ROWS}
+    assert solution.match_probability() == pytest.approx({row: p for row, p in shown.items() if p})
+    only_last = [0.0] * (len(solution.hypotheses) - 1) + [1.0]
+    assert {r for r, p in solution.match_probability(only_last).items() if p} == {r for rows in solution.hypotheses[-1].roads.values() for r in rows}
+    for name, row in solution.occlusion.items():  # what the next slice starts from is what this one says of the rows in view
+        if row.in_view > 0.99:
+            np.testing.assert_allclose(solution.streets.row(name), [getattr(row, s) for s in ROW_STATES], atol=0.01)
 
 
 def test_occlusion_reaches_other_rows_through_their_intersection():
@@ -423,7 +444,7 @@ def test_occluded_roads_setting():
 
 @pytest.mark.parametrize("mode", MODES)
 def test_probabilities_and_terms_add_up(mode):
-    solution = solve_slice(_toy_evidence(), MECH, SolverConfig(mode=mode))
+    solution = solve_slice(_toy_evidence(junctions=True), MECH, SolverConfig(mode=mode))
     assert solution.mode == mode
     assert sum(h.probability for h in solution.hypotheses) == pytest.approx(1.0)
     for h in solution.hypotheses:
@@ -433,6 +454,29 @@ def test_probabilities_and_terms_add_up(mode):
     for row in solution.occlusion.values():
         assert row.clear + row.partial + row.hidden + row.absent == pytest.approx(1.0)
     assert sum(solution.row_probability(1).values()) <= 1.0 + 1e-9
+    for h in solution.hypotheses:
+        np.testing.assert_allclose(h.junction_occlusion.sum(axis=1), 1.0)
+        assert ((0.0 <= h.junction_in_view) & (h.junction_in_view <= 1.0 + 1e-9)).all()
+        assert all(h.junction_in_view[j] == 1.0 for j in h.junctions.values())
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_wrong_leg_count_speaks_against_the_intersection(mode):
+    """Everything else equal, counting 4 legs instead of 3 favors a 4-leg intersection by the ratio of the two probabilities."""
+    evidence, terms = _toy_evidence(junctions=True), {}
+    for legs in (4, 3):
+        discs = tuple(replace(q, legs=legs) if q.instance_id == 11 else q for q in evidence.observation.intersections)
+        seen = replace(evidence, observation=replace(evidence.observation, intersections=discs))
+        for h in solve_slice(seen, MECH, SolverConfig(mode=mode)).hypotheses:
+            terms.setdefault((tuple(h.roads.items()), tuple(h.junctions.items())), {})[legs] = h
+    gain, compared = math.log(MECH.legs_exact / ((1.0 - MECH.legs_exact) / 4)), set()
+    for (_, junctions), h in terms.items():
+        if len(h) == 2:
+            matched = dict(junctions).get(11)
+            expected = 0.0 if matched is None else gain if JUNCTIONS[matched][1] == 4 else -gain
+            assert h[4].log_weight - h[3].log_weight == pytest.approx(expected)
+            compared.add(expected)
+    assert gain in compared
 
 
 def test_two_stage_position_is_the_factor_graph_of_its_ids():
@@ -543,5 +587,8 @@ def test_a_noise_set_must_be_complete(tmp_path):
                         ({"use": ["b"], "a": expert}, "must name"), ({"use": [], "a": expert}, "must name")):  # fmt: skip
         with pytest.raises(ValueError, match=words):
             load_noise_sets({"mechanisms": base, "noise_sets": sets}, tmp_path)
+    for name in base:  # no shared setting falls back to the code's default either
+        with pytest.raises(ValueError, match=f"mechanisms: missing .*{name}"):
+            load_noise_sets({"mechanisms": {k: v for k, v in base.items() if k != name}, "noise_sets": {"use": ["a"], "a": expert}}, tmp_path)
     with pytest.raises(ValueError, match="belong in"):
         load_noise_sets({"mechanisms": base | {"legs_exact": 0.8}, "noise_sets": {"use": ["a"], "a": expert}}, tmp_path)

@@ -30,7 +30,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.segmentation.config import load_params
-from csnav.sim.flight_masks import FrameMasks, selected_slices
+from csnav.sim.flight_masks import FrameMasks, SliceSelection
 from csnav.sim.flight_prediction import GroundSegmenter, holdout_vintage
 from csnav.sim.frames import TileMosaic, camera_view
 from csnav.trajectory.config import load_scenario
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     ground = GroundSegmenter(model, TileMosaic(imagery, conops.tile_level, cache_tiles=512), seg.eval, seg.split,
                              float(calibration["tile_overlap"]), float(calibration["min_vote"]))  # fmt: skip
     frames = 0
-    for stored in selected_slices(root / cm["output"]["sim_dir"] / "tracks.parquet", settings):
+    for stored in SliceSelection.from_params(settings).read(root / cm["output"]["sim_dir"] / "tracks.parquet"):
         view = camera_view(conops.camera, stored.truth.state, stored.truth.attitude, stored.ground_height_m)
         masks = ground.segment(view)
         masks.save(FrameMasks.path(args.out_dir, stored), view)

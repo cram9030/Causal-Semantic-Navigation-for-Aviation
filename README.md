@@ -136,9 +136,7 @@ fewer vintages than a previous run did (a narrower `--name-contains`, a
 vintage the live catalog stopped serving, or simply killing the run before
 it reaches every vintage), the next time DVC checks out that stage's
 outputs, anything from the earlier, more complete run that this run didn't
-rewrite is removed - not merged with it. There is also, as of this writing,
-no committed `dvc.lock` entry for `fetch_imagery` in this repo (see below),
-so there is no record to recover a lost run from either. **Commit
+rewrite is removed - not merged with it. **Commit
 `dvc.lock` after any `fetch_imagery` run whose output you want to be able
 to get back to** (`git add dvc.lock && git commit`) - DVC's run-cache
 (`.dvc/cache/runs`) can sometimes substitute for this after the fact, but
@@ -151,6 +149,15 @@ fetch_imagery -+                                      fetch_lidar    visualize_t
                 +-> build_ground_truth@<vintage> -+
 fetch_streets -+-> build_manifests                +-> check_ground_truth@<vintage>
                                                     +-> visualize_ground_truth@<vintage>
+
+build_ground_truth -> make_splits -> train_segmentation -> evaluate_segmentation
+                                       -> build_noise_priors -> visualize_segmentation
+
+train_segmentation -+-> calibrate_features
+                    +-> predict_labeled_windows -> measure_noise -> fit_noise -+
+                    +-> predict_flight_masks ----------------------------------+-> solve_slices
+simulate_flights, build_sim_manifests -+---------------------------------------+
+                                       +-> visualize_slices
 ```
 
 **Disk footprint.** Three settings keep the pilot AOI from needing several
@@ -193,6 +200,8 @@ AOI's measured per-tile sizes):
 | `predict_labeled_windows` | Run the segmenter over the hand-labeled windows and save its masks. Needs a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
 | `measure_noise` | Measure those masks against CSJ geometry and the labels, for the slice model's noise values. No GPU; git tracks `out/phase3/noise/`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
 | `fit_noise` | Turn those measurements into the `measured` noise set, to compare with `expert`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.5 |
+| `predict_flight_masks` | Run the segmenter over the ground the simulated flights see. Best on a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §6 |
+| `solve_slices` | Solve the simulated slices with the causal model; writes the slice inspector. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §6 |
 | `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
 | `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 
@@ -287,10 +296,7 @@ uv run dvc remote add -d storage s3://<bucket>/csnav-dvc     # or gs://, azure:/
 (and add the matching extra - `dvc[s3]`, `dvc[gs]`, `dvc[azure]` - to
 `pyproject.toml`'s `dvc` group in place of the plain `dvc` pin.)
 
-Unimplemented past Phase 2's ground-truth builder (see
-`docs/INTEGRATION_PLAN.md` §6): once `segmentation/` lands, stages for
-Mask2Former training/checkpoints (fed by `build_ground_truth`'s output); and,
-once `eval/` lands, `dvc.yaml` `metrics:`/`plots:` entries for the Phase 4
+Not there yet (see `docs/INTEGRATION_PLAN.md` §6): once `eval/` lands, `dvc.yaml` `metrics:`/`plots:` entries for the Phase 4
 Integrity Risk / Time-to-Alert / Availability comparison, so a
 `manifest.tube_radius_m` sweep produces a directly comparable leaderboard
 across radii via `dvc exp show`.

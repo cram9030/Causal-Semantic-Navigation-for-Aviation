@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import importlib.util
 import json
 import sys
 import types
@@ -13,16 +12,9 @@ import numpy as np
 import pytest
 import yaml
 
+from tests.helpers import load_script
 from tests.segmentation.test_windows import make_grid_dataset
 
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def _load_script():
-    spec = importlib.util.spec_from_file_location("calibrate_features", ROOT / "scripts" / "calibrate_features.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
@@ -55,7 +47,7 @@ def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
 def _run(tmp: Path, params: Path, manifest: Path, *extra: str) -> dict:
     out = tmp / "out"
     args = ["--params", str(params), "--manifest", str(manifest), "--out-dir", str(out), *extra]
-    assert _load_script().main(args) == 0
+    assert load_script("calibrate_features").main(args) == 0
     return json.loads((out / "width_summary.json").read_text())
 
 

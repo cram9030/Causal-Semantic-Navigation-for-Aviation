@@ -5,8 +5,10 @@ that does it. [`phase3_n4_design.md`](phase3_n4_design.md) has the diagram and t
 [`phase3_feature_extraction_plan.md`](phase3_feature_extraction_plan.md) §6 has the original plan.
 Where they differ, this page describes the code. Change it in the same commit as the code.
 
-Code is in `src/csnav/causal_model/association.py` unless another module is named. Settings are
-under `causal_model:` in `params.yaml`: `mechanisms` (shared) and `noise_sets` (one value per set).
+Code is in `src/csnav/causal_model/`: `slice_problem.py` arranges the evidence, `hypothesis_search.py`
+proposes sets of IDs, `hypothesis_score.py` scores each, and `association.py` `solve_slice` turns the
+scores into probabilities (`solution.py`). Settings are `causal_model:` in `params.yaml`:
+`mechanisms` (shared) and `noise_sets` (one value per set).
 
 - [1. Notation](#1-notation)
 - [2. N1: prediction](#2-n1-prediction)
@@ -72,7 +74,7 @@ $`\Sigma = \mathrm{diag}(\sigma_{lat}^2, \sigma_{lat}^2, (\sigma_v/\hat h)^2)`$.
 
 ## 3. Streets and rows before the frame
 
-`causal_model/streets.py` `StreetBelief`, `Mechanisms.row_rates`, `row_given_street`, `row_later`.
+`streets.py` `StreetBelief`, `Mechanisms.row_rates`, `row_given_street`, `row_later`.
 
 **A row on its own.** With $`a`$ = `absent_rate` and $`\pi(W_k)`$ the hand-labeled rates for the
 row's width (`occlusion_prior`):
@@ -108,7 +110,7 @@ The row's prior in this slice is $`\pi_{k,t}(o) = \sum_s P(S_{g(k)}=s)\,P_t(o\mi
 
 ## 4. What a set of IDs is
 
-**Rows that look like one road** (`_runs`, `street_topology.street_runs`). CSJ rows of one street
+**Rows that look like one road** (`slice_problem.group_runs`, `street_topology.street_runs`). CSJ rows of one street
 with the same width whose ends are within 0.5 m are joined into a run, because the segmenter
 draws them as one ribbon. Row $`k`$ occupies $`[a_k, b_k]`$ along its run.
 
@@ -144,7 +146,7 @@ It applies to matches ($`K`$: the matched rows) and to pieces ($`K`$: the one ro
 
 ## 5. Position from the matched detections
 
-`causal_model/localization.py`, `_Problem.fit`, `_solve_state`. Each measurement is linear,
+`localization.py`, `SliceProblem.fit`, `hypothesis_score._locate`. Each measurement is linear,
 $`z = H\delta + \varepsilon`$. $`\mathbf n`$ is the row's normal and $`p_k`$ the foot point of the
 detection's middle on it.
 
@@ -185,7 +187,7 @@ out to 3 standard deviations, height at its mean given east and north (`belief_n
 
 ## 6. Rows: what is seen given the state
 
-`_score`. A row is in view at $`\delta_g`$ if $`V_k \ge`$ `min_visible_m`. The matches that
+`hypothesis_score._row_evidence`. A row is in view at $`\delta_g`$ if $`V_k \ge`$ `min_visible_m`. The matches that
 include it cover $`c_k`$ meters of it.
 
 | Seen of the row | When | Factor, by state $`o`$ |
@@ -229,7 +231,7 @@ M_d(\delta_g) = \frac{\Phi\big((u_{hi}-u_d)/\sigma_e\big) - \Phi\big((u_{lo}-u_d
 This is how rows affect each other. An intersection has no threshold of its own: whether its
 center can be trusted follows from the state of the rows that meet there.
 
-**State given the rows** (`_junction_model`). With probability $`\alpha`$ =
+**State given the rows** (`SliceProblem._junction_model`). With probability $`\alpha`$ =
 `junction_follows_rows` the disc is covered like one of its $`n_j`$ rows, picked at random;
 otherwise it is clear. An absent row covers it like a hidden one. Then it is raised to at least $`o^{map}_j`$, the state for the share of its
 disc that other discs cover *on the map* (`state_cutoffs`: 15 % makes it partial, 75 % hidden):
@@ -244,7 +246,7 @@ A row that is not a candidate takes part with the prior for an unknown width.
 set's `junction_outcomes`. The outcome decides how well the center is measured (§5). A detection
 whose disc is cut by the frame edge was seen in part; for the others both are possible and both
 are solved. Each combination over the matched intersections is a **variant** with its own
-position (`_variants`; up to 8 are kept, dropping those $`e^{7}`$ times less likely than the best).
+position (`hypothesis_score._variants`; up to 8 are kept, dropping those $`e^{7}`$ times less likely than the best).
 
 Together these are linear in the rows' states:
 
@@ -351,7 +353,7 @@ intersection's own message, times $`P(x_j\mid O_j)`$, normalized.
 
 ## 11. Searching the sets of IDs
 
-`_search`. Scoring every set is not possible, so a beam search proposes `beam_width` partial sets
+`hypothesis_search.search`. Scoring every set is not possible, so a beam search proposes `beam_width` partial sets
 and `max_hypotheses` complete ones, which §5-§9 then score in full.
 
 1. **Gate.** A match is considered if its offset and its bearing error are within
@@ -380,6 +382,9 @@ of meters wide.
 ## 13. Approximations
 
 - **Flat ground, known attitude.**
+- **Height is barely corrected.** Width is the only measurement that says much about height, and its noise
+  (7 to 8 %) is larger than the prior's 6 % on the dev flight. With the network's masks the height error stays near the
+  prediction's (design note §8, item 7).
 - **No loops** (§9). The solution is exact as long as the streets, rows, intersections and pieces form
   no loop. A city block with all four intersections in view is one. A brute-force sum over positions,
   the states of rows and streets, and piece origins agrees within 0.01 on the IDs and 0.02

@@ -10,34 +10,37 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from csnav.data.ground_truth.labels import PanopticClass
-from csnav.segmentation.features import containing_instances, match_instances
-from csnav.sim.frames import CameraFrameLabel, CameraView
-from csnav.sim.segmenters import Segmentation
+from csnav.sim.frames import CameraView
 from csnav.sim.track_io import StoredSlice, read_tracks
 
 
-def selected_slices(tracks: str | Path, settings: Mapping[str, Any]) -> Iterator[StoredSlice]:
-    """The slices ``causal_model.solve_slices`` selects, streamed from a tracks file in file order.
+@dataclass(frozen=True)
+class SliceSelection:
+    """Which slices of a tracks file to use: every ``every_n_slices``-th one of ``tracks``, at most ``max_slices``."""
 
-    Uses ``tracks``, ``every_n_slices`` and ``max_slices`` of ``settings``;
-    reading stops at the last one.
-    """
-    wanted, every = {int(t) for t in settings.get("tracks", [0])}, max(1, int(settings.get("every_n_slices", 1)))
-    left = int(settings.get("max_slices", 60))
-    if left < 1:
-        return
-    for stored in read_tracks(tracks):
-        if stored.track in wanted and stored.truth.index % every == 0:
-            yield stored
-            left -= 1
-            if not left:
-                return
+    tracks: tuple[int, ...]
+    every_n_slices: int
+    max_slices: int
+
+    def __post_init__(self) -> None:
+        if not self.tracks or self.every_n_slices < 1 or self.max_slices < 1:
+            raise ValueError(f"need at least one track, every_n_slices >= 1 and max_slices >= 1, got {self}")
+
+    @classmethod
+    def from_params(cls, block: Mapping[str, Any]) -> SliceSelection:
+        """From a ``params.yaml`` block that selects slices; its other keys are ignored."""
+        return cls(tuple(block["tracks"]), block["every_n_slices"], block["max_slices"])
+
+    def read(self, tracks: str | Path) -> Iterator[StoredSlice]:
+        """The selected slices, streamed from a tracks file in file order. Reading stops at the last one."""
+        wanted = (s for s in read_tracks(tracks) if s.track in self.tracks and s.truth.index % self.every_n_slices == 0)
+        return islice(wanted, self.max_slices)
 
 
 def _taken_from(view: CameraView) -> np.ndarray:
@@ -85,35 +88,6 @@ class FrameMasks:
             taken = _taken_from(view)
             if raw["view"].shape != taken.shape or not np.allclose(raw["view"], taken, rtol=0.0, atol=1e-7):
                 raise ValueError(f"{path} was made for another flight or camera: run `uv run dvc repro predict_flight_masks`")
-            scores = dict(zip(raw["score_ids"].tolist(), raw["scores"].tolist()))
+            scores = dict(zip(raw["score_ids"].tolist(), raw["scores"].tolist(), strict=True))
             covered, trained = raw["shares"].tolist()
             return cls(raw["semantic"], raw["instance"], scores, covered, trained)
-
-
-@dataclass
-class SavedMasks:
-    """The network's saved masks of one slice, as a `csnav.sim.segmenters.SegmentationSource`.
-
-    A predicted road's true identity is the instance it matches
-    (`match_instances` at ``iou_thresh``), else the true road that holds at
-    least ``piece_min_inside`` of its pixels (a piece of a partly covered
-    road), else 0: a false positive.
-    """
-
-    masks: FrameMasks
-    iou_thresh: float = 0.5
-    piece_min_inside: float | None = 0.5
-    name: str = "mask2former"
-
-    def segment(self, label: CameraFrameLabel, image: np.ndarray | None = None) -> Segmentation:
-        """The saved masks, with each instance's identity in ``label``."""
-        semantic, instance = self.masks.semantic.astype(np.uint32), self.masks.instance.astype(np.uint32)
-        truth = dict.fromkeys(self.masks.scores, 0)
-        if self.piece_min_inside is not None:
-            road = int(PanopticClass.ROAD)
-            true_roads = {s.instance_id for s in label.segments if s.class_id == road}
-            roads = set(np.unique(instance[semantic == road]).tolist())
-            inside = containing_instances(label.instance, instance, self.piece_min_inside)
-            truth.update({p: g for p, (g, _) in inside.items() if p in roads and g in true_roads})
-        truth.update({p: g for p, (g, _) in match_instances(label.instance, instance, max(self.iou_thresh, 0.5)).items()})
-        return Segmentation(semantic, instance, dict(self.masks.scores), truth, self.name)

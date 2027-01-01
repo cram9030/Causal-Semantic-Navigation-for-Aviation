@@ -16,10 +16,10 @@ from csnav.data.ground_truth.labels import PanopticClass
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.segmentation.config import EvalConfig, SplitConfig, load_params
 from csnav.segmentation.splits import block_split, canonical_cell, cell_bounds
-from csnav.sim.flight_masks import FrameMasks, SavedMasks
+from csnav.sim.flight_masks import FrameMasks
 from csnav.sim.flight_prediction import GroundSegmenter, holdout_vintage, trained_share
 from csnav.sim.frames import StreetIndex, TileMosaic, render_label_frame
-from csnav.sim.segmenters import OracleSource
+from csnav.sim.segmenters import OracleSource, SavedMasks
 from csnav.trajectory.coverage import TileRef
 from tests.scripts.test_visualize_slices import ROOT
 from tests.sim.occluded import OccludedSource

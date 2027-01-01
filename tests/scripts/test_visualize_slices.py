@@ -3,38 +3,19 @@
 from __future__ import annotations
 
 import csv
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 import yaml
 
+from csnav.sim import setup
 from csnav.sim.streets import GridSpec, synthetic_streets
 from csnav.trajectory.manifest import ManifestBundle
+from tests.helpers import ROOT, ShiftConverter, load_script
 
-ROOT = Path(__file__).resolve().parents[2]
 SCENARIO = ROOT / "configs" / "scenarios" / "san_jose_dev_block.yaml"
 BBOX = (-121.9, 37.33, -121.88, 37.347)
-
-
-def _script(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-class _ShiftConverter:
-    """Stands in for Navd88ToWgs84 (no GEOID18 grid needed): ellipsoidal = NAVD88 - 33 m."""
-
-    target_name = "test ellipsoid"
-
-    def __init__(self, config=None):
-        self.config = config
-
-    def ellipsoidal_height(self, lon, lat, h):
-        return h - 33.0
 
 
 def _world(tmp_path: Path, view: dict) -> Path:
@@ -54,7 +35,7 @@ def _world(tmp_path: Path, view: dict) -> Path:
         "causal_model": {
             "sim": {"scenario": str(SCENARIO), "seed": 3, "n_tracks": 2, "dt_s": 2.0, "tube_radius_m": None,
                     "wander": {"cross_track_sigma_m": 10.0}},
-            "slice_view": view,
+            "slice_view": yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))["causal_model"]["slice_view"] | {"imagery_dir": None} | view,
             "calibration": {"min_width_samples": 5},
             "output": {"sim_dir": "sim", "features_dir": "out"},
         },
@@ -68,8 +49,8 @@ def run(tmp_path, monkeypatch):
     def go(view: dict):
         params = _world(tmp_path, view)
         for name in ("simulate_flights", "build_sim_manifests", "visualize_slices"):
-            module = _script(name)
-            monkeypatch.setattr(module, "Navd88ToWgs84", _ShiftConverter)
+            module = load_script(name)
+            monkeypatch.setattr(setup, "Navd88ToWgs84", ShiftConverter)
             argv = ["--params", str(params)]
             if name == "simulate_flights":
                 argv += ["--output", str(tmp_path / "sim" / "tracks.parquet")]
@@ -159,6 +140,6 @@ def test_whole_junctions_show_the_manifest_leg_count(run):
 
 def test_unknown_view_keys_are_rejected(tmp_path, monkeypatch):
     params = _world(tmp_path, {"slices": 3})
-    module = _script("visualize_slices")
+    module = load_script("visualize_slices")
     with pytest.raises(ValueError, match="slice_view"):
         module.main(["--params", str(params), "--map", str(tmp_path / "x.html")])

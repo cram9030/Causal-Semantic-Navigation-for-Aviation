@@ -33,7 +33,7 @@ from shapely.geometry import LineString
 
 from csnav.geometry.centerline_match import line_error, line_middle, rows_under
 from csnav.geometry.local_frame import LocalFrame
-from csnav.geometry.polyline import bearing_deg, line_foot
+from csnav.geometry.polyline import axial_difference_deg, bearing_deg, line_foot
 from csnav.geometry.raster import equal_area_scale_m, pixels_to_enu
 from csnav.geometry.shapes import line_parts
 from csnav.segmentation.features import (
@@ -159,8 +159,8 @@ class RowSighting:
     covered_m: float = 0.0
 
 
-def _angle_between(a: float, b: float, period: float) -> float:
-    return abs((a - b + period / 2) % period - period / 2)
+def _compass_difference_deg(a: float, b: float) -> float:
+    return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
 def _line_enu(obs: RoadObservation, transform: Affine, frame: LocalFrame) -> np.ndarray:
@@ -175,7 +175,7 @@ def _road_measures(obs: RoadObservation, true: ReferenceRoad, transform: Affine,
     angles = []
     for a, b in zip(line[:-1], line[1:]):
         t = true.tangent_at((a + b) / 2)
-        angles.append(_angle_between(bearing_deg(b - a), bearing_deg(t), 180.0))
+        angles.append(axial_difference_deg(bearing_deg(b - a), bearing_deg(t)))
     at_middle = line_error(line, [np.array(p) for p in line_parts(true.centerline)])
     reach = LineString(line).buffer(true.width_m / 2)
     clear = true.measurable.length
@@ -223,7 +223,7 @@ def _junction_measures(obs: IntersectionObservation, true: ReferenceIntersection
     if obs.leg_directions_px and true.leg_bearings_deg:
         tips = pixels_to_enu([centre + 50.0 * np.array(d) for d in obs.leg_directions_px], transform, frame)
         got = [bearing_deg((e - east, n - north)) for e, n in tips]
-        worst = max(min(_angle_between(g, b, 360.0) for g in got) for b in true.leg_bearings_deg)
+        worst = max(min(_compass_difference_deg(g, b) for g in got) for b in true.leg_bearings_deg)
     return {
         "legs": obs.legs,
         "true_legs": true.legs,
@@ -236,19 +236,19 @@ def _junction_measures(obs: IntersectionObservation, true: ReferenceIntersection
 
 
 def match_predictions(
-    gt_instance: np.ndarray, pred_instance: np.ndarray, reference: WindowReference, iou_thresh: float,
-    piece_min_inside: float | None,
+    gt_instance: np.ndarray, pred_instance: np.ndarray, true_roads: Iterable[int], pred_roads: Iterable[int],
+    iou_thresh: float, piece_min_inside: float | None,
 ) -> tuple[dict[int, int], dict[int, int]]:  # fmt: skip
     """``(matches, pieces)`` for `compare_to_reference`: predicted id -> the true instance it shows, or lies on.
 
-    ``piece_min_inside`` ``None`` calls no prediction a piece.
+    Only a prediction in ``pred_roads`` can be a piece, and only of an instance in ``true_roads``. ``piece_min_inside`` ``None`` calls no prediction a piece.
     """
     matches = {pid: gid for pid, (gid, _) in match_instances(gt_instance, pred_instance, iou_thresh).items()}
     if piece_min_inside is None:
         return matches, {}
-    roads = {r.instance_id for r in reference.roads}
+    whole, parts = set(true_roads), set(pred_roads) - set(matches)
     inside = containing_instances(gt_instance, pred_instance, piece_min_inside)
-    return matches, {pid: gid for pid, (gid, _) in inside.items() if pid not in matches and gid in roads}
+    return matches, {pid: gid for pid, (gid, _) in inside.items() if pid in parts and gid in whole}
 
 
 def row_sightings(

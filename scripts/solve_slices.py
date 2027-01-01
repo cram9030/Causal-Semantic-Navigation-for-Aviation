@@ -32,59 +32,39 @@ import argparse
 import csv
 import json
 import logging
+import os
 import sys
-from collections.abc import Callable, Mapping
-from dataclasses import fields, replace
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
+from typing import IO, Any
 
 import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.causal_model.config import SolverConfig, load_noise_sets
+from csnav.causal_model.config import SOLVER_MODES, SolverConfig, load_noise_sets
 from csnav.causal_model.filter_loop import FilterLoop, FilterStep, Frame, PosteriorState
 from csnav.causal_model.trace import trace_slice
-from csnav.data.arcgis.streets import segments_from_geojson
-from csnav.data.ground_truth.labels import PanopticClass
-from csnav.data.ground_truth.rasterize import GroundTruthBuilder
-from csnav.data.lidar import DemRaster
-from csnav.data.street_topology import StreetRules
-from csnav.geometry.centerline_match import rows_under
-from csnav.geometry.vertical import (
-    Navd88ToWgs84,
-    OrthometricGround,
-    VerticalDatumConfig,
-)
-from csnav.scene_graph.slice_builder import SliceBuilder
-from csnav.segmentation.features import FeatureConfig
-from csnav.sim.flight_masks import FrameMasks, SavedMasks, selected_slices
-from csnav.sim.frames import CameraView, StreetIndex, TileMosaic, camera_view
-from csnav.sim.segmenters import NoisyOracleSource, OracleSource, SegmentationSource
+from csnav.sim.rendering import RenderedSlice, render_slice
+from csnav.sim.segmenters import SavedMasks, SegmentationSource
+from csnav.sim.slice_inputs import SliceInputs, SliceSettings
 from csnav.sim.slice_scoring import (
     SliceScore,
     as_row,
+    road_outside_mask,
     rows_right,
     score_prediction,
     score_solution,
     summarize,
+    true_position_enu,
+    true_rows,
 )
 from csnav.sim.track_io import StoredSlice
-from csnav.trajectory.config import load_scenario
-from csnav.trajectory.manifest import ManifestBundle
 from csnav.viz.slice_inspector import RunView, SliceInspector, frame_rgb
-from csnav.viz.slice_view import (
-    RenderedSlice,
-    SliceReview,
-    render_slice,
-    review_evidence,
-)
 
 logger = logging.getLogger("solve_slices")
-
-KEYS = {"tracks", "every_n_slices", "max_slices", "segmenter", "seed", "compare_modes", "chain", "imagery_dir", "image_px"}
-MODES = ("joint", "two_stage")
-
 
 #: What the page says about each segmentation source.
 SOURCES = {
@@ -94,95 +74,74 @@ SOURCES = {
 }
 
 
-def _segmenter(settings: Mapping, raw: dict, root: Path) -> Callable[[StoredSlice, CameraView], SegmentationSource]:
-    """What gives each slice its masks: the network's saved ones, or a synthetic source."""
-    name, cm, seg = settings.get("segmenter", "mask2former"), raw["causal_model"], raw["segmentation"]
-    if name == "mask2former":
-        directory = root / cm["output"]["flight_masks_dir"]
-        iou, inside = float(seg["eval"]["iou_thresh"]), cm["calibration"]["piece_min_inside"]
-        return lambda stored, view: SavedMasks(FrameMasks.load(FrameMasks.path(directory, stored), view), iou, inside)
-    if name == "oracle":
-        source: SegmentationSource = OracleSource()
-    elif name == "noisy_oracle":
-        from csnav.segmentation.noise_priors import NoisePriors
+@dataclass(frozen=True)
+class SolveSettings(SliceSettings):
+    """``causal_model.solve_slices``. ``chain``: each slice starts from the previous one's answer."""
 
-        priors = NoisePriors.load(root / seg["output"]["priors"])
-        source = NoisyOracleSource.from_noise_priors(priors, seed=int(settings.get("seed", 0)))
-    else:
-        raise ValueError(f"unknown causal_model.solve_slices.segmenter {name!r} ({', '.join(SOURCES)})")
-    return lambda stored, view: source
+    chain: bool
+    compare_modes: bool
 
 
-def true_rows(review: SliceReview) -> dict[int, dict[str, float]]:
-    """Detection id -> meters of each CSJ row truly under it (empty for a false positive)."""
-    segments = {s.instance_id: s for s in review.label.segments}
-    parts = {
-        k.segment_id: [review.truth_pose.from_wgs84(np.asarray(p, dtype=float)) for p in k.landmark.parts]
-        for k in review.evidence.candidates.roads
-    }
-    out: dict[int, dict[str, float]] = {}
-    for road in review.through_truth.roads:
-        truth = segments.get(review.segmentation.true_instance.get(road.instance_id, 0))
-        ids = () if truth is None else truth.segment_ids or ((truth.segment_id,) if truth.segment_id else ())
-        rows = {i: parts[i] for i in ids if i in parts}
-        out[road.instance_id] = rows_under(road.polyline_enu, rows) if rows and road.has_centerline else {}
-    return out
+@dataclass
+class Shown:
+    """What the masks showed over the whole run: one value per slice, as shares of a frame or its ground."""
 
+    road_outside: list[float] = field(default_factory=list)
+    trained: list[float] = field(default_factory=list)
 
-def road_outside_mask(rendered: RenderedSlice) -> tuple[dict[str, float], float | None]:
-    """Share of the mapped road surface the masks do not show as road: per CSJ row, and over the whole frame.
-
-    One value per labelled road, given to each of its rows; ``None`` without a mapped road in the frame. It says
-    what the network missed, for whatever reason: cover, shade, its own error or a wrong map.
-    """
-    road, rows, shown, total = int(PanopticClass.ROAD), {}, 0, 0
-    for s in rendered.label.segments:
-        surface = rendered.label.instance == s.instance_id
-        size = int(surface.sum())
-        if s.class_id != road or not size:
-            continue
-        seen = int((rendered.segmentation.semantic[surface] == road).sum())
-        rows.update(dict.fromkeys(s.segment_ids or (s.segment_id,), 1.0 - seen / size))
-        shown, total = shown + seen, total + size
-    return rows, 1.0 - shown / total if total else None
+    def add(self, source: SegmentationSource, frame_missing: float | None) -> str:
+        """Takes in one slice and says it in words for the page."""
+        facts = []
+        if frame_missing is not None:
+            self.road_outside.append(frame_missing)
+            facts.append(f"The masks show {1 - frame_missing:.0%} of the mapped road surface.")
+        if isinstance(source, SavedMasks):
+            masks = source.masks
+            self.trained.append(masks.trained_share)
+            facts.append(f"{masks.trained_share:.0%} of this ground was in the training blocks, in other years' imagery.")
+            if masks.covered_share < 0.995:
+                facts.append(f"Only {masks.covered_share:.0%} of the frame has imagery.")
+        return " ".join(facts)
 
 
 def run_view(name: str, stored: StoredSlice, rendered: RenderedSlice, step: FilterStep, loop: FilterLoop) -> RunView:
     """One run's solved slice, scored against the truth."""
-    truth, evidence = stored.truth, step.evidence
-    review = review_evidence(stored, rendered, evidence, loop.builder.manifest_for(loop.manifests, evidence.prediction))
-    truth_enu = np.array([-review.delta_enu[0], -review.delta_enu[1], truth.state.height])
-    heading, rows = loop.trajectory.heading_at(truth.arc_length_m), true_rows(review)
-    at = (stored.track, truth.index, name)
+    evidence, solution = step.evidence, step.solution
+    truth_enu, rows = true_position_enu(stored, evidence.pose), true_rows(stored, rendered, evidence)
+    heading, at = loop.trajectory.heading_at(stored.truth.arc_length_m), (stored.track, stored.truth.index, name)
     return RunView(
         evidence, trace_slice(step, loop.mechanisms, loop.config),
-        step.solution.state,
+        solution.state,
         {"prediction": score_prediction(evidence, truth_enu, heading, *at),
-         "updated": score_solution(step.solution, evidence, truth_enu, heading, rows, *at)},
-        truth_enu, rows, {d: rows_right(r, rows[d]) for d, r in step.solution.best.roads.items()},
+         "updated": score_solution(solution, evidence, truth_enu, heading, rows, *at)},
+        truth_enu, rows, {d: rows_right(r, rows[d]) for d, r in solution.best.roads.items()},
     )  # fmt: skip
 
 
-class _Errors:
-    """The ``--errors`` CSV, written as slices are solved."""
+def solve(
+    inputs: SliceInputs, settings: SolveSettings, runs: Mapping[str, FilterLoop]
+) -> Iterator[tuple[StoredSlice, SegmentationSource, RenderedSlice, dict[str, RunView]]]:
+    """Every selected slice, rendered once and solved by every run."""
+    masks, mosaic = inputs.mask_source(settings), inputs.mosaic(settings)
+    previous: dict[tuple[int, str], PosteriorState] = {}
+    for stored in settings.selection.read(inputs.tracks_path):
+        truth, source = stored.truth, masks(stored)
+        rendered = render_slice(stored, inputs.streets, source, inputs.builder.camera, inputs.labels, mosaic)
+        frame, views = Frame(truth.time_s, truth.attitude, rendered.segmentation), {}
+        for name, loop in runs.items():
+            before = previous.get((stored.track, name)) if settings.chain else None
+            prediction = truth.prediction if before is None else loop.predict(before, truth.time_s)
+            step = loop.step(prediction, frame, before)
+            previous[stored.track, name] = step.posterior
+            views[name] = run_view(name, stored, rendered, step, loop)
+        yield stored, source, rendered, views
 
-    def __init__(self, path: str | None) -> None:
-        self.scores: list[SliceScore] = []
-        self._fh = None
-        if path:
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            self._fh = Path(path).open("w", newline="", encoding="utf-8")
-            self._csv = csv.DictWriter(self._fh, [f.name for f in fields(SliceScore)])
-            self._csv.writeheader()
 
-    def add(self, scores: list[SliceScore]) -> None:
-        self.scores += scores
-        if self._fh:
-            self._csv.writerows(as_row(s) for s in scores)
-
-    def close(self) -> None:
-        if self._fh:
-            self._fh.close()
+def _open(path: str | None) -> IO[str]:
+    """``path`` for writing, its folder made; without one, a file that keeps nothing."""
+    target = Path(path or os.devnull)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target.open("w", newline="", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -196,96 +155,48 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
     params_path = Path(args.params)
-    root = params_path.parent
-    raw = yaml.safe_load(params_path.read_text(encoding="utf-8"))
-    cm = raw["causal_model"]
-    settings: Mapping = cm["solve_slices"]
-    unknown = set(settings) - KEYS
-    if unknown:
-        raise ValueError(f"unknown causal_model.solve_slices keys: {sorted(unknown)}")
-    config, noise_sets = SolverConfig.from_dict(cm["solver"]), load_noise_sets(cm, root)
-    modes = [config.mode, *(m for m in MODES if m != config.mode and settings.get("compare_modes", False))]
-    chain = bool(settings.get("chain", True))
-    sim = cm["sim"]
-    scenario = load_scenario(root / sim["scenario"])
-    if sim.get("tube_radius_m") is not None:
-        scenario = scenario.with_tube_radius(float(sim["tube_radius_m"]))
-    sim_dir = root / cm["output"]["sim_dir"]
-    bundle = ManifestBundle.load(sim_dir / "manifests.json")
-    converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
-    ground = OrthometricGround(DemRaster.open(root / raw["lidar"]["output"]).orthometric_height_m, converter)
-    builder = SliceBuilder(
-        scenario.conops, ground, FeatureConfig.from_dict(cm.get("features")), StreetRules.from_params(raw["ground_truth"])
-    )
-    streets = StreetIndex(segments_from_geojson(json.loads((root / raw["streets"]["output"]).read_text(encoding="utf-8"))))
-    labels = GroundTruthBuilder(**StreetRules.from_params(raw["ground_truth"]).builder_kwargs())
-    source_name, segmenter = str(settings.get("segmenter", "mask2former")), _segmenter(settings, raw, root)
-    mosaic, imagery = None, settings.get("imagery_dir")
-    if imagery and (root / imagery).is_dir() and scenario.conops.tile_level is not None:
-        mosaic = TileMosaic(root / imagery, scenario.conops.tile_level)
-    elif imagery:
-        logger.warning("no imagery at %s (or no conops.tile_level): frames show the mask only", imagery)
+    raw: dict[str, Any] = yaml.safe_load(params_path.read_text(encoding="utf-8"))
+    cm, inputs = raw["causal_model"], SliceInputs.from_params(raw, params_path.parent)
+    settings = SolveSettings.from_params(raw, "solve_slices")
+    config, noise_sets = SolverConfig.from_dict(cm["solver"]), load_noise_sets(cm, params_path.parent)
+    modes = [config.mode, *(m for m in SOLVER_MODES if m != config.mode and settings.compare_modes)]
+    route = inputs.scenario.trajectory_set.primary
     runs = {
-        f"{noise}/{mode}": FilterLoop(builder, bundle, scenario.trajectory_set.primary, mechanisms, replace(config, mode=mode))
+        f"{noise}/{mode}": FilterLoop(inputs.builder, inputs.manifests, route, mechanisms, replace(config, mode=mode))
         for mode in modes for noise, mechanisms in noise_sets.items()
     }  # fmt: skip
 
-    start = ("Each slice starts from the previous slice's answer." if chain
+    start = ("Each slice starts from the previous slice's answer." if settings.chain
              else "Each slice is solved on its own, from the simulator's stored prediction.")  # fmt: skip
     page = SliceInspector(
-        f"Slice inspector: {scenario.id}", noise_sets,
-        (f"Simulated flight. {SOURCES[source_name].format(imagery=Path(imagery or '').name)}",
+        f"Slice inspector: {inputs.scenario.id}", noise_sets,
+        (f"Simulated flight. {SOURCES[settings.segmenter].format(imagery=Path(settings.imagery_dir or '').name)}",
          f"{start} Noise values: {', '.join(noise_sets)}."),
-        int(settings.get("image_px", 640)), chain,
+        settings.image_px, settings.chain,
     )  # fmt: skip
-    errors, outside, trained = _Errors(args.errors), [], []
-    previous: dict[tuple[int, str], PosteriorState] = {}
-    traces = None
-    if args.traces:
-        Path(args.traces).parent.mkdir(parents=True, exist_ok=True)
-        traces = Path(args.traces).open("w", encoding="utf-8")
-    try:
-        for stored in selected_slices(sim_dir / "tracks.parquet", settings):
-            truth = stored.truth
-            source = segmenter(stored, camera_view(builder.camera, truth.state, truth.attitude, stored.ground_height_m))
-            rendered = render_slice(stored, streets, source, builder.camera, labels, mosaic)
-            frame, views = Frame(truth.time_s, truth.attitude, rendered.segmentation), {}
-            for name, loop in runs.items():
-                before = previous.get((stored.track, name)) if chain else None
-                prediction = truth.prediction if before is None else loop.predict(before, truth.time_s)
-                step = loop.step(prediction, frame, before)
-                previous[stored.track, name] = step.posterior
-                views[name] = view = run_view(name, stored, rendered, step, loop)
-                errors.add(list(view.scores.values()))
-                if traces:
-                    traces.write(json.dumps({"track": stored.track, "index": truth.index, "run": name, **view.trace}) + "\n")
+    scores: list[SliceScore] = []
+    shown = Shown()
+    with _open(args.errors) as errors, _open(args.traces) as traces:
+        rows = csv.DictWriter(errors, [f.name for f in fields(SliceScore)])
+        rows.writeheader()
+        for stored, source, rendered, views in solve(inputs, settings, runs):
+            track, index = stored.track, stored.truth.index
+            for name, view in views.items():
+                scores += view.scores.values()
+                rows.writerows(as_row(s) for s in view.scores.values())
+                traces.write(json.dumps({"track": track, "index": index, "run": name, **view.trace}) + "\n")
             missing, frame_missing = road_outside_mask(rendered)
-            facts = [] if frame_missing is None else [f"The masks show {1 - frame_missing:.0%} of the mapped road surface."]
-            if frame_missing is not None:
-                outside.append(frame_missing)
-            if isinstance(source, SavedMasks):
-                trained.append(source.masks.trained_share)
-                facts.append(f"{source.masks.trained_share:.0%} of this ground was in the training blocks, in other years' imagery.")
-                if source.masks.covered_share < 0.995:
-                    facts.append(f"Only {source.masks.covered_share:.0%} of the frame has imagery.")
-            page.add(
-                stored.track, truth.index,
-                frame_rgb(rendered.image, rendered.segmentation.semantic, int(PanopticClass.ROAD), int(PanopticClass.INTERSECTION)),
-                views, missing, " ".join(facts),
-            )  # fmt: skip
-            logger.info("track %d slice %d: %s", stored.track, truth.index,
+            image = frame_rgb(rendered.image, rendered.segmentation.semantic)
+            page.add(track, index, image, views, missing, shown.add(source, frame_missing))
+            logger.info("track %d slice %d: %s", track, index,
                         ", ".join(f"{name} {v.scores['updated'].horizontal_m:.2f} m" for name, v in views.items()))  # fmt: skip
-    finally:
-        errors.close()
-        if traces:
-            traces.close()
     if not page.slices:
         raise ValueError("causal_model.solve_slices selects no slice")
     logger.info("wrote %s", page.save(args.page))
-    summary = {"segmenter": source_name, "tube_radius_m": scenario.conops.tube_radius, "chain": chain,
-               "road_outside_mask_median": round(float(np.median(outside)), 3) if outside else None,
-               "trained_ground_share_mean": round(float(np.mean(trained)), 3) if trained else None,
-               "runs": summarize(errors.scores)}  # fmt: skip
+    summary = {"segmenter": settings.segmenter, "tube_radius_m": inputs.scenario.conops.tube_radius, "chain": settings.chain,
+               "road_outside_mask_median": round(float(np.median(shown.road_outside)), 3) if shown.road_outside else None,
+               "trained_ground_share_mean": round(float(np.mean(shown.trained)), 3) if shown.trained else None,
+               "runs": summarize(scores)}  # fmt: skip
     if args.summary:
         Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         Path(args.summary).write_text(json.dumps(summary, indent=2), encoding="utf-8")

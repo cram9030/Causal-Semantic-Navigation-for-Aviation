@@ -4,14 +4,14 @@
 **AOI:** City of San José, CA (pilot case study; NAIP/OSMnx retained as the generalization path beyond San Jose)
 **Coordinate system:** WGS84 (EPSG:4326) for all storage/interop; local ENU tangent-plane frame for metric geometry (see §2)
 
-**Status (2026-12-19)**
+**Status (2027-01-01)**
 
 | Phase | Status |
 |---|---|
 | 0 Data plumbing | Done |
 | 1 Trajectories and manifests | Done |
 | 2 Segmentation baseline | Done at native tile scale. Altitude/GSD strata and historic streets are open (§8) |
-| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`. Not started: the DoWhy-GCM fits and the integrity flag |
+| 3 Slice-local SCM | **In progress.** Done: camera projection, simulation, N1 Predict, N2 Possible roads, N3 Features (both stages) and the expected candidate features; the N4/N5 solver with hidden occlusion; the filter loop; named noise sets, `expert` (hand-set) and `measured`; a smoke test over 72 simulated slices on the trained network's masks (`docs/phase3_n4_design.md` §6.1). Next: N5 as a factor graph. Not started: the DoWhy-GCM fits and the integrity flag |
 | 4 Integrity metric and SLAM baseline | Not started |
 | 5 Failure-mode injection | Not started |
 
@@ -150,9 +150,9 @@ These manifests are consumed both by the ground-truth builder (to scope which im
   block split; priors are fitted on hold-out-vintage x spatial-test tiles.)
 
 **Phase 3 — Slice-local SCM** *(in progress)*
-- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`); a tool for hand-labeling how often roads are occluded (`csnav.occlusion_labels`, `docs/occlusion_labeling.md`)
-- *Next:* encode the per-slice DAG (§3.4) in DoWhy-GCM and fit N4's mechanisms
-- *Then:* N5 localization and integrity; the filter loop that chains slices via `x(t-1) → x(t)`
+- *Done:* camera projection, N1 Predict, N3 Stage A (image-frame features) with its calibration against CSJ geometry, simulated tracks and camera frames, N3 Stage B (metric features through the predicted state), the expected candidate features, and the N2 lookup with the tube-dilated footprint (`SliceBuilder`); a tool for hand-labeling how often roads are occluded (`csnav.occlusion_labels`, `docs/occlusion_labeling.md`); the noise measured on those windows; N4 with hidden occlusion and streets; a one-slice stand-in for N5; the filter loop that chains slices via `x(t-1) → x(t)`; the slice inspector; the trained network's masks over a simulated flight
+- *Next:* N5 as a factor graph over the chain of slices, then why height is hardly corrected, and integrity
+- *Then:* the DoWhy-GCM fits of N4's mechanisms, once the network is trained on more ground (`docs/phase3_n4_design.md` §4.4)
 
 **Phase 4 — Integrity metric + SLAM baseline comparison** *(not started)*
 - Derive a continuous integrity risk from N5's association probability, protection level and residuals at each slice
@@ -208,7 +208,17 @@ src/csnav/
 │   ├── project.py             # the above, set up from params.yaml; what changed under a label
 │   ├── summary.py             # rates per vintage and pooled, precision, agreement (stage summarize_occlusion)
 │   └── server.py              # the labeling page's local JSON API (page: viz/occlusion_labeler.py)
-├── sim/                       # offline only: true tracks, camera frames, segmentation sources, scoring of solved slices
+├── sim/                       # offline only
+│   ├── setup.py               # the simulation's scenario and ground, from params.yaml
+│   ├── tracks.py, track_io.py # true tracks with N1's prediction per slice, and their Parquet file
+│   ├── streets.py             # a synthetic street grid for tests
+│   ├── frames.py              # a camera frame: true label and imagery
+│   ├── segmenters.py          # where a frame's masks come from: the network's files, or the true label
+│   ├── flight_prediction.py   # the network over the ground a flight sees, each piece once
+│   ├── flight_masks.py        # its masks per frame and their files; which slices are selected
+│   ├── rendering.py           # one stored slice as the camera saw it, segmented
+│   ├── slice_inputs.py        # what the slice scripts share: settings, streets, manifests, masks
+│   └── slice_scoring.py       # solved slices against the truth
 ├── scene_graph/
 │   ├── predict.py             # N1
 │   ├── slice_pose.py          # x̂_t's camera geometry in the slice frame (anchored below x̂_t)
@@ -217,7 +227,11 @@ src/csnav/
 │   └── slice_builder.py       # runs N1 -> N2 -> N3 for one slice
 ├── causal_model/
 │   ├── config.py              # SolverConfig (joint or two_stage, occlusion handling), Mechanisms, noise sets
-│   ├── association.py         # N4: CSJ IDs and hidden occlusion per row; solve_slice
+│   ├── association.py         # N4: solve_slice, the slice's CSJ IDs and hidden states
+│   ├── slice_problem.py       # one slice's evidence arranged for it: rows that look like one road, fits, factors
+│   ├── hypothesis_search.py   # which sets of CSJ IDs are worth scoring (beam search)
+│   ├── hypothesis_score.py    # the model's probability of one set, hidden states summed out
+│   ├── solution.py            # the answer: Hypothesis, RowOcclusion, SliceSolution
 │   ├── streets.py             # hidden states of streets and their rows, within a slice and between slices
 │   ├── localization.py        # N5 stand-in: a one-slice Kalman update (factor graph planned, §8)
 │   ├── slice_dag_spec.py      # SLICE_DAG: the slice's causal diagram, the source of every drawing of it
@@ -227,8 +241,11 @@ src/csnav/
 │   ├── noise_fit.py           # measure_noise's tables -> the `measured` noise set (stage fit_noise)
 │   └── filter_loop.py         # chains slices: each starts from the previous one's answer
 ├── viz/                       # folium maps, Plotly figures, reports
+│   ├── map_view.py, style.py  # the basemap and colors every page shares
+│   ├── feature_map.py, feature_view.py  # V5 and V6: Stage A against the street map
+│   ├── slice_view.py          # V4: N2 and N3 per simulated slice
 │   ├── slice_inspector.py     # error distributions and each slice's filled-in diagram (page in static/)
-│   ├── window_imagery.py      # window imagery as JPEG, a basemap that zooms to it
+│   ├── window_imagery.py      # images as JPEG, class tints, a basemap that zooms to window imagery
 │   ├── occlusion_labeler.py   # the occlusion labeling page
 │   └── occlusion_layer.py     # finished labels as a layer of the V5 feature map
 ├── baseline_slam/             # planned (Phase 4)
@@ -432,8 +449,8 @@ Three decisions worth recording here, with the rationale in
   strata from a mosaic/resample-to-flight-GSD follow-up slot into the same
   schema.
 
-**Implementation note (Phase 3, so far):** steps 1-5 of the Phase 3 plan are
-built, with DVC stages `calibrate_features`, `simulate_flights`,
+**Implementation note (Phase 3, so far):** steps 1-6 and 8 of the Phase 3 plan are
+built (step 7, N5, has a stand-in), with DVC stages `calibrate_features`, `simulate_flights`,
 `build_sim_manifests`, `visualize_slices` (V4 at step-5 scope) and
 `predict_flight_masks` (the network's masks for the simulated frames), `solve_slices` (the N4/N5
 solver and its slice inspector), `predict_labeled_windows` and
@@ -506,13 +523,13 @@ gets a row.
 | What a junction is, its disc radius, its legs; default road width | `data/street_topology.py` (`StreetRules`, `derive_junctions`, `leg_bearings`) | manifest ``L_j``, calibration reference, disc radius in the N2 lookup. The label builder holds the one remaining copy (below) |
 | The settings for those rules | ``params.yaml`` ``ground_truth:`` via `StreetRules.from_params` | every script that builds labels, manifests or references |
 | Spatial block and vintage split | `segmentation/splits.py` | training, evaluation, priors, calibration |
-| Which true object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5; sim sources use only the first so far |
+| How much of an object a prediction shows: the whole of it (IoU), or a piece lying on it | `segmentation/features.py` `match_instances`, `containing_instances` | calibration, V5, `match_predictions` |
 | Which blocks carry a held-out window, their order and ring | `segmentation/windows.py` (`is_window_block`, `window_rank`, `check_margin`) | calibration windows (`select_windows`), occlusion labeling (`windows_in_aoi`) |
 | Which CSJ rows and junctions a window shows, their outline and covered share; width class; state cut-offs | `occlusion_labels/rows.py`, `occlusion_labels/config.py` | occlusion labeling |
 | Whether a labeled row or junction counts, and why not | `occlusion_labels/sampler.py` `not_counted_because` | group samples, labeling page, feature-map layer |
 | The tile service of a vintage; what a blank tile is | `occlusion_labels/tiles.py` (`vintage_client`, `is_blank`) | labeling downloads, `scripts/count_occlusion_groups.py` |
 | Stitching a window's tiles into one image | `segmentation/windows.py` `stitch_tiles` | calibration, labeling page |
-| Window imagery as JPEG; a basemap that zooms to it | `viz/window_imagery.py` | feature map, labeling page |
+| Images as JPEG (bytes or data URI); class tints on a camera frame; a basemap that zooms to window imagery | `viz/window_imagery.py` | feature map, labeling page, slice view, slice inspector |
 | Colors of occlusion states and window statuses; the layer file's name | `viz/occlusion_layer.py` | labeling page, feature map (the name is pinned by a test) |
 | Reading imagery pixels | `data/imagery.py` | training, evaluation, sim, review pages |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
@@ -520,15 +537,21 @@ gets a row.
 | Where a detection is measured (its middle), its error against a mapped centerline, the CSJ rows under it | `geometry/centerline_match.py` | solver (N4), noise measurement, `solve_slices` |
 | Running the segmenter over a window | `segmentation/window_prediction.py` `predict_window` | `calibrate_features`, `predict_labeled_windows` |
 | Running the segmenter over the ground a flight sees; that its imagery is held out | `sim/flight_prediction.py` `GroundSegmenter`, `holdout_vintage` | `predict_flight_masks` |
-| Which simulated slices are solved | `sim/flight_masks.py` `selected_slices` | `predict_flight_masks`, `solve_slices` |
-| Which prediction shows a true road, or is a piece of it | `segmentation/feature_errors.py` `match_predictions` | `calibrate_features`, `measure_noise` |
+| Which simulated slices are used | `sim/flight_masks.py` `SliceSelection` | `predict_flight_masks`, `solve_slices`, `visualize_slices` |
+| The simulated scenario (with its tube radius) and the ground under it, from ``params.yaml`` | `sim/setup.py` `sim_scenario`, `dem_ground` | `simulate_flights`, `build_sim_manifests`, `solve_slices`, `visualize_slices` |
+| Streets, manifests, labels, imagery and masks behind a slice; the slice scripts' settings | `sim/slice_inputs.py` `SliceInputs`, `SliceSettings` | `solve_slices`, `visualize_slices` |
+| The camera's view of a stored slice; the true pose | `sim/rendering.py` `render_slice`, `true_pose` | `solve_slices`, `visualize_slices`, scoring |
+| Which prediction shows a true road, or is a piece of it | `segmentation/feature_errors.py` `match_predictions` | `calibrate_features`, `measure_noise`, `SavedMasks` |
+| Where a ground point lies if the state is off by ``delta`` | `causal_model/localization.py` `true_ground` | solver, trace |
 | When a detection is clean | `causal_model/config.py` `CleanRule` | solver, `fit_noise` |
 | Which values make up a noise set, and reading one | `causal_model/config.py` `NOISE_VALUES`, `load_noise_sets` | `solve_slices`, `fit_noise`, slice inspector |
 | When a detection's CSJ rows count as right | `sim/slice_scoring.py` `rows_right` | `solve_slices`, solver tests |
 | Tube containment | `trajectory/tube.py` | manifest, sim tracks, N1 |
 | N1 prediction | `scene_graph/predict.py` | runtime, sim tracks |
 | Which street a CSJ row is part of | `scene_graph/expected.py` `ExpectedRoad.street` | solver, filter loop, trace |
-| A row's state given its street, and how it changes between slices; the state of a disc that others overlap | `causal_model/config.py` `Mechanisms.row_given_street`, `row_later`, `overlap_state` | `StreetBelief`, solver, probability tables |
+| A row's state given its street, and how it changes between slices; the state of a disc that others overlap | `causal_model/config.py` `Mechanisms.row_given_street`, `row_later`, `change_probability`, `overlap_state` | `StreetBelief`, solver, trace, probability tables |
+| P(legs counted given the map); P(what is seen of a disc given its state) | `causal_model/config.py` `Mechanisms.legs_probability`, `junction_table` | solver, probability tables |
+| P(a CSJ row was detected), over all sets of IDs | `causal_model/solution.py` `SliceSolution.match_probability` | trace |
 | Share of a disc under other discs | `geometry/discs.py` `disc_covered_shares` | N2 candidates |
 | A stage's ``deps:`` | the script's imports, checked by `tests/test_dvc_deps.py` | ``dvc.yaml`` |
 
@@ -539,6 +562,11 @@ gets a row.
   when it changes, and it cannot import `street_topology` without an import cycle through
   `csnav.trajectory`. `tests/data/test_street_topology.py` checks the junctions and radii agree and
   the defaults are equal; move the label builder onto `street_topology` the next time it changes.
+- An intersection's state given its rows is worked out twice: `SliceProblem._junction_model` as linear
+  factors for the solver, `causal_model/tables.py` as a probability table for the inspector.
+  `tests/causal_model/test_slice_trace.py` checks they agree.
+- `segmentation_view.overlay_semantic` tints classes like `window_imagery.tint_classes`, in the label
+  colors instead of the frame colors. Merging them would rerun a stage that needs the checkpoint.
 - `_segment_id`'s fallback (`seg-<index>`) is written in both the label builder and the manifest
   builder. It only applies to a row without ``OBJECTID``, which CSJ does not serve.
 
@@ -896,6 +924,36 @@ class SegmentationSource {
 }
 class OracleSource
 class NoisyOracleSource
+class SliceSelection {
+  +Tuple tracks
+  +int every_n_slices
+  +int max_slices
+  +read(tracks) Iterator~StoredSlice~
+}
+class SliceSettings {
+  +str segmenter
+  +str imagery_dir
+  +SliceSelection selection
+  +from_params(raw, block) SliceSettings
+}
+class SliceInputs {
+  +Scenario scenario
+  +ManifestBundle manifests
+  +SliceBuilder builder
+  +from_params(raw, root) SliceInputs
+  +mask_source(settings) MaskSource
+  +mosaic(settings) TileMosaic
+}
+class setup {
+  <<module>>
+  +sim_scenario(raw, root) Scenario
+  +dem_ground(raw, dem) OrthometricGround
+}
+class rendering {
+  <<module>>
+  +render_slice(stored, streets, segmenter, camera, labels, mosaic) RenderedSlice
+  +true_pose(stored, camera) SlicePose
+}
 class SavedMasks {
   +FrameMasks masks
   +float iou_thresh
@@ -967,7 +1025,13 @@ SegmentationSource <|.. OracleSource
 SegmentationSource <|.. NoisyOracleSource
 SegmentationSource <|.. SavedMasks
 SavedMasks *-- FrameMasks
-SavedMasks ..> features : identity of each prediction (owner)
+SavedMasks ..> feature_errors : identity of each prediction (owner)
+SliceSettings --> SliceSelection : creates
+SliceInputs ..> setup : scenario and ground (owner)
+SliceInputs ..> SliceSettings : masks and imagery for
+SliceInputs --> SegmentationSource : one per slice
+rendering ..> SegmentationSource : segments with
+rendering ..> frames : label and image
 SegmentationSource ..> CameraFrameLabel : segments
 NoisyOracleSource ..> NoisePriors : detection noise
 GroundSegmenter ..> Mask2FormerModel : runs on tile-sized crops of the ground
@@ -978,7 +1042,7 @@ GroundSegmenter --> FrameMasks : creates
 ### 7.3 Runtime slice and evaluation
 
 `SliceBuilder` assembles the evidence (N1-N3) and stops there. `solve_slice` in
-`association` does N4 (CSJ IDs and occlusion) and calls `localization` for N5 (position), in one
+`association` does N4 (CSJ IDs and occlusion), with `localization` for N5 (position), in one
 inference or in two stages (`SolverConfig.mode`).
 
 `GCMFitter.fit` reads its training rows from the Parquet files the simulation stages write, so the
@@ -1043,6 +1107,8 @@ class tables {
 class slice_scoring {
   <<module>>
   +rows_right(answer, truth) bool
+  +true_rows(stored, rendered, evidence) Dict
+  +road_outside_mask(rendered) shares
   +score_solution(solution, evidence, truth, true_rows) SliceScore
   +summarize(scores) Dict
 }
@@ -1078,6 +1144,8 @@ class Mechanisms {
   +occlusion_rates(width_m)
   +row_given_street(width_m) Array
   +row_later(table, width_m, dt_s) Array
+  +change_probability(dt_s) float
+  +legs_probability(counted, mapped) float
   +overlap_state(covered_share)
 }
 class OcclusionClass {
@@ -1089,7 +1157,21 @@ class OcclusionClass {
 class association {
   <<module>>
   +solve_slice(evidence, mechanisms, config, streets) SliceSolution
-  +is_clean(road, config) bool
+}
+class SliceProblem {
+  +List~Run~ runs
+  +fit(detection, run, delta) Fit
+  +window(match, fit) slide limits
+  +log_topology(detection, rows, junctions) float
+  +junction_fit(q, j, outcome) Measurement
+}
+class hypothesis_search {
+  <<module>>
+  +search(problem) List~PartialSet~
+}
+class hypothesis_score {
+  <<module>>
+  +score(problem, ids, prediction) Hypothesis
 }
 class StreetBelief {
   +Dict streets
@@ -1120,6 +1202,7 @@ class SliceSolution {
   +StateBelief state
   +row_probability(instance_id) Dict
   +false_probability(instance_id) float
+  +match_probability(weights) Dict
   +without(detections) Array
 }
 class Hypothesis {
@@ -1185,17 +1268,24 @@ GCMFitter ..> SliceDAGSpec : fits mechanisms of
 GCMFitter ..> NoisePriors : detection priors
 GCMFitter --> Mechanisms : fits
 association ..> SliceBuilder : its SliceEvidence
-association ..> Mechanisms : probabilities
+SliceProblem ..> Mechanisms : probabilities
+association --> SliceProblem : arranges the evidence in
+association ..> hypothesis_search : sets of IDs to score
+association ..> hypothesis_score : scores each
+hypothesis_search ..> SliceProblem : fits of
+hypothesis_score ..> SliceProblem : factors of
+hypothesis_score --> Hypothesis : creates
 Mechanisms --> OcclusionClass : by road width
 association ..> SolverConfig : algorithm
-association ..> street_topology : rows that look like one road
-association ..> localization : position for a set of IDs
+SliceProblem ..> street_topology : rows that look like one road (owner)
+hypothesis_score ..> localization : position for a set of IDs
 association --> SliceSolution : N4 and N5
 SliceSolution o-- Hypothesis : most probable first
 trace ..> FilterStep : writes onto the diagram
 trace ..> SliceDAGSpec : node ids
-association ..> centerline_match : where a detection is measured (owner)
+SliceProblem ..> centerline_match : where a detection is measured (owner)
 slice_scoring ..> SliceSolution : against the truth, offline
+slice_scoring ..> rendering : what was really there
 SliceInspector ..> SliceDAGSpec : diagram (owner)
 SliceInspector ..> RunView : one per noise set and solver
 RunView ..> trace : node values
@@ -1213,7 +1303,7 @@ noise_fit ..> CleanRule : what counts as clean (owner)
 tables ..> Mechanisms : as tables
 SliceInspector ..> tables : on a click
 FilterLoop ..> StreetBelief : between slices (owner)
-association ..> RowStates : streets and rows within a slice
+hypothesis_score ..> RowStates : streets and rows within a slice
 StreetBelief ..> Mechanisms : row_given_street, row_later (owner)
 StreetBelief ..> Candidates : ExpectedRoad.street (owner)
 MetricsComparator ..> FilterLoop : consumes
@@ -1245,4 +1335,5 @@ In a viewer without Mermaid support, paste one into the [Mermaid Live Editor](ht
 - **The tile-scale priors do not carry over to camera-scale frames as they are.** On the stitched ~150 m calibration windows, 28 of 117 whole intersections were matched (24 %), against a per-tile detection rate of about 60 % on the hold-out vintages; 531 predicted road pieces matched nothing. The two sets cover different tiles and cut objects differently, so this is a warning, not a measurement of the gap. N4's detection priors need counts from camera-scale frames (Phase 3 plan §6.5, §7).
 - Intersections cut by the frame edge are left out of calibration using the CSJ reference, which the runtime does not have. N3/N4 need a rule based on what the frame itself shows, and N4's leg-count mechanism must be fitted under that same rule.
 - **N5 is a stand-in.** `causal_model/localization.py` is a Kalman update of one slice. N5 is to be a factor graph over the chain of slices with a choice of solvers, as in Dellaert and Kaess, *Factor Graphs for Robot Perception*. What differs from the plan is listed in `docs/phase3_n4_design.md` §8, item 5.
+- **Height is hardly corrected** by the one-slice update (`docs/phase3_n4_design.md` §6.1, §8 item 7). To be looked into once N5 is built.
 - Three Phase 3 choices are still awaiting confirmation: coasting after an integrity failure, reporting the MAP hypothesis rather than the mixture, and the form of the integrity flag (Phase 3 plan §12).

@@ -15,9 +15,24 @@ from csnav.causal_model.noise_fit import (
     fit_noise,
     fit_street_share,
 )
-from tests.scripts.test_visualize_slices import _script
+from csnav.data.arcgis.streets import (
+    segments_from_geojson,
+    street_master_id,
+    street_name,
+)
+from tests.helpers import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_street_names_group_rows_as_the_solver_does():
+    """`fit_street_share` goes by street name, the solver by CSJ's street id: on real streets, the same rows."""
+    fc = json.loads((ROOT / "tests/fixtures/san_jose_imagery/streets.geojson").read_text(encoding="utf-8"))
+    by_name, by_id = {}, {}
+    for s in segments_from_geojson(fc):
+        by_name.setdefault(street_name(s.attributes), set()).add(s.object_id)
+        by_id.setdefault(street_master_id(s.attributes), set()).add(s.object_id)
+    assert len(by_name) > 10 and sorted(map(sorted, by_name.values())) == sorted(map(sorted, by_id.values()))
 
 
 def _road(i, status="scored", **changes):
@@ -87,5 +102,5 @@ def test_center_noise_separates_whole_discs_from_partly_seen_ones():
 def test_the_stored_set_is_the_fit_of_the_stored_tables(tmp_path):
     out = yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))["causal_model"]["output"]["noise_dir"]
     args = ["--params", str(ROOT / "params.yaml"), "--tables", str(ROOT / out), "--output", str(tmp_path / "m.json")]
-    assert _script("fit_noise").main(args) == 0
+    assert load_script("fit_noise").main(args) == 0
     assert json.loads((tmp_path / "m.json").read_text()) == json.loads((ROOT / out / "measured.json").read_text())

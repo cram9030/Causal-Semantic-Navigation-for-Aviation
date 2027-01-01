@@ -15,9 +15,7 @@ this module adds the truth, always labelled as such.
 
 from __future__ import annotations
 
-import base64
 import html
-import io
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -26,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
 
 from csnav.causal_model.config import NOISE_VALUES, Mechanisms
 from csnav.causal_model.localization import StateBelief
@@ -34,7 +31,8 @@ from csnav.causal_model.slice_dag_spec import PLATES, SLICE_DAG, SliceDAGSpec
 from csnav.causal_model.tables import mechanism_tables, within_table
 from csnav.scene_graph.slice_builder import SliceEvidence
 from csnav.scene_graph.slice_pose import SlicePose
-from csnav.sim.slice_scoring import SliceScore, as_row
+from csnav.sim.slice_scoring import MAY_NAME_M, SliceScore, as_row
+from csnav.viz.window_imagery import jpeg_data_uri, tint_classes
 
 _STATIC = Path(__file__).with_name("static")
 #: Noise sets are told apart by color; more than this many cannot be, for every reader.
@@ -66,22 +64,9 @@ def diagram(spec: SliceDAGSpec = SLICE_DAG) -> dict[str, Any]:
     return {"nodes": nodes, "edges": [list(e) for e in spec.edges], "plates": {k: v for k, v in PLATES.items() if v}}
 
 
-def _jpeg(rgb: np.ndarray, width_px: int) -> str:
-    img = Image.fromarray(rgb)
-    if img.width > width_px:
-        img = img.resize((width_px, round(img.height * width_px / img.width)), Image.BILINEAR)
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=78)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def frame_rgb(image: np.ndarray | None, semantic: np.ndarray, road: int, junction: int) -> np.ndarray:
+def frame_rgb(image: np.ndarray | None, semantic: np.ndarray) -> np.ndarray:
     """The camera image (grey without one) with the segmentation tinted in, ``uint8 (rows, cols, 3)``."""
-    base = image.astype(float) if image is not None else np.full((*semantic.shape, 3), 90.0)
-    for cls, tint in ((road, (255, 230, 0)), (junction, (220, 0, 220))):
-        mask = semantic == cls
-        base[mask] = 0.7 * base[mask] + 0.3 * np.asarray(tint, dtype=float)
-    return base.clip(0, 255).astype(np.uint8)
+    return tint_classes(np.full((*semantic.shape, 3), 90.0) if image is None else image, semantic, 0.3)
 
 
 def _project(pose: SlicePose, parts: Sequence[np.ndarray], delta: np.ndarray) -> list[list[list[float]]]:
@@ -93,7 +78,7 @@ def _project(pose: SlicePose, parts: Sequence[np.ndarray], delta: np.ndarray) ->
     for part in parts:
         steps = np.diff(part, axis=0)
         dense = [part[:1]] + [a + np.linspace(0, 1, max(int(np.hypot(*d) / 5.0), 1) + 1)[1:, None] * d
-                              for a, d in zip(part[:-1], steps)]  # fmt: skip
+                              for a, d in zip(part[:-1], steps, strict=True)]  # fmt: skip
         xy = np.vstack(dense)
         u, v = pose.camera.ground_to_pixel(xy[:, 0], xy[:, 1], position, pose.attitude, pose.ground_height_m)
         keep = np.isfinite(u) & np.isfinite(v) & (u > -40) & (u < cols + 40) & (v > -40) & (v < rows + 40)
@@ -135,7 +120,7 @@ class RunView:
         truth = {
             "x": {"east_m": round(float(at[0]), 3), "north_m": round(float(at[1]), 3),
                   "height_change_m": round(float(at[2] - pose.position_enu[2]), 3)},
-            "rows": {str(d): {k: round(m, 1) for k, m in rows.items() if m >= 1.0} for d, rows in self.true_rows.items()},
+            "rows": {str(d): {k: round(m, 1) for k, m in rows.items() if m >= MAY_NAME_M} for d, rows in self.true_rows.items()},
             "right": {str(d): bool(ok) for d, ok in self.right.items()},
         }  # fmt: skip
         before, after = self.evidence.prediction.sigma_lat_m, self.trace["nodes"]["upd"]
@@ -179,7 +164,7 @@ class SliceInspector:
             for q in pixels.intersections
         ]  # fmt: skip
         self.slices.append({
-            "track": int(track), "index": int(index), "image": _jpeg(image, self.image_px),
+            "track": int(track), "index": int(index), "image": jpeg_data_uri(image, self.image_px),
             "size": [int(image.shape[1]), int(image.shape[0])], "detections": detections,
             "runs": {name: run.to_dict() for name, run in runs.items()},
             "outside": {k: round(float(v), 3) for k, v in road_outside_mask.items()}, "facts": facts,
@@ -189,7 +174,8 @@ class SliceInspector:
         """The page as HTML."""
         if not self.slices:
             raise ValueError("no slices to show")
-        data = {"dag": diagram(), "runs": list(self.slices[0]["runs"]), "noise": self.noise, "tables": self.tables, "chained": self.chained, "slices": self.slices}
+        data = {"dag": diagram(), "runs": list(self.slices[0]["runs"]), "noise": self.noise, "tables": self.tables,
+                "chained": self.chained, "slices": self.slices}  # fmt: skip
         payload = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
         page = (_STATIC / "slice_inspector.html").read_text(encoding="utf-8")
         parts = {

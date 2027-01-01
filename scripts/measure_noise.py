@@ -26,18 +26,20 @@ from collections import Counter
 from dataclasses import dataclass, field, fields, make_dataclass
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.ground_truth.rasterize import GroundTruthBuilder  # noqa: E402
-from csnav.data.street_topology import StreetRules  # noqa: E402
-from csnav.geometry.raster import pixel_jacobian_enu  # noqa: E402
-from csnav.occlusion_labels.project import LabelingProject, NotReadyError  # noqa: E402
-from csnav.occlusion_labels.sampler import not_counted_because  # noqa: E402
-from csnav.segmentation.config import load_params  # noqa: E402
-from csnav.segmentation.feature_calibration import CalibrationConfig, drop_cut_intersections  # noqa: E402
-from csnav.segmentation.feature_errors import (  # noqa: E402
+from csnav.data.ground_truth.labels import PanopticClass
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.data.street_topology import StreetRules
+from csnav.geometry.raster import pixel_jacobian_enu
+from csnav.occlusion_labels.project import LabelingProject, NotReadyError
+from csnav.occlusion_labels.sampler import not_counted_because
+from csnav.segmentation.config import load_params
+from csnav.segmentation.feature_calibration import CalibrationConfig, drop_cut_intersections
+from csnav.segmentation.feature_errors import (
     ErrorWriter,
     FeatureErrorSummary,
     IntersectionError,
@@ -47,9 +49,9 @@ from csnav.segmentation.feature_errors import (  # noqa: E402
     match_predictions,
     row_sightings,
 )
-from csnav.segmentation.features import FeatureConfig, extract_frame_features  # noqa: E402
-from csnav.segmentation.window_prediction import WindowMasks  # noqa: E402
-from csnav.segmentation.windows import WindowGroundTruth, blank_uncovered, gsd_m, window_grid  # noqa: E402
+from csnav.segmentation.features import FeatureConfig, extract_frame_features
+from csnav.segmentation.window_prediction import WindowMasks
+from csnav.segmentation.windows import WindowGroundTruth, blank_uncovered, gsd_m, window_grid
 
 #: A labeled junction is the reference's when their centres are this close (meters): both follow the same rule.
 SAME_JUNCTION_M = 0.5
@@ -151,7 +153,10 @@ def main(argv: list[str] | None = None) -> int:
             on_rows = _row_labels(project, window, label)
             on_junctions = _junction_labels(project, window, label, reference)
             jacobian = pixel_jacobian_enu(grid.transform, grid.shape)
-            matches, pieces = match_predictions(true.instance, masks.instance, reference, seg.eval.iou_thresh, cal.piece_min_inside)
+            matches, pieces = match_predictions(
+                true.instance, masks.instance, [r.instance_id for r in reference.roads],
+                np.unique(masks.instance[masks.semantic == int(PanopticClass.ROAD)]).tolist(), seg.eval.iou_thresh, cal.piece_min_inside,
+            )  # fmt: skip
             sources = {
                 "gt": (true.semantic, true.instance, None, None, None),
                 "pred": (masks.semantic, masks.instance, masks.scores, matches, pieces),
@@ -181,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     unused = done - counts["windows:all"]
     measured = errors.to_dict()
     summary = {
-        "scale": "native_6cm",
+        "scale": seg.stratum,
         "windows": {k.split(":")[1]: n for k, n in sorted(counts.items()) if k.startswith("windows:")},
         "labeled_windows_not_used": unused,
         "area_km2": {k: v / 1e6 for k, v in sorted(area.items())},

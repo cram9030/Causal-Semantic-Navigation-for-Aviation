@@ -49,8 +49,11 @@ def prior_belief(pose: SlicePose) -> StateBelief:
 
 
 def true_ground(points_enu: np.ndarray, delta: np.ndarray) -> np.ndarray:
-    """Where ground points projected through the prediction (``(N, 2)`` m) lie if the state error is ``delta``."""
-    return np.asarray(points_enu, dtype=float) * (1.0 + delta[2]) + delta[:2]
+    """Where ground points projected through the prediction lie if the state error is ``delta`` (ENU meters).
+
+    ``(N, 2)`` points under one error ``(3,)``, or one point ``(2,)`` under ``(Q, 3)`` errors.
+    """
+    return np.asarray(points_enu, dtype=float) * (1.0 + delta[..., 2:3]) + delta[..., :2]
 
 
 def update(belief: StateBelief, m: Measurement) -> tuple[StateBelief, float]:

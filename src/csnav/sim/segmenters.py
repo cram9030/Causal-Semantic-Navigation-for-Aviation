@@ -12,8 +12,8 @@ the ideal label (`CameraFrameLabel`) it came from (0 = false positive):
   needs no model, so the N4 mechanisms can be fitted and tested before real
   imagery frames exist.
 
-The trained network's masks over simulated flights come from
-`csnav.sim.flight_masks`, not from here.
+* `SavedMasks` - the trained network's masks, from the files of
+  `csnav.sim.flight_masks`.
 
 Pixel conventions match `csnav.sim.frames`; widths are in pixels.
 """
@@ -28,7 +28,9 @@ import numpy as np
 from scipy import ndimage
 
 from csnav.data.ground_truth.labels import PanopticClass
+from csnav.segmentation.feature_errors import match_predictions
 from csnav.segmentation.noise_priors import DetectionParameters, NoisePriors
+from csnav.sim.flight_masks import FrameMasks
 from csnav.sim.frames import CameraFrameLabel
 
 CLASS_IDS = {"road": int(PanopticClass.ROAD), "intersection": int(PanopticClass.INTERSECTION)}
@@ -198,3 +200,28 @@ class NoisyOracleSource:
             rr, cc = polygon(corners[:, 1], corners[:, 0], out.shape)
         out[rr, cc] = True
         return out
+
+
+@dataclass(frozen=True)
+class SavedMasks:
+    """The network's saved masks of one slice, as a `SegmentationSource`.
+
+    A predicted instance's true identity is the one `match_predictions` finds,
+    whole or as a piece, else 0: a false positive.
+    """
+
+    masks: FrameMasks
+    iou_thresh: float = 0.5
+    piece_min_inside: float | None = 0.5
+    name: str = "mask2former"
+
+    def segment(self, label: CameraFrameLabel, image: np.ndarray | None = None) -> Segmentation:
+        """The saved masks, with each instance's identity in ``label``."""
+        semantic, instance = self.masks.semantic.astype(np.uint32), self.masks.instance.astype(np.uint32)
+        road = int(PanopticClass.ROAD)
+        matches, pieces = match_predictions(
+            label.instance, instance, [s.instance_id for s in label.segments if s.class_id == road],
+            np.unique(instance[semantic == road]).tolist(), self.iou_thresh, self.piece_min_inside,
+        )  # fmt: skip
+        truth = dict.fromkeys(self.masks.scores, 0) | pieces | matches
+        return Segmentation(semantic, instance, dict(self.masks.scores), truth, self.name)

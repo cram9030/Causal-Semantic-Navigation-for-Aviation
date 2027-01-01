@@ -108,7 +108,7 @@ inside the window. A row marked `shifted` uses its shifted outline, and one mark
 
 | State | Covered share | Why there |
 |---|---|---|
-| `clear` | under 15 % | The solver on `claude/loving-bell-theooq` counts a road as seen whole from 80 % of its length, and as clean up to 25 % width error. 15 % leaves room on both |
+| `clear` | under 15 % | The solver counts a road as seen whole from 80 % of its length, and as clean up to 25 % width error. 15 % leaves room on both |
 | `partial` | 15 % to 75 % | |
 | `hidden` | 75 % and over | Stage A needs a clean stretch of 1.5 road widths. On a typical row (60 m visible, 11 m wide) that is 27 % of it, so with 75 % covered none is left |
 

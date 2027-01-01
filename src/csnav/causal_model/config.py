@@ -24,6 +24,12 @@ ROW_STATES = (*OCCLUSION_STATES, "absent")
 OUTCOMES = ("whole", "stretch", "none")
 #: What it shows of an intersection in view: the whole disc, a part of it (so its center is off), or nothing.
 JUNCTION_OUTCOMES = ("whole", "part", "none")
+#: The leg counts a junction detection can report: 1 to this many.
+LEG_CHOICES = 5
+#: The algorithms of `SolverConfig.mode`.
+SOLVER_MODES = ("joint", "two_stage")
+#: The choices of `SolverConfig.occluded_roads`.
+OCCLUDED_ROADS = ("support", "ignore", "localize")
 #: The `Mechanisms` a noise set must give, all of them. The other fields are shared by every set.
 NOISE_VALUES = (
     "outcomes", "piece_rate", "localization_sigma_m", "bearing_sigma_deg", "piece_sigma_m", "center_sigma_m",
@@ -100,10 +106,10 @@ class SolverConfig:
     max_hypotheses: int = 30
 
     def __post_init__(self) -> None:
-        if self.mode not in ("joint", "two_stage"):
-            raise ValueError(f"solver mode must be 'joint' or 'two_stage', got {self.mode!r}")
-        if self.occluded_roads not in ("support", "ignore", "localize"):
-            raise ValueError(f"occluded_roads must be 'support', 'ignore' or 'localize', got {self.occluded_roads!r}")
+        if self.mode not in SOLVER_MODES:
+            raise ValueError(f"solver mode must be one of {SOLVER_MODES}, got {self.mode!r}")
+        if self.occluded_roads not in OCCLUDED_ROADS:
+            raise ValueError(f"occluded_roads must be one of {OCCLUDED_ROADS}, got {self.occluded_roads!r}")
         if not 0.0 < self.gate_probability < 1.0:
             raise ValueError("gate_probability must be in (0, 1)")
         if self.max_hypotheses < 1 or self.beam_width < self.max_hypotheses:
@@ -259,19 +265,30 @@ class Mechanisms:
         follow = self.row_follows_street
         return follow * np.eye(len(ROW_STATES)) + (1.0 - follow) * np.array(self.row_rates(width_m))
 
+    def change_probability(self, dt_s: float) -> float:
+        """P(a row's occlusion was drawn afresh at least once within ``dt_s`` seconds)."""
+        if dt_s < 0.0:
+            raise ValueError(f"dt_s must be >= 0 seconds, got {dt_s}")
+        return 1.0 - (1.0 - self.occlusion_change_per_s) ** dt_s
+
     def row_later(self, table: np.ndarray, width_m: float, dt_s: float) -> np.ndarray:
         """``table``, P(row's state | street's state) ``(4, 4)``, ``dt_s`` seconds later.
 
-        The row's occlusion stays with probability ``(1 - occlusion_change_per_s)
-        ** dt_s`` and is otherwise drawn afresh given its street, which leaves
-        `row_given_street` unchanged. Whether the row is there does not change.
+        The row's occlusion is drawn afresh given its street with `change_probability`
+        and otherwise stays, which leaves `row_given_street` unchanged. Whether the row is there does not change.
         """
-        if dt_s < 0.0:
-            raise ValueError(f"dt_s must be >= 0 seconds, got {dt_s}")
-        stay, fresh = (1.0 - self.occlusion_change_per_s) ** dt_s, self.row_given_street(width_m)[:, :-1]
+        change, fresh = self.change_probability(dt_s), self.row_given_street(width_m)[:, :-1]
         there, out = table[:, :-1], table.copy()
-        out[:, :-1] = stay * there + (1.0 - stay) * there.sum(axis=1, keepdims=True) * fresh / fresh.sum(axis=1, keepdims=True)
+        out[:, :-1] = (1.0 - change) * there + change * there.sum(axis=1, keepdims=True) * fresh / fresh.sum(axis=1, keepdims=True)
         return out
+
+    def legs_probability(self, counted: int, mapped: int) -> float:
+        """P(a whole disc's leg count is ``counted`` | ``mapped`` legs on the map). Wrong counts are equally likely."""
+        return self.legs_exact if counted == mapped else (1.0 - self.legs_exact) / (LEG_CHOICES - 1)
+
+    def junction_table(self) -> np.ndarray:
+        """``(3, 3)``: P(`JUNCTION_OUTCOMES` | state), one line per state in `OCCLUSION_STATES` order."""
+        return np.array([self.junction_outcomes[o] for o in OCCLUSION_STATES])
 
     def overlap_state(self, covered_share: float) -> int:
         """The least covered state (index into `OCCLUSION_STATES`) of a disc with ``covered_share`` under other discs."""
@@ -297,11 +314,14 @@ def load_noise_sets(causal_model: Mapping[str, Any], root: str | Path) -> dict[s
     the names; each set is a mapping of `NOISE_VALUES`, or the path (relative
     to ``root``) of a JSON file with them under ``values``. A set must give
     every noise value and nothing else, so a gap can never be filled silently
-    from another set.
+    from another set. ``mechanisms`` must give every other one, for the same
+    reason.
     """
     sets, shared = dict(causal_model["noise_sets"]), dict(causal_model["mechanisms"])
     if misplaced := sorted(set(shared) & set(NOISE_VALUES)):
         raise ValueError(f"causal_model.mechanisms: {misplaced} belong in causal_model.noise_sets")
+    if absent := sorted({f.name for f in fields(Mechanisms)} - set(NOISE_VALUES) - set(shared)):
+        raise ValueError(f"causal_model.mechanisms: missing {absent}")
     names = list(sets.pop("use"))
     if not names or len(set(names)) != len(names) or not set(names) <= set(sets):
         raise ValueError(f"noise_sets.use must name some of {sorted(sets)}, each once; got {names}")

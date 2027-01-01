@@ -95,9 +95,10 @@ src/csnav/
   occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
                         data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
   sim/                  offline only: simulated tracks, camera frames, the trained network's masks over a flight
-                        (held-out imagery only), synthetic masks
+                        (held-out imagery only), synthetic masks, scoring of solved slices
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
-  causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position; solved jointly or in two stages
+  causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position (a one-slice stand-in; a
+                        factor graph is next); association.py solve_slice, jointly or in two stages
                         (params.yaml causal_model.solver). filter_loop.py chains slices;
                         noise values come in named sets (noise_sets). (planned) DoWhy-GCM fits, integrity
   viz/                  folium maps, Plotly figures, review pages
