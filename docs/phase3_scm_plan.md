@@ -149,6 +149,10 @@ remove_edges: [[street_state, row_state]]
 4. `solvers.py` `make_solver(name, ..., graph)` chooses the solver: `multi_hypothesis`, `chirho` or `bnlearn`.
    The first can only localize and refuses both a graph and causal questions.
 
+**To look at the graphs**, run `uv run python scripts/preview_graphs.py` and open `out/phase3/graphs.html`. It draws the files as
+`GraphSpec` reads them, marks what one removes or adds compared with another, and says if the solver refuses one. Run it again
+after changing a file. The slice inspector's diagram is another one: the multi-hypothesis solver's.
+
 **A removed edge** needs no separate rule: the new topology says it. Without street → CSJ ID, the occlusion of CSJ ID O comes
 only from its remaining input, its own noise. The code gives that noise the distribution O had on average.
 

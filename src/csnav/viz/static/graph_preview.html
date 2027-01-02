@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Causal graph files</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header><h1>Causal graph files</h1>
+<p>What the causal solver is given, read from {{FOLDER}}. Each box is a kind of node: a slice has one copy per street, CSJ ID, intersection or detection. An arrow goes from cause to effect.</p></header>
+<div class="filters">
+  <label>Graph <select id="graph"></select></label>
+  <label>Compared with <select id="other"></select></label>
+  <label><input type="checkbox" id="noise"> Noise inputs</label>
+  <label><input type="checkbox" id="bookkeeping"> Bookkeeping</label>
+</div>
+<p id="about"></p>
+<p id="refused" class="no" hidden></p>
+<div id="legend" class="legend"></div>
+<div class="dagwrap"><div id="dag" class="scroll"></div>
+<aside><div id="changes"></div><div id="node"></div></aside></div>
+<p id="tip" hidden></p>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

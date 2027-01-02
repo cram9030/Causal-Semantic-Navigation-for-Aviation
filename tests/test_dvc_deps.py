@@ -34,6 +34,8 @@ OPTIONAL: dict[str, set[str]] = {}
 #: Non-Python files under ``src/`` and the module that reads them: a stage using the module depends on them too.
 DATA_FILES = {
     "src/csnav/viz/feature_map.py": {"src/csnav/viz/static/occlusion_layer.js"},
+    "src/csnav/viz/graph_preview.py": {*(f"src/csnav/viz/static/graph_preview.{e}" for e in ("html", "css", "js")),
+                                       "src/csnav/viz/static/slice_inspector.css"},  # fmt: skip
     "src/csnav/viz/window_selector.py": {"src/csnav/viz/static/window_selector.js"},
     "src/csnav/viz/slice_inspector.py": {f"src/csnav/viz/static/slice_inspector.{e}" for e in ("html", "css", "js")},
     "src/csnav/viz/occlusion_labeler.py": {"src/csnav/viz/static/occlusion_labeler.css",

@@ -258,6 +258,7 @@ src/csnav/
 │   ├── feature_map.py, feature_view.py  # V5 and V6: Stage A against the street map
 │   ├── slice_view.py          # V4: N2 and N3 per simulated slice
 │   ├── slice_inspector.py     # error distributions and each slice's filled-in diagram (page in static/)
+│   ├── graph_preview.py       # the causal graph files side by side (scripts/preview_graphs.py)
 │   ├── window_imagery.py      # images as JPEG, class tints, a basemap that zooms to window imagery
 │   ├── occlusion_labeler.py   # the occlusion labeling page
 │   └── occlusion_layer.py     # finished labels as a layer of the V5 feature map
@@ -549,7 +550,7 @@ gets a row.
 | Reading imagery pixels; how a tile's file is named, its format, and which file wins | `data/imagery.py` (`read_tile`, `find_tile`, `check_native`) | fetch, splits, training, evaluation, sim, review pages, labeling page (GeoTIFFs only) |
 | Which touching CSJ rows look like one road in a mask (same street, same width) | `data/street_topology.py` `merge_key`, `street_runs` | calibration reference, N4 |
 | The slice's causal diagram | `causal_model/slice_dag_spec.py` `SLICE_DAG` | README and design note (generated), trace, slice inspector |
-| Which kinds of node and edge a solved causal model has | `configs/slice_graphs/*.yaml`, read by `causal_model/scm/model.py` `GraphSpec` | causal solvers, toy script |
+| Which kinds of node and edge a solved causal model has | `configs/slice_graphs/*.yaml`, read by `causal_model/scm/model.py` `GraphSpec` | causal solvers, toy script, `viz/graph_preview.py` |
 | Which causes each mechanism can use (must equal `base.yaml`, tested) | `causal_model/scm/slice_model.py` `CAUSES` | `build` |
 | How much of a CSJ row is in view | `causal_model/slice_problem.py` `SliceProblem.visible_length` | every slice solver |
 | How far the map may be wrong about where a landmark is | `configs/slice_graphs/base.yaml` `map_sigma_m` | `SliceModel`; taken out of the measurement noise there |
@@ -1185,6 +1186,10 @@ class slice_scoring {
   +score_solution(solution, evidence, truth, true_rows) SliceScore
   +summarize(scores) Dict
 }
+class graph_preview {
+  <<module>>
+  +build_page(paths, refused) str
+}
 class SliceInspector {
   +add(track, index, image, runs, hidden_share)
   +save(path) Path
@@ -1410,6 +1415,7 @@ SliceProblem ..> centerline_match : where a detection is measured (owner)
 slice_scoring ..> SliceSolution : against the truth, offline
 slice_scoring ..> rendering : what was really there
 SliceInspector ..> SliceDAGSpec : diagram (owner)
+graph_preview ..> GraphSpec : draws the files (owner)
 SliceInspector ..> RunView : one per noise set and solver
 RunView ..> trace : node values
 SliceInspector ..> slice_scoring : errors

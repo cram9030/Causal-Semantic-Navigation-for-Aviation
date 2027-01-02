@@ -540,6 +540,12 @@ questions: what if the last estimate was 50 m off, or CSJ ID X is not there or c
 uv run python scripts/toy_causal_models.py
 ```
 
+To see the graph files themselves, and how each differs from the base, draw them and open `out/phase3/graphs.html`:
+
+```
+uv run python scripts/preview_graphs.py
+```
+
 See [`docs/phase3_scm_plan.md`](docs/phase3_scm_plan.md) §3-§4.
 
 ### Phase 3: hand-labeled road occlusion
