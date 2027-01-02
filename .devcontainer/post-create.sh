@@ -53,6 +53,7 @@ git config --global core.editor "code --wait"
 # `causal` - Phase 3 slice SCM (dowhy, scikit-image, scipy, pandas,
 #          pyarrow): road-feature extraction, simulation and the GCM fit.
 #          Leaving it out makes `uv sync` uninstall scipy and friends.
+# `scm` - ChiRho and bnlearn, which solve the slice's causal model.
 # All are declared in pyproject.toml, and pinned (with the rest of the
 # dependency graph) in uv.lock, so those two files stay the single source
 # of truth for versions. `uv sync` installs into $VIRTUAL_ENV (set in the
@@ -60,7 +61,7 @@ git config --global core.editor "code --wait"
 # equivalent to the old `pip install -e ".[dev,viz,ml,dvc,causal]"`, but resolved
 # from the committed lockfile instead of pip re-resolving loose `>=`
 # bounds on every rebuild.
-uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
+uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm
 
 # Git hooks: checks on commit, a quick test subset on push (.pre-commit-config.yaml).
 uv run --no-sync pre-commit install || echo "git hooks not installed - run 'uv run pre-commit install'"

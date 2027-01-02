@@ -36,14 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.data.arcgis.streets import segments_from_geojson
 from csnav.data.arcgis.tiles import web_mercator_tile_info
-from csnav.data.lidar import DemRaster
 from csnav.data.street_topology import StreetRules
-from csnav.geometry.vertical import (
-    Navd88ToWgs84,
-    OrthometricGround,
-    VerticalDatumConfig,
-)
-from csnav.trajectory.config import load_scenario
+from csnav.sim.setup import dem_ground, sim_scenario
 from csnav.trajectory.coverage import agl_from_elevation
 from csnav.trajectory.manifest_builder import (
     ManifestBuilder,
@@ -63,18 +57,14 @@ def main(argv: list[str] | None = None) -> int:
     params_path = Path(args.params)
     root = params_path.parent
     raw = yaml.safe_load(params_path.read_text(encoding="utf-8"))
-    sim = raw["causal_model"]["sim"]
-    scenario = load_scenario(root / sim["scenario"])
-    if sim.get("tube_radius_m") is not None:
-        scenario = scenario.with_tube_radius(float(sim["tube_radius_m"]))
+    scenario = sim_scenario(raw, root)
     conops = scenario.conops
 
     streets_path = root / raw["streets"]["output"]
     segments = segments_from_geojson(json.loads(streets_path.read_text(encoding="utf-8")))
-    converter = Navd88ToWgs84(VerticalDatumConfig.from_dict(raw.get("vertical_datum")))
-    ground = OrthometricGround(DemRaster.open(root / raw["lidar"]["output"]).orthometric_height_m, converter)
+    ground = dem_ground(raw, root / raw["lidar"]["output"])
     logger.info("%d street segments from %s; AGL from the DEM, NAVD88 -> %s", len(segments), streets_path,
-                converter.target_name)  # fmt: skip
+                ground.converter.target_name)  # fmt: skip
 
     tile_level = conops.tile_level
     builder = ManifestBuilder(

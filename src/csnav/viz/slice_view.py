@@ -34,12 +34,10 @@ are kept.
 
 from __future__ import annotations
 
-import base64
 import html
-import io
 import math
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +45,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from shapely.geometry import Polygon, mapping
 
-from csnav.data.ground_truth.labels import PanopticClass
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder
 from csnav.geometry.polyline import axial_difference_deg
 from csnav.scene_graph.expected import (
     ExpectedFeatures,
@@ -62,17 +60,12 @@ from csnav.scene_graph.metric import (
 )
 from csnav.scene_graph.slice_builder import SliceBuilder, SliceEvidence
 from csnav.scene_graph.slice_pose import SlicePose
-from csnav.sim.frames import (
-    CameraFrameLabel,
-    StreetIndex,
-    TileMosaic,
-    camera_view,
-    render_imagery_frame,
-    render_label_frame,
-)
+from csnav.sim.frames import CameraFrameLabel, StreetIndex, TileMosaic
+from csnav.sim.rendering import RenderedSlice, render_slice, true_pose
 from csnav.sim.segmenters import Segmentation, SegmentationSource
 from csnav.sim.track_io import StoredSlice
 from csnav.trajectory.manifest import LandmarkManifest, ManifestBundle
+from csnav.viz.window_imagery import jpeg_data_uri, tint_classes
 
 HAT_COLOR = "#ff7f0e"  # through x̂_t (what N4 receives)
 TRUE_COLOR = "#17becf"  # through x_t
@@ -162,12 +155,6 @@ class SliceReview:
     image: np.ndarray | None
 
 
-def _truth_pose(stored: StoredSlice, evidence: SliceEvidence) -> SlicePose:
-    truth = stored.truth
-    prediction = replace(truth.prediction, waypoint=truth.state)
-    return SlicePose.from_prediction(prediction, evidence.pose.camera, truth.attitude, stored.ground_height_m)
-
-
 def _road_records(review_base: dict[str, Any], evidence: SliceEvidence, label: CameraFrameLabel,
                   seg: Segmentation, delta: np.ndarray, rho: float, statistic: str) -> list[DetectionRecord]:  # fmt: skip
     info = {s.instance_id: s for s in label.segments}
@@ -176,7 +163,7 @@ def _road_records(review_base: dict[str, Any], evidence: SliceEvidence, label: C
     for road in evidence.observation.roads:
         true_id = seg.true_instance.get(road.instance_id, 0)
         truth = info.get(true_id)
-        ids = tuple(truth.segment_ids or ((truth.segment_id,) if truth.segment_id else ())) if truth else ()
+        ids = truth.segment_ids if truth else ()
         base = dict(review_base, kind="road", instance_id=road.instance_id, score=road.score,
                     true_segment_ids=" ".join(ids), has_centerline=road.has_centerline,
                     n_width_samples=road.n_width_samples, width_m=road.width_m(statistic),
@@ -240,30 +227,31 @@ def review_slice(
     segmenter: SegmentationSource,
     builder: SliceBuilder,
     manifests: ManifestBundle | LandmarkManifest,
-    gt_builder: Any,
+    gt_builder: GroundTruthBuilder,
     mosaic: TileMosaic | None = None,
     width_statistic: str = "p75",
 ) -> SliceReview:
     """Render, segment and run N1-N3 for one stored slice, then score it against the truth.
 
-    The frame is rendered at the true state over ``stored.ground_height_m``;
     N2 and N3 run through the stored prediction x̂_t with the true attitude
     (a known input) and ``builder``'s ground. ``manifests`` is the pinned
     bundle (the window is picked by arc length) or one manifest.
     """
-    truth = stored.truth
-    view = camera_view(builder.camera, truth.state, truth.attitude, stored.ground_height_m)
-    label = render_label_frame(gt_builder, streets, view)
-    image = None
-    if mosaic is not None:
-        rgb, covered = render_imagery_frame(mosaic, view)
-        image = rgb if covered.any() else None
-    seg = segmenter.segment(label, image)
-    prediction = truth.prediction
+    rendered = render_slice(stored, streets, segmenter, builder.camera, gt_builder, mosaic)
+    prediction = stored.truth.prediction
     manifest = manifests if isinstance(manifests, LandmarkManifest) else SliceBuilder.manifest_for(manifests, prediction)
-    evidence = builder.build(prediction, truth.attitude, manifest, seg)
+    evidence = builder.build(prediction, stored.truth.attitude, manifest, rendered.segmentation)
+    return review_evidence(stored, rendered, evidence, manifest, width_statistic)
+
+
+def review_evidence(
+    stored: StoredSlice, rendered: RenderedSlice, evidence: SliceEvidence, manifest: LandmarkManifest,
+    width_statistic: str = "p75",
+) -> SliceReview:  # fmt: skip
+    """Score evidence against the truth, whichever prediction it was built through."""
+    truth, label, seg = stored.truth, rendered.label, rendered.segmentation
     pose = evidence.pose
-    truth_pose = _truth_pose(stored, evidence)
+    truth_pose = true_pose(stored, pose.camera)
     through_truth = to_metric(evidence.observation.pixels, truth_pose)
     delta = -pose.from_wgs84(np.array([[truth.state.lon, truth.state.lat]]))[0]
     rho = pose.agl_m / truth_pose.agl_m
@@ -274,7 +262,7 @@ def review_slice(
             "delta_east_m": float(delta[0]), "delta_north_m": float(delta[1])}  # fmt: skip
     records = (*_road_records(base, evidence, label, seg, delta, rho, width_statistic),
                *_junction_records(base, evidence, label, seg, delta, rho))  # fmt: skip
-    return SliceReview(stored, label, seg, evidence, truth_pose, through_truth, delta, rho, context, records, image)
+    return SliceReview(stored, label, seg, evidence, truth_pose, through_truth, delta, rho, context, records, rendered.image)
 
 
 # --------------------------------------------------------------------------- summary
@@ -364,10 +352,7 @@ def frame_panel(review: SliceReview, image_px: int = 640) -> str:
     seg = review.segmentation
     rows, cols = seg.semantic.shape
     base = review.image.astype(float) if review.image is not None else np.full((rows, cols, 3), 70.0)
-    for cls, tint in ((int(PanopticClass.ROAD), (255, 230, 0)), (int(PanopticClass.INTERSECTION), (220, 0, 220))):
-        mask = seg.semantic == cls
-        base[mask] = 0.6 * base[mask] + 0.4 * np.asarray(tint, dtype=float)
-    img = Image.fromarray(base.clip(0, 255).astype(np.uint8))
+    img = Image.fromarray(tint_classes(base, seg.semantic, 0.4))
     scale = min(1.0, image_px / max(rows, cols))
     if scale < 1.0:
         img = img.resize((max(1, round(cols * scale)), max(1, round(rows * scale))), Image.BILINEAR)
@@ -380,9 +365,7 @@ def frame_panel(review: SliceReview, image_px: int = 640) -> str:
         truth_parts = [review.truth_pose.from_wgs84(np.asarray(p, dtype=float)) for p in k.landmark.parts]
         _draw_parts(draw, review.truth_pose, truth_parts, scale, TRUE_COLOR, 2)
         _draw_parts(draw, review.evidence.pose, k.parts_enu, scale, HAT_COLOR, 2)
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=80)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    return jpeg_data_uri(np.asarray(img))
 
 
 # --------------------------------------------------------------------------- map

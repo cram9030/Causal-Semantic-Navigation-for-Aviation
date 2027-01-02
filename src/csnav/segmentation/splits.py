@@ -46,6 +46,7 @@ from typing import Any
 
 import numpy as np
 
+from csnav.data.imagery import find_tile
 from csnav.segmentation.config import SegmentationParams, SplitConfig, VintagePlan, VintageSpec
 
 #: Spatial split names. ``buffer`` tiles are never trained or validated on.
@@ -288,8 +289,7 @@ def record_for_sidecar(
 
     note = ""
     raster_path = sidecar_path.with_suffix(".tif")
-    imagery_path = vintage.imagery_dir / f"{stem}.tif"
-    if not imagery_path.exists():
+    if find_tile(vintage.imagery_dir, stem) is None:
         role, note = "excluded", "no_imagery"
     elif not raster_path.exists():
         role, note = "excluded", "no_label_raster"

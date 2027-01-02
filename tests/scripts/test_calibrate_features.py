@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import importlib.util
 import json
 import sys
 import types
@@ -13,16 +12,9 @@ import numpy as np
 import pytest
 import yaml
 
+from tests.helpers import load_script
 from tests.segmentation.test_windows import make_grid_dataset
 
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def _load_script():
-    spec = importlib.util.spec_from_file_location("calibrate_features", ROOT / "scripts" / "calibrate_features.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
@@ -34,7 +26,8 @@ def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
             "default_width_m": 6.0,
             "intersection_radius_m": 3.0,
             "intersection_snap_m": 2.0,
-            "vintages": {v: {"imagery_dir": f"imagery/{v}", "streets_geojson": "streets.geojson", "year": 2000 + i}
+            "label_sets": {"streets": {"streets_geojson": "streets.geojson", "level": 21}},
+            "vintages": {v: {"imagery_dir": f"imagery/{v}", "label_set": "streets", "year": 2000 + i}
                          for i, v in enumerate(vintages)},
         },
         "segmentation": {
@@ -55,7 +48,7 @@ def _params(tmp: Path, vintages: dict[str, str], **calibration) -> Path:
 def _run(tmp: Path, params: Path, manifest: Path, *extra: str) -> dict:
     out = tmp / "out"
     args = ["--params", str(params), "--manifest", str(manifest), "--out-dir", str(out), *extra]
-    assert _load_script().main(args) == 0
+    assert load_script("calibrate_features").main(args) == 0
     return json.loads((out / "width_summary.json").read_text())
 
 
@@ -135,6 +128,33 @@ def test_prediction_pass_joins_instances_cut_by_tile_seams(tmp_path, monkeypatch
     assert all(float(r["iou"]) > 0.9 for r in pred)
     page = (tmp_path / "out" / "feature_map.html").read_text()
     assert "prediction Stage A (2 roads, 0 FP, 0 missed)" in page
+
+
+class _ForgetfulModel(_FakeModel):
+    """Misses everything in one fixed crop out of every 7."""
+
+    def infer(self, images, *thresholds):
+        start, out = _FakeModel.tiles_seen, super().infer(images, *thresholds)
+        return [_FakePanoptic(p.semantic * 0, p.instance * 0, {}) if (start + i) % 7 == 3 else p for i, p in enumerate(out)]
+
+
+@pytest.mark.parametrize("overlap", [0.0, 0.5])
+def test_tile_overlap_setting_removes_breaks_at_tile_seams(tmp_path, monkeypatch, overlap):
+    vintages = {"v2026": "holdout"}
+    manifest, _, _ = make_grid_dataset(tmp_path, vintages=vintages)
+    fake = types.ModuleType("csnav.segmentation.model")
+    fake.Mask2FormerModel = type("Mask2FormerModel", (), {"load": staticmethod(lambda path: (_ForgetfulModel(), {}))})
+    monkeypatch.setitem(sys.modules, "csnav.segmentation.model", fake)
+    _FakeModel.tiles_seen = 0
+    summary = _run(tmp_path, _params(tmp_path, vintages, tile_overlap=overlap), manifest, "--checkpoint", "fake.pt")
+    assert _FakeModel.tiles_seen == (100 if overlap == 0 else 19 * 19)
+    seams, roads = summary["tile_seams"], summary["features"]["pred"]["all"]["roads"]["status"]
+    assert seams["tile_overlap"] == overlap and seams["seam_crossings"] > 0
+    assert seams["inside_break_rate"] < 0.02
+    if overlap == 0:
+        assert seams["seam_break_rate"] > 0.1 and roads.get("piece", 0) >= 1 and "false_positive" not in roads
+    else:
+        assert seams["seam_break_rate"] < 0.02 and roads == {"scored": 2}
 
 
 def test_incomplete_windows_are_skipped_and_an_empty_run_fails(tmp_path):

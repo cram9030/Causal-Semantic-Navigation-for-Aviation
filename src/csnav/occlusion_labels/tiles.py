@@ -1,8 +1,10 @@
 """Imagery for the windows being labeled: reused where it is on disk, fetched one window at a time where not.
 
-Tiles already fetched for the pipeline are read in place. New ones go to the
-labeling tool's own directory, because DVC deletes files in ``fetch_imagery``'s
-output that its run did not write. A tile the server does not have, or sends
+Tiles come from the archive of reprojected GeoTIFFs (``occlusion_labels.geotiff_dir``)
+where it has them, and are read in place. New ones go to the labeling tool's own
+directory, in the same form. The pipeline's native tiles
+(`csnav.data.imagery`) are never used here: `LabelImagery.fingerprint` hashes
+file bytes, so a window stored another way would no longer match its labels. A tile the server does not have, or sends
 as one flat color, leaves an empty ``.missing`` marker so it is asked for once.
 """
 
@@ -58,7 +60,7 @@ class LabelImagery:
     def __init__(self, existing_dir: str | Path, own_dir: str | Path, level: int) -> None:
         self.existing_dir, self.own_dir, self.level = Path(existing_dir), Path(own_dir), level
         if self.existing_dir.resolve() == self.own_dir.resolve():
-            raise ValueError("labeling tiles must not be written into fetch_imagery's output")
+            raise ValueError("labeling tiles must not be written into the archive of fetch_imagery's GeoTIFFs")
 
     def _name(self, row: int, col: int) -> str:
         return f"{self.level}_{row}_{col}.tif"

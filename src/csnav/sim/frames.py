@@ -27,7 +27,7 @@ matching `csnav.geometry.camera`.
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,7 +41,7 @@ from csnav.data.arcgis.models import LevelOfDetail, TileInfo
 from csnav.data.arcgis.streets import StreetSegment, segment_geometry
 from csnav.data.ground_truth.labels import PanopticClass, SegmentInfo
 from csnav.data.ground_truth.rasterize import GroundTruthBuilder, LabelShape
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import find_tile, read_tile
 from csnav.geometry import shapes
 from csnav.geometry.camera import Attitude, Camera
 from csnav.geometry.local_frame import LocalFrame
@@ -200,8 +200,31 @@ def render_label_frame(
     return CameraFrameLabel(view, semantic, instance, tuple(s.info for s in kept), kept)
 
 
+def nearest_pixels(transform: Affine, shape: tuple[int, int], lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(row, col)`` of the raster pixel under each WGS84 point (degrees); points outside get the edge pixel.
+
+    ``transform`` maps pixel (col, row) corners to (lon, lat) degrees.
+    """
+    col, row = ~transform @ (np.asarray(lon, dtype=float), np.asarray(lat, dtype=float))
+    return (np.clip(np.floor(row).astype(int), 0, shape[0] - 1), np.clip(np.floor(col).astype(int), 0, shape[1] - 1))
+
+
+def ground_under_pixels(view: CameraView, rows_per_chunk: int = 256) -> Iterator[tuple[slice, np.ndarray, np.ndarray]]:
+    """``(image rows, lon, lat)`` in chunks: the WGS84 point (degrees) each camera pixel shows on the flat ground.
+
+    ``lon`` and ``lat`` are ``(rows in the chunk, cols)``. Chunks bound the memory for large sensors.
+    """
+    rows, cols = view.shape
+    for r0 in range(0, rows, rows_per_chunk):
+        r1 = min(r0 + rows_per_chunk, rows)
+        v, u = np.meshgrid(np.arange(r0, r1, dtype=float), np.arange(cols, dtype=float), indexing="ij")
+        east, north = view.camera.pixel_to_ground(u, v, view.position_enu, view.attitude, view.ground_up)
+        ll = view.frame.to_wgs84(east.ravel(), north.ravel(), np.full(east.size, view.ground_up))
+        yield slice(r0, r1), np.asarray(ll.lon).reshape(u.shape), np.asarray(ll.lat).reshape(u.shape)
+
+
 class TileMosaic:
-    """Reads imagery tiles ``{level}_{row}_{col}.tif`` (EPSG:4326 GeoTIFFs) from ``imagery_dir`` on demand.
+    """Reads imagery tiles (see `csnav.data.imagery`) from ``imagery_dir`` on demand.
 
     Tiles under a footprint are found from the tile scheme (``tile_info``,
     default `standard_web_mercator_tile_info`) - the directory is never
@@ -217,18 +240,14 @@ class TileMosaic:
         self.cache_tiles = cache_tiles
         self._cache: OrderedDict[str, tuple[np.ndarray, Affine] | None] = OrderedDict()
 
-    def _tile(self, stem: str) -> tuple[np.ndarray, Affine] | None:
+    def tile(self, row: int, col: int) -> tuple[np.ndarray, Affine] | None:
+        """One tile's ``(H, W, 3)`` RGB and its pixel -> WGS84 degrees transform; ``None`` without a file."""
+        stem = f"{self.level}_{row}_{col}"
         if stem in self._cache:
             self._cache.move_to_end(stem)
             return self._cache[stem]
-        path = self.imagery_dir / f"{stem}.tif"
-        value = None
-        if path.exists():
-            import rasterio
-
-            with rasterio.open(path) as src:
-                transform = src.transform
-            value = (read_imagery_rgb(path), transform)
+        path = find_tile(self.imagery_dir, stem)
+        value = None if path is None else read_tile(path)
         self._cache[stem] = value
         if len(self._cache) > self.cache_tiles:
             self._cache.popitem(last=False)
@@ -245,13 +264,11 @@ class TileMosaic:
             sel = ~covered & (lon >= b.xmin) & (lon < b.xmax) & (lat > b.ymin) & (lat <= b.ymax)
             if not sel.any():
                 continue
-            tile = self._tile(f"{ref.level}_{ref.row}_{ref.col}")
+            tile = self.tile(ref.row, ref.col)
             if tile is None:
                 continue
             image, transform = tile
-            col, row = ~transform @ (lon[sel], lat[sel])
-            r = np.clip(np.floor(row).astype(int), 0, image.shape[0] - 1)
-            c = np.clip(np.floor(col).astype(int), 0, image.shape[1] - 1)
+            r, c = nearest_pixels(transform, image.shape[:2], lon[sel], lat[sel])
             idx = np.flatnonzero(sel)
             rgb[idx] = image[r, c]
             covered[idx] = True
@@ -269,13 +286,8 @@ def render_imagery_frame(mosaic: TileMosaic, view: CameraView, rows_per_chunk: i
     out = np.zeros((rows, cols, 3), dtype=np.uint8)
     covered = np.zeros((rows, cols), dtype=bool)
     footprint = view.footprint_wgs84()
-    u_row = np.arange(cols, dtype=float)
-    for r0 in range(0, rows, rows_per_chunk):
-        r1 = min(r0 + rows_per_chunk, rows)
-        v, u = np.meshgrid(np.arange(r0, r1, dtype=float), u_row, indexing="ij")
-        east, north = view.camera.pixel_to_ground(u, v, view.position_enu, view.attitude, view.ground_up)
-        ll = view.frame.to_wgs84(east.ravel(), north.ravel(), np.full(east.size, view.ground_up))
-        rgb, cov = mosaic.sample(np.asarray(ll.lon), np.asarray(ll.lat), footprint)
-        out[r0:r1] = rgb.reshape(r1 - r0, cols, 3)
-        covered[r0:r1] = cov.reshape(r1 - r0, cols)
+    for at, lon, lat in ground_under_pixels(view, rows_per_chunk):
+        rgb, cov = mosaic.sample(lon, lat, footprint)
+        out[at] = rgb.reshape(*lon.shape, 3)
+        covered[at] = cov.reshape(lon.shape)
     return out, covered

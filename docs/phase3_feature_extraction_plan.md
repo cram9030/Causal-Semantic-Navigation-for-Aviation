@@ -1,9 +1,13 @@
 # Phase 3 plan: road-feature extraction and the slice-local SCM
 
-**Status (2026-12-24): revision 3, partly built.** Steps 1-5 of §11 are done:
+**Status (2027-01-01): revision 3, partly built.** Steps 1-5 of §11 are done:
 camera projection, N3 Stage A with its calibration, simulation, N1, and the rest
 of the slice's evidence: N3 Stage B, the expected candidate features and the N2
-lookup. Next is step 6, N4. N4, N5 and the filter loop are not started. §6 is
+lookup. Step 6 (N4), a stand-in for N5 and the filter loop run on the trained
+network's masks, with hand-set or measured noise values; see
+[`phase3_n4_design.md`](phase3_n4_design.md) §6.1 and §7. Next is replacing the N4
+solver, which is not a structural causal model, as planned in [`phase3_scm_plan.md`](phase3_scm_plan.md);
+then N5 as a factor graph. Integrity is not started. §6 is
 the mathematical reference they are implemented against; every symbol in it is
 defined in §6.1.
 Its open choices are marked **pending confirmation**; §12 lists them. The
@@ -12,11 +16,11 @@ definitions the notation pass of §6.1 had to supply were confirmed on
 
 | Node | Built | Missing |
 |---|---|---|
-| N1 Predict | `scene_graph/predict.py` | coasting when I_{t-1} = 0 (§12, item 1) |
+| N1 Predict | `scene_graph/predict.py`: previous estimate + planned velocity × time (§6.2) | coasting when I_{t-1} = 0 (§12, item 1) |
 | N2 Possible roads | `SliceBuilder.lookup_candidates` (dilated footprint over `LandmarkManifest.query`, `query_intersections`); expected features in `scene_graph/expected.py` | none |
 | N3 Features | Stage A, `segmentation/features.py`; Stage B, `scene_graph/metric.py` | none |
-| N4 Match | none | all |
-| N5 Posterior | none (integrity settings are in `conops`) | all |
+| N4 Match | `causal_model/association.py`; its formulas are in [`phase3_n4_math.md`](phase3_n4_math.md) | the structural causal model itself: the solver does not use the graph ([`phase3_scm_plan.md`](phase3_scm_plan.md)) |
+| N5 Posterior | a stand-in: a Kalman update of one slice (`causal_model/localization.py`) | the factor graph (`phase3_n4_design.md` §8, item 5), integrity |
 
 Module boundaries and class diagrams are in `INTEGRATION_PLAN.md` §6-§7. §9 here
 lists the same modules and must agree with them.
@@ -79,7 +83,7 @@ images still have the full graph.
 
 | Node | §3.4 name | Inputs (parents) | Outputs | Mechanism | Fitted? |
 |---|---|---|---|---|---|
-| N1 | Predict x(t) | x_{t-1}, P_{t-1}, I_{t-1} (previous slice); Δt; attitude a_t | x̂_t, Σ̂_t, arc length s_t | constant-velocity arc-length progress along the active trajectory (§6.2) | no (core decision 5) |
+| N1 | Predict x(t) | x_{t-1}, P_{t-1}, I_{t-1} (previous slice); Δt; attitude a_t | x̂_t, Σ̂_t, arc length s_t | previous estimate moved by the planned velocity × Δt (§6.2) | no (core decision 5) |
 | N2 | Possible roads | x̂_t, Σ̂_t; a_t; pinned manifest M_w | candidate set C_t with attributes and known geometry | lookup: M_w ∩ dilated FOV (§6.3) | no (core decision 3) |
 | N3 | Mask2Former (feature side) | camera image 𝓘_t; x̂_t, a_t | features f_t (metric, via ĥ_t); pixel observations u_d | Mask2Former + deterministic extraction (§5, §6.4) | no (network trained in Phase 2) |
 | N4 | Mask2Former match | f_t; C_t attributes; x̂_t, Σ̂_t; Phase 2 noise priors | per-detection identity posteriors π_{d,k}; K-best association hypotheses θ with P(θ \| f) | class-tied noise and detection mechanisms (§6.5) | **yes**: DoWhy-GCM |
@@ -357,6 +361,13 @@ intersection ring per tile piece with legs missing. The first V5 run on real dat
   that touch across a tile seam are joined (transitively; score =
   area-weighted mean). Without the join a road would arrive as ~10 tile
   fragments, none matching its GT instance.
+- **Overlap and pieces** (since the results above). With
+  `causal_model.calibration.tile_overlap` > 0 the model runs on overlapping
+  tile-sized crops that vote (`OverlapPrediction`), so one crop that misses a road
+  no longer cuts it. A prediction lying on a true road without matching it whole is
+  a `piece`, not a false positive. `width_summary.json` `tile_seams` compares
+  breaks at tile seams with breaks inside tiles. The results table predates this.
+  Reasons and settings: `phase3_n4_design.md` §5.
 
 The flight frames of step 4 are already camera-scale mosaics, so this only
 changes how calibration reads the Phase 2 data, not Stage A itself.
@@ -557,14 +568,19 @@ distribution; $`\mathbf{1}[\cdot]`$ is 1 when its condition holds, else 0.
 
 ### 6.2 N1 Predict (deterministic)
 
-The previous estimate is first projected onto the active trajectory
-$`\tau`$, and then advanced at the scheduled speed:
+Simple kinematics: the previous estimate moves by the planned velocity times
+the elapsed time. The route $`\tau`$ only supplies the velocity:
 
 ```math
 s_{t-1} = \Pi_\tau\!\left(x_{t-1}\right), \qquad
 s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
-\hat{x}_t = \tau(s_t)
+\hat{x}_t = x_{t-1} + \big(\tau(s_t) - \tau(s_{t-1})\big)
 ```
+
+An offset from the route, to the side or in height, is kept. On a straight leg
+the bracket is velocity times time; across a turn it is the planned
+displacement. (Until 2026-12-31 this was $`\hat{x}_t = \tau(s_t)`$, which
+dropped the offset at every step.)
 
 ```math
 \hat{\Sigma}_t = \operatorname{diag}\!\left(\sigma_{\mathrm{lat}}^2,\ \sigma_{\mathrm{lat}}^2,\ \sigma_{\mathrm{v}}^2\right),\qquad
@@ -573,13 +589,13 @@ s_t = s_{t-1} + v_\tau(s_{t-1})\,\Delta t, \qquad
 ```
 
 Where:
-- $`x_{t-1}`$ is the previous slice's state (WGS84). Only its horizontal
-  position is used, by the projection.
+- $`x_{t-1}`$ is the previous slice's state (WGS84). The addition is done in the
+  trajectory's local ENU frame.
 - $`\Pi_\tau`$ is `Trajectory.project`, the arc length of the nearest point of
   $`\tau`$; $`v_\tau`$ is `Trajectory.speed_at`, the scheduled ground speed
   (m/s); $`\tau(s)`$ is `Trajectory.point_at`, which includes the planned height.
 - $`\Delta t`$ is the time since slice $`t-1`$ (s).
-- $`\hat{x}_t`$ is computed in WGS84, and defines the slice frame: in it,
+- $`\hat{x}_t`$ is converted back to WGS84, and defines the slice frame: in it,
   $`\hat{x}_t = (0, 0, \hat{h}_t)`$.
 - $`\hat{\Sigma}_t`$ is diagonal in (east, north, up). $`\sigma_{\mathrm{lat}}`$
   makes $`r_{\mathrm{tube}}`$ the 95 % radius of a circular 2-D normal:
@@ -736,6 +752,11 @@ Where:
   $`o_d - o_k(\hat{x}_t) = \mathbf{n}_k^{\top}\Delta`$.
 
 ### 6.5 N4 Match / identity (fitted DoWhy-GCM mechanisms)
+
+> **What is built differs.** [`phase3_n4_math.md`](phase3_n4_math.md) has the
+> formulas the code evaluates: one CSJ row per landmark, occlusion as a hidden
+> state, partial detections, and intersections that link the rows. This section
+> is the original plan.
 
 **Latent identity.** Each detection $`d`$ has an identity
 $`\kappa_d \in C_t \cup \{\varnothing\}`$: the candidate landmark it is, or
@@ -931,6 +952,10 @@ Every noise model exposes a density (scipy-backed or KDE), never a bare
 
 ### 6.6 N5 Localization reconstruction = Posterior x(t)
 
+> **Not built as written.** Today's code is a Kalman update of one slice, a
+> stand-in. N5 is to become a factor graph over the chain with a choice of
+> solvers; `phase3_n4_design.md` §8 item 5 lists the differences.
+
 **Per-hypothesis solve.** For each $`\theta \in \Theta_K`$, the pixel
 observations are reprojected through a **candidate** state $`x`$, not through
 $`\hat{x}_t`$:
@@ -1053,6 +1078,10 @@ of a slice are everything N1-N5 compute in it (not its input state or output
 state). Given the state that enters a slice and the state that leaves it,
 nothing inside the slice depends on any other slice.
 
+As built, the state handed on also holds each row's occlusion probabilities,
+which change between slices at `occlusion_change_per_s`
+(`phase3_n4_math.md` §3).
+
 This is the regression test in §10 (testing priority 3) and the d-separation
 check shown in V2. The filter loop (`causal_model/filter_loop.py`) is the
 custom code that feeds $`(x_t, P_t, I_t)`$ into the next slice (core decision
@@ -1121,7 +1150,8 @@ which only simulation provides. The `csnav.sim` package:
   tile-scheme arithmetic and opened through a small LRU cache, resampled
   nearest-neighbour onto the camera grid.
 - `segmenters`: `OracleSource`, `NoisyOracleSource` (Phase 2 `DetectionKernel`s or
-  fixed rates, plus whole-pixel width noise) and `Mask2FormerSource`. Every
+  fixed rates, plus whole-pixel width noise). The trained network's masks come
+  from `flight_prediction` and `flight_masks`, at training scale. Every
   source records each prediction's true instance (0 = false positive).
 - Each frame's ground is a flat plane at the height under the true state,
   stored per slice as `ground_height_m` (WGS84 ellipsoidal): the 3DEP DEM
@@ -1137,8 +1167,8 @@ up in V3 and V6; acting on that is deferred (§13).
 
 **Occlusion rates are hand-labeled, not simulated.** Neither the CSJ labels nor the segmenter can say how
 often a road is covered, so a person labels it on held-out windows: [`occlusion_labeling.md`](occlusion_labeling.md),
-stage `summarize_occlusion`. The rates are at native resolution (`native_6cm`), and no mechanism uses them
-yet.
+stage `summarize_occlusion`. The rates are at native resolution (`native_6cm`). They are N4's occlusion prior, by road width
+([`phase3_n4_design.md`](phase3_n4_design.md) §4.2).
 
 ---
 
@@ -1148,8 +1178,10 @@ Graph views are Plotly with layered layouts, never lat/lon (CLAUDE.md "what
 not to do"). Geographic views are folium. Every view with many slices or
 frames takes a bounded selection (`--slices`, `--limit`, one window).
 
-**Status:** V5 and V6 are built, and V4 at step-5 scope (below). The others
-wait for the node they show (§11).
+**Status:** V5 and V6 are built, V4 at step-5 scope (below), and V1, V11 and
+the error distributions of V8 as one page, the slice inspector (DVC
+`solve_slices`, `phase3_n4_design.md` §6). The others wait for the node they
+show (§11).
 
 **V4 as built for step 5** (`viz/slice_view.py`, `scripts/visualize_slices.py`,
 DVC `visualize_slices` -> `out/phase3/features/slice_view.html`). For a bounded
@@ -1249,7 +1281,13 @@ src/csnav/
 ├── sim/                       # offline only
 │   ├── tracks.py, track_io.py # true-track sampler with x̂_t per slice; Parquet streaming
 │   ├── frames.py              # footprint -> streamed tile mosaic -> camera-grid frame
-│   ├── segmenters.py          # oracle, noisy oracle and Mask2Former sources with true identities
+│   ├── setup.py               # the simulation's scenario and ground, from params.yaml
+│   ├── segmenters.py          # where masks come from: the network's files, oracle, noisy oracle; true identities
+│   ├── flight_prediction.py   # the network over the ground a flight sees, each piece once
+│   ├── flight_masks.py        # its masks per frame and their files; which slices are selected
+│   ├── rendering.py           # one stored slice as the camera saw it, segmented
+│   ├── slice_inputs.py        # what the slice scripts share: settings, streets, manifests, masks
+│   ├── slice_scoring.py       # solved slices against the truth
 │   └── streets.py             # synthetic street grid for tests
 ├── scene_graph/
 │   ├── predict.py             # N1
@@ -1257,20 +1295,26 @@ src/csnav/
 │   ├── metric.py              # N3 Stage B, FrameObservation + x̂_t -> MetricObservation
 │   ├── expected.py            # candidate + x̂_t -> expected features (§6.5)
 │   └── slice_builder.py       # SliceBuilder (UML), N1 -> N2 -> N3
-├── causal_model/              # planned
-│   ├── slice_dag_spec.py      #   SliceDAGSpec.to_networkx(): N1..N5 + plates
-│   ├── mechanisms.py          #   deterministic FCMs; class-tied noise models with densities
-│   ├── fit_gcm.py             #   GCMFitter.fit; identity likelihoods via do(κ_d = k) (§6.5)
-│   ├── association.py         #   Murty K-best + topology factor (§6.5)
-│   ├── localization.py        #   N5: per-hypothesis Gauss-Newton, weights, PL, I_t (§6.6)
-│   └── filter_loop.py         #   FilterLoop.run: chains slices (§6.7); ENU <-> WGS84 at the boundary
+├── causal_model/              # N4 and N5 as built; formulas in phase3_n4_math.md
+│   ├── slice_dag_spec.py      #   SLICE_DAG: the causal diagram
+│   ├── config.py              #   solver settings, noise values and their sets
+│   ├── slice_problem.py       #   one slice's evidence, arranged for solving
+│   ├── hypothesis_search.py   #   beam search over sets of CSJ IDs
+│   ├── hypothesis_score.py    #   probability of one set, hidden states summed out
+│   ├── solution.py            #   the answer: hypotheses, hidden states
+│   ├── association.py         #   solve_slice: the three steps above
+│   ├── streets.py             #   hidden states of streets and rows, within and between slices
+│   ├── localization.py        #   stand-in for N5: Kalman update of one slice
+│   ├── filter_loop.py         #   FilterLoop: chains slices (§6.7)
+│   ├── trace.py, tables.py    #   a solved slice and a noise set, for the slice inspector
+│   ├── noise_fit.py           #   the `measured` noise set
+│   └── fit_gcm.py             #   planned: GCMFitter.fit; identity likelihoods via do(κ_d = k) (§6.5)
 └── viz/
     ├── feature_map.py         # V5 (folium review map)
     ├── feature_view.py        # V6
     ├── slice_view.py          # V4 at step-5 scope (folium, per simulated slice)
-    ├── causal_view.py         # planned: V1, V2, V3, V9 (Plotly)
-    ├── fov_view.py            # planned: V7, V10, V11 (V4's N4 colouring joins slice_view.py)
-    └── filter_view.py         # planned: V8
+    ├── slice_inspector.py     # V1, V11 and the error part of V8, as one page
+    └── fov_view.py            # planned: V7, V10
 ```
 
 - **Dependencies** (done): the `causal` extra holds `dowhy`, `scikit-image`,
@@ -1280,24 +1324,28 @@ src/csnav/
   (`alert_limit_m`, `epsilon_ca`, `alpha`, `k_md`, `w_min`). These sit next to
   the tube radius, because they are CONOPS settings and will be swept later.
 - **Config, `params.yaml` `causal_model:` block**: `features`, `calibration`,
-  `sim` and `output` exist. The association gate, `K`, the width statistic and
-  the fitting vintages are added with the steps that read them.
+  `sim`, `solver` (gate, beam width, clean rule), `mechanisms`, `noise_sets`, `solve_slices`,
+  `slice_view` and `output` exist. The width statistic and the fitting vintages are added with the
+  steps that read them.
 - **DVC stages**, each with an explicit file-level `deps:` list:
   1. `calibrate_features` (V5, V6): done;
   2. `simulate_flights`: done; `build_sim_manifests` (the simulated
      scenario's pinned manifests) and `visualize_slices` (V4): done;
-  3. `extract_slice_features`: planned;
+  3. `predict_labeled_windows` and `measure_noise`, the measurements N4's noise is fitted on
+     ([`phase3_n4_design.md`](phase3_n4_design.md) §4.4): done, first results there; `fit_noise`, the `measured` noise set: done;
+     `extract_slice_features`: planned;
   4. `fit_slice_scm`: planned;
-  5. `run_filter`: planned;
-  6. `visualize_causal`: planned.
+  5. `predict_flight_masks` and `solve_slices` (the chain and its inspector): done. They replace the
+     planned `run_filter` and `visualize_causal`.
 
 ---
 
 ## 10. Tests
 
 Ordered by CLAUDE.md's testing priorities. Items 1-4 are in place, under
-`tests/geometry/`, `tests/segmentation/` and `tests/scene_graph/`; 5-8 come
-with their nodes.
+`tests/geometry/`, `tests/segmentation/` and `tests/scene_graph/`, and 5 and 7 under
+`tests/causal_model/`, against the solver as built (a brute-force posterior in place of GCM
+sampling). 6 is in place for the stand-in, without integrity; 8 comes with the GCM fits.
 
 1. **Projection** (§6.4): `ground_to_pixel(pixel_to_ground(p)) == p`; nadir GSD
    equals $`2h^{\mathrm{AGL}}\tan(\mathrm{HFOV}/2)/N_x`$; ENU ↔ WGS84 at the
@@ -1353,11 +1401,13 @@ with their nodes.
 5. **N3 Stage B, expected features and N2. Done** (§6.3-§6.4 "as built").
    The `extract_slice_features` DVC stage is left to step 6, which is the
    first reader of its rows.
-6. **N4** (next): SliceDAGSpec, mechanisms, GCM fit, association, with **V1, V3 and
-   V11**. Its detection priors need camera-scale counts: the per-tile Phase 2
+6. **N4. Done except the GCM fit and V3**, in the form of `phase3_n4_design.md`, with V1 and
+   V11 in the slice inspector. Its detection priors need camera-scale counts: the per-tile Phase 2
    rates do not describe what §5 measures on stitched windows.
-7. **N5**: localization and integrity, with **V7**.
-8. **Filter loop**, with **V2, V4, V8 and V9** and the decoupling test.
+7. **N5** (next): a factor graph in place of today's one-slice stand-in, and integrity, with
+   **V7**. Why height is hardly corrected is looked into here (`phase3_n4_design.md` §8).
+8. **Filter loop. Done**, with the decoupling test, the slice-to-slice part of V2 and the
+   error part of V8. V4's identification colouring and V9 are open.
 9. **V10**, plus `docs/phase3_slice_scm.md` as the as-built reference.
 
 Tier-3 features are added only where V6, V8 or V11 show a gap they would
@@ -1367,9 +1417,9 @@ close.
 
 ## 12. Pending confirmation
 
-The proposed defaults below are written into §6 and marked there. None is built
-yet, so all three can still change cheaply. Item 1 is needed by step 8, items 2
-and 3 by step 7.
+The proposed defaults below are written into §6 and marked there. Item 2 is
+how the stand-in for N5 works today; items 1 and 3 are not built. All three can still
+change cheaply, and are needed by step 7.
 
 1. **Coasting.** When $`I_{t-1} = 0`$, N1 starts from $`\hat{x}_{t-1}`$
    instead of $`x_{t-1}`$ (§6.2).
@@ -1377,6 +1427,13 @@ and 3 by step 7.
    $`\tilde{x}_{\theta^\star}`$, not the $`w_\theta`$-weighted mixture (§6.6).
 3. **Integrity flag.** $`I_t`$ is the product of three tests: association
    probability, protection level vs. alert limit, and residual χ² (§6.6).
+
+**N4 (2026-12-24), step 6.** `phase3_n4_design.md` holds the causal diagram,
+the occlusion model and the decisions taken, and supersedes §6.5-§6.6 where they
+differ: a landmark is one CSJ row, occlusion is a hidden state solved for each
+row, and `causal_model.solver.mode` chooses between one joint inference and
+N4-then-N5. The solver is built (`causal_model/association.py`,
+`localization.py`), with hand-set and measured noise values; the GCM fits and the integrity flag are not.
 
 **Confirmed (2026-12-24): definitions the notation pass supplied.** Writing
 down every symbol of §6 on 2026-12-23 found these gaps. The defaults below are

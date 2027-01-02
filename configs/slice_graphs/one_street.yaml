@@ -1,0 +1,3 @@
+# Every row resembles every other one, as if they were all on one street.
+extends: base
+one_street: true

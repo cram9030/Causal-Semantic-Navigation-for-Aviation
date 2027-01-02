@@ -72,6 +72,10 @@ class OcclusionLabelConfig:
     ``aoi`` is WGS84 degrees ``(min_lon, min_lat, max_lon, max_lat)``;
     ``window_margin_cells`` canonical cells; ``min_visible_m`` and
     ``width_class_edges_m`` meters (``None`` until the cut-offs are chosen).
+    ``geotiff_dir`` holds the archived WGS84 GeoTIFFs (one folder per service)
+    and is only read; ``imagery_dir`` takes the tiles fetched for labeling. A
+    label's fingerprint covers those files' bytes, so neither may point at
+    tiles stored another way.
     """
 
     aoi: Bounds
@@ -82,6 +86,7 @@ class OcclusionLabelConfig:
     width_class_edges_m: tuple[float, float] | None
     state_cutoffs: tuple[float, float]
     labels_dir: Path
+    geotiff_dir: Path
     imagery_dir: Path
     min_window_coverage: float
     tile_estimate_kb: float
@@ -115,6 +120,7 @@ class OcclusionLabelConfig:
             width_class_edges_m=None if edges is None else tuple(float(e) for e in edges),  # type: ignore[arg-type]
             state_cutoffs=tuple(float(c) for c in block["state_cutoffs"]),  # type: ignore[arg-type]
             labels_dir=Path(block["labels_dir"]),
+            geotiff_dir=Path(block["geotiff_dir"]),
             imagery_dir=Path(block["imagery_dir"]),
             min_window_coverage=float(block["min_window_coverage"]),
             tile_estimate_kb=float(block["tile_estimate_kb"]),

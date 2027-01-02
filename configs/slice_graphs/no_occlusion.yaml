@@ -1,0 +1,3 @@
+# No hidden occlusion at all: a CSJ ID or intersection is seen as often as on average.
+extends: base
+remove_nodes: [street_noise, occlusion_noise, street_state, row_state, disc_state]

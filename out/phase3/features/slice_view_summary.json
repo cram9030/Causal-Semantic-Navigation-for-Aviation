@@ -3,10 +3,10 @@
   "roads_observed": 75,
   "intersections_observed": 23,
   "false_positives": 0,
-  "candidate_roads_per_slice": 12.27,
+  "candidate_roads_per_slice": 12.47,
   "prediction_error_m": {
-    "mean": 3.3171,
-    "max": 11.4987
+    "mean": 3.0774,
+    "max": 7.0898
   },
   "n2_recall": {
     "roads": 1.0,
@@ -19,15 +19,15 @@
   },
   "road_offset_residual_m": {
     "n": 63,
-    "rms": 1.1049,
-    "p90_abs": 1.3943
+    "rms": 1.1071,
+    "p90_abs": 1.429
   },
   "road_bearing_error_deg": {
-    "p90_abs": 3.4732
+    "p90_abs": 3.4731
   },
   "intersection_position_residual_m": {
     "n": 14,
-    "median": 0.0163,
+    "median": 0.0161,
     "p90": 0.0382
   },
   "intersection_legs_exact": 1.0,

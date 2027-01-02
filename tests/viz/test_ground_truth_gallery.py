@@ -87,8 +87,8 @@ def test_render_tile_images_skips_existing_by_default(tmp_path, label, imagery_p
 
     calls = []
     monkeypatch.setattr(
-        "csnav.viz.ground_truth_gallery.read_imagery_rgb",
-        lambda path: calls.append(path) or np.zeros((4, 4, 3), dtype=np.uint8),
+        "csnav.viz.ground_truth_gallery.read_tile",
+        lambda path: calls.append(path) or (np.zeros((4, 4, 3), dtype=np.uint8), None),
     )
     gallery_tile = render_tile_images(label, imagery_path, output_dir)
 
@@ -105,9 +105,9 @@ def test_render_tile_images_overwrite_forces_a_re_render(tmp_path, label, imager
 
     def fake_read(path):
         calls.append(path)
-        return np.zeros((*shape, 3), dtype=np.uint8)
+        return np.zeros((*shape, 3), dtype=np.uint8), label.transform
 
-    monkeypatch.setattr("csnav.viz.ground_truth_gallery.read_imagery_rgb", fake_read)
+    monkeypatch.setattr("csnav.viz.ground_truth_gallery.read_tile", fake_read)
     render_tile_images(label, imagery_path, output_dir, overwrite=True)
 
     assert calls == [imagery_path]

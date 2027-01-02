@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rasterio
-from rasterio.transform import from_bounds
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -18,44 +17,44 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import build_ground_truth as bgt  # noqa: E402
 import visualize_ground_truth as vgt  # noqa: E402
 
+from csnav.geometry.tile_grid import tile_grid  # noqa: E402
+
 
 def _run(module, argv, monkeypatch):
     monkeypatch.setattr(sys, "argv", [module.__name__, *argv])
     module.main()
 
 
-BOUNDS = (-121.9008, 37.3300, -121.8992, 37.3316)
-WIDTH, HEIGHT = 64, 64
+ROW, COL = 101731, 42307  # level 18, near downtown San Jose
 TILE_COUNT = 5
+GRIDS = {f"18_{ROW}_{COL + k}": tile_grid(18, ROW, COL + k) for k in range(TILE_COUNT)}
+XMIN, YMIN, _, YMAX = tile_grid(18, ROW, COL).bounds  # WGS84 degrees, west end of the row of tiles
+XMAX = tile_grid(18, ROW, COL + TILE_COUNT - 1).bounds[2]
+MID_LAT = (YMIN + YMAX) / 2
 
 
 @pytest.fixture
 def imagery_dir(tmp_path):
     directory = tmp_path / "imagery"
     directory.mkdir()
-    step = 0.0016
-    for col in range(TILE_COUNT):
-        xmin = BOUNDS[0] + col * step
-        transform = from_bounds(xmin, BOUNDS[1], xmin + step, BOUNDS[1] + step, WIDTH, HEIGHT)
+    for stem, grid in GRIDS.items():
         with rasterio.open(
-            directory / f"18_100_{200 + col}.tif", "w", driver="GTiff", height=HEIGHT, width=WIDTH, count=3,
-            dtype="uint8", crs="EPSG:4326", transform=transform,
+            directory / f"{stem}.tif", "w", driver="GTiff", height=grid.height, width=grid.width, count=3,
+            dtype="uint8", crs="EPSG:4326", transform=grid.transform,
         ) as dst:
-            dst.write(np.full((3, HEIGHT, WIDTH), 100, dtype="uint8"))
+            dst.write(np.full((3, grid.height, grid.width), 100, dtype="uint8"))
     return directory
 
 
 @pytest.fixture
-def labels_dir(tmp_path, imagery_dir, monkeypatch):
-    step = 0.0016
-    xmax = BOUNDS[0] + TILE_COUNT * step
+def labels_dir(tmp_path, monkeypatch):
     streets_path = tmp_path / "streets.geojson"
     streets_path.write_text(json.dumps({
         "type": "FeatureCollection",
         "features": [
             {
                 "type": "Feature",
-                "geometry": {"type": "LineString", "coordinates": [[BOUNDS[0], 37.3308], [xmax, 37.3308]]},
+                "geometry": {"type": "LineString", "coordinates": [[XMIN, MID_LAT], [XMAX, MID_LAT]]},
                 "properties": {"OBJECTID": 1, "WIDTH": 40.0},
             },
         ],
@@ -63,7 +62,10 @@ def labels_dir(tmp_path, imagery_dir, monkeypatch):
     output_dir = tmp_path / "labels"
     _run(
         bgt,
-        ["--imagery-dir", str(imagery_dir), "--streets-geojson", str(streets_path), "--output-dir", str(output_dir)],
+        [
+            "--bbox", str(XMIN + 1e-6), str(YMIN + 1e-6), str(XMAX - 1e-6), str(YMAX - 1e-6), "--level", "18",
+            "--streets-geojson", str(streets_path), "--output-dir", str(output_dir),
+        ],
         monkeypatch,
     )
     return output_dir
@@ -268,7 +270,7 @@ def test_gallery_limit_skips_orphaned_labels_with_no_imagery(tmp_path, imagery_d
 
     # An orphaned label at a much lower tile level than the real fixture tiles (level 18) -
     # sorts first, and has no matching file under imagery_dir.
-    real_json = next(labels_dir.glob("18_100_200.json"))
+    real_json = labels_dir / f"18_{ROW}_{COL}.json"
     real_tif = real_json.with_suffix(".tif")
     shutil.copy(real_json, labels_dir / "1_1_1.json")
     shutil.copy(real_tif, labels_dir / "1_1_1.tif")

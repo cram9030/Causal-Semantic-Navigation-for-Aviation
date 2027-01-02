@@ -144,7 +144,7 @@ def sample_track(
         if previous is None:
             prediction = predict_at(trajectory, s, tube_radius_m, vertical_containment_m)
         else:
-            prediction = predict(trajectory, previous.lat, previous.lon, dt_s, tube_radius_m, vertical_containment_m)
+            prediction = predict(trajectory, previous, dt_s, tube_radius_m, vertical_containment_m)
 
         attitude = Attitude(
             roll_deg=wander.roll_sigma_deg * float(rng.standard_normal()),

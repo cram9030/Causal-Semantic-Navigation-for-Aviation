@@ -1,8 +1,9 @@
 # Labeling road occlusion by hand
 
 **Status (2026-12-30).** All four steps are built and tested: sampling, statistics and imagery fetching
-(1-2), the labeling page (3, §10), the summary stage and the feature-map layer (4, §11). Labeling is under way;
-setting the causal model's prior from the summary has not started.
+(1-2), the labeling page (3, §10), the summary stage and the feature-map layer (4, §11). The pooled rates are
+the causal model's occlusion prior ([`phase3_n4_design.md`](phase3_n4_design.md) §4.2). They are copied into
+`params.yaml` by hand; `tests/causal_model/test_association.py` fails when the summary moves away from them.
 
 | Module (`src/csnav/occlusion_labels/`) | Holds |
 |---|---|
@@ -17,7 +18,7 @@ setting the causal model's prior from the summary has not started.
 | `server.py` | the page's local JSON API; the page itself is `viz/occlusion_labeler.py` |
 
 **Purpose.** The slice causal model gives every CSJ row in view (one record of CSJ Streets, keyed by
-`OBJECTID`) a hidden occlusion state: `clear`, `partial` or `hidden`. Its prior is set by hand today.
+`OBJECTID`) a hidden occlusion state: `clear`, `partial` or `hidden`. Its prior is measured here.
 Neither the ground truth (drawn from CSJ geometry, blind to trees) nor the segmenter (a hidden road
 and a missed one look the same) can supply it. A person looking at the image can.
 
@@ -71,6 +72,12 @@ rows per class for these cut-offs and for equal thirds, how many windows must be
 the imagery coverage and tile size of each vintage. The same numbers go to
 `out/occlusion_labels/group_counts.json`.
 
+**Which imagery.** Windows are read from the archived GeoTIFFs in `occlusion_labels.geotiff_dir`
+(`data/raw/dpw_imagery`), and missing tiles are fetched as GeoTIFFs into `occlusion_labels.imagery_dir`.
+The pipeline's own imagery is stored differently (native JPEG/PNG, `imagery.output_dir`) and is not used:
+a label's imagery fingerprint is a hash of its GeoTIFF files' bytes, so reading other files would mark
+every finished label as changed.
+
 **Download.** A window is 100 tiles. The committed 2026 window takes 8.0 MB as the compressed GeoTIFFs
 the project stores (19.1 MB uncompressed). It was JPEG-compressed once already, so expect somewhat
 more from the server.
@@ -107,7 +114,7 @@ inside the window. A row marked `shifted` uses its shifted outline, and one mark
 
 | State | Covered share | Why there |
 |---|---|---|
-| `clear` | under 15 % | The solver on `claude/loving-bell-theooq` counts a road as seen whole from 80 % of its length, and as clean up to 25 % width error. 15 % leaves room on both |
+| `clear` | under 15 % | The solver counts a road as seen whole from 80 % of its length, and as clean up to 25 % width error. 15 % leaves room on both |
 | `partial` | 15 % to 75 % | |
 | `hidden` | 75 % and over | Stage A needs a clean stretch of 1.5 road widths. On a typical row (60 m visible, 11 m wide) that is 27 % of it, so with 75 % covered none is left |
 

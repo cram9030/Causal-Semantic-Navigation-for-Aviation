@@ -1,0 +1,6 @@
+outs:
+- md5: 6180d5c860a670e1298c293b2181c96c.dir
+  size: 7683445114
+  nfiles: 40108
+  hash: md5
+  path: dpw_imagery

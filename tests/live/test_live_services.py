@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from csnav.data.arcgis.streets import segments_from_geojson
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import read_tile
 from csnav.data.lidar import DemRaster
 from tests.integration.conftest import IMAGERY, run_script
 
@@ -28,11 +28,11 @@ WINDOW = (-121.8907, 37.3351, -121.8890, 37.3364)
 def test_imagery_matches_the_committed_tiles(tmp_path, monkeypatch):
     run_script(monkeypatch, "fetch_historic_imagery", "--bbox", *BBOX, "--output-dir", tmp_path,
                "--name-contains", "DPW_ImageryCached2025", "--level", 21)  # fmt: skip
-    tiles = list((tmp_path / "DPW_ImageryCached2025").glob("*.tif"))
+    tiles = list((tmp_path / "DPW_ImageryCached2025").glob("21_*"))
     assert tiles
     for path in tiles:
-        live, stored = read_imagery_rgb(path), read_imagery_rgb(IMAGERY / "v2025" / path.name)
-        assert live.shape == stored.shape
+        (live, live_grid), (stored, stored_grid) = read_tile(path), read_tile(IMAGERY / "v2025" / f"{path.stem}.tif")
+        assert live.shape == stored.shape and live_grid == stored_grid
         assert np.abs(live.astype(int) - stored).mean() < 8  # JPEG loss is ~2-3 grey levels
 
 

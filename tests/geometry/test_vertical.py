@@ -18,6 +18,7 @@ from csnav.geometry.vertical import (
     VerticalDatumConfig,
     VerticalDatumError,
 )
+from tests.helpers import ShiftConverter
 from tests.geoid import grid_path, needs_grid
 
 # AOI centre and its 3DEP (NAVD88) value, as read from the live service.
@@ -107,14 +108,9 @@ def test_config_from_dict():
         VerticalDatumConfig.from_dict({"geoid": "x"})
 
 
-class _ShiftConverter:
-    def ellipsoidal_height(self, lon, lat, h):
-        return h - 33.0
-
-
 def test_orthometric_ground_converts_and_passes_none_through():
     lookup = {(1.0, 2.0): 25.0}
-    ground = OrthometricGround(lambda lon, lat: lookup.get((lon, lat)), _ShiftConverter())
+    ground = OrthometricGround(lambda lon, lat: lookup.get((lon, lat)), ShiftConverter())
     assert ground.ellipsoidal_height_m(1.0, 2.0) == pytest.approx(-8.0)
     assert ground.ellipsoidal_height_m(0.0, 0.0) is None
     assert isinstance(ground, vertical.EllipsoidalGround)

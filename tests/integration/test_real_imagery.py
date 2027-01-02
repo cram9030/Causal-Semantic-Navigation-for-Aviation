@@ -17,19 +17,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rasterio
+import yaml
 from pyproj import CRS, Transformer
 
 from csnav.data.ground_truth.labels import PanopticClass, PanopticLabel
-from csnav.data.imagery import read_imagery_rgb
+from csnav.data.imagery import read_imagery_rgb, read_tile
 from csnav.geometry.camera import Attitude, Camera
 from csnav.geometry.fov import FieldOfView
 from csnav.segmentation.noise_priors import NoisePriors
 from csnav.segmentation.splits import read_split_manifest
-from csnav.segmentation.windows import fill_seam_gaps, paste_nearest, read_tile, window_grid
+from csnav.segmentation.windows import fill_seam_gaps, paste_nearest, window_grid
 from csnav.sim.frames import TileMosaic, camera_view, render_imagery_frame
 from csnav.trajectory.waypoints import Waypoint
 from tests.geoid import needs_grid
-from tests.integration.conftest import COLS, IMAGERY, ROWS, VINTAGES, run_script
+from tests.integration.conftest import COLS, IMAGERY, LABEL_SET, ROWS, VINTAGES, run_script
 
 #: One xdist worker (`--dist loadgroup`): the tests share a project and the review directory.
 pytestmark = pytest.mark.xdist_group("real_imagery")
@@ -105,7 +106,7 @@ def _label_summary(labels_dir: Path) -> dict[str, list[int]]:
 def test_labels_match_the_stored_result(real_project):
     """Rebuild ``expected_labels.json`` with ``python -m tests.integration.test_real_imagery <labels dir>``
     after a deliberate change to the labelling rules."""
-    actual = _label_summary(real_project / "data/ground_truth/v2026")
+    actual = _label_summary(real_project / "data/ground_truth" / LABEL_SET)
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
     assert actual.keys() == expected.keys()
     for stem, want in expected.items():
@@ -115,9 +116,8 @@ def test_labels_match_the_stored_result(real_project):
 
 
 def test_labels_pass_the_ground_truth_checks(real_project, tmp_path, monkeypatch):
-    for vintage in VINTAGES:
-        run_script(monkeypatch, "check_ground_truth", "--labels-dir", real_project / "data/ground_truth" / vintage,
-                   "--report", tmp_path / f"{vintage}.json")  # fmt: skip
+    run_script(monkeypatch, "check_ground_truth", "--labels-dir", real_project / "data/ground_truth" / LABEL_SET,
+               "--report", tmp_path / "report.json")  # fmt: skip
 
 
 # --- segmentation pipeline --------------------------------------------------------------------------------
@@ -185,6 +185,50 @@ def test_simulated_flight_over_real_pixels(real_project, review_dir, monkeypatch
     assert summary["road_offset_residual_m"]["rms"] < 0.5
     page = (out / "slices.html").read_text(encoding="utf-8")
     assert len(re.findall("data:image/jpeg;base64,", page)) >= 4
+
+
+@needs_grid
+def test_solved_slices_over_real_pixels(real_project, review_dir, monkeypatch):
+    """simulate_flights -> build_sim_manifests -> solve_slices on the real streets, with masks that make no error."""
+    root, out = real_project, review_dir / "solved"
+    raw = yaml.safe_load((root / "params.yaml").read_text(encoding="utf-8"))
+    raw["causal_model"]["solve_slices"]["segmenter"] = "oracle"
+    (root / "oracle.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    params = ("--params", root / "oracle.yaml")
+    run_script(monkeypatch, "simulate_flights", *params, "--output", root / "sim/tracks.parquet")
+    run_script(monkeypatch, "build_sim_manifests", *params, "--output", root / "sim/manifests.json")
+    run_script(monkeypatch, "solve_slices", *params, "--page", out / "inspector.html", "--errors", out / "errors.csv",
+               "--traces", out / "traces.jsonl", "--summary", out / "summary.json")  # fmt: skip
+    runs = json.loads((out / "summary.json").read_text())["runs"]
+    assert {(run, name): s["slices"] for run, by in runs.items() for name, s in by.items()} == {
+        (f"{noise}/{mode}", name): 12 for noise in ("expert", "measured") for mode in ("joint", "two_stage")
+        for name in ("prediction", "updated")
+    }  # fmt: skip
+    best = runs["expert/joint"]["updated"]
+    assert best["horizontal_m"]["median"] < 1.0
+    assert best["ids_right"] >= 0.8
+    with (out / "errors.csv").open(newline="") as fh:
+        assert len(list(csv.DictReader(fh))) == 12 * 4 * 2
+    assert sum(1 for _ in (out / "traces.jsonl").open()) == 12 * 4
+    page = (out / "inspector.html").read_text(encoding="utf-8")
+    assert page.count("data:image/jpeg;base64,") == 12
+
+
+@needs_grid
+def test_the_network_flies(segmented, review_dir, monkeypatch):
+    """... -> predict_flight_masks -> solve_slices with a network's own masks. This one is barely trained, so only
+    that every slice is solved and shown is checked, not how well."""
+    root, out = segmented, review_dir / "network"
+    params = ("--params", root / "params.yaml")
+    run_script(monkeypatch, "simulate_flights", *params, "--output", root / "sim/tracks.parquet")
+    run_script(monkeypatch, "build_sim_manifests", *params, "--output", root / "sim/manifests.json")
+    run_script(monkeypatch, "predict_flight_masks", *params, "--checkpoint", root / "models/best.pt", "--out-dir", root / "flight_masks")
+    assert len(list((root / "flight_masks").glob("track_*/slice_*.npz"))) == 12
+    run_script(monkeypatch, "solve_slices", *params, "--page", out / "inspector.html", "--summary", out / "summary.json")
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["segmenter"] == "mask2former" and 0.0 <= summary["trained_ground_share_mean"] <= 1.0
+    assert all(run["updated"]["slices"] == 12 for run in summary["runs"].values())
+    assert "SYNTHETIC" not in (out / "inspector.html").read_text(encoding="utf-8")
 
 
 def test_camera_frame_shows_the_pixels_under_it(window_bounds):

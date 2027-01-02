@@ -18,8 +18,11 @@ no trained-on pixel in it (`csnav.segmentation.windows`). Per window:
    problem.
 2. **Prediction pass** (when ``--checkpoint`` is given): Mask2Former runs
    per tile, as it was trained, and the tile outputs are stitched onto the
-   window with instances split by a seam joined; Stage A runs on that, each
-   predicted road matched to its GT instance (IoU >= ``segmentation.eval.iou_thresh``).
+   window with instances split by a seam joined, or on overlapping crops of
+   that size put to a vote (``causal_model.calibration.tile_overlap``). Stage A
+   runs on the result, each predicted road matched to its GT instance (IoU >=
+   ``segmentation.eval.iou_thresh``), or marked as a piece of the road it lies
+   on (``piece_min_inside``).
 
 Writes under ``--out-dir``:
 
@@ -30,7 +33,8 @@ Writes under ``--out-dir``:
 * ``road_errors.csv``, ``intersection_errors.csv`` - every road and whole
   intersection of both passes against the reference (the CSJ geometry):
   centerline offset, heading, coverage, width, position, legs. Summarised per
-  source and vintage under ``features`` in ``width_summary.json``;
+  source and vintage under ``features`` in ``width_summary.json``, next to
+  ``tile_seams``: how often a road breaks at a tile seam vs. inside a tile;
 * ``width_calibration.html`` - V6;
 * ``feature_map.html`` - V5, a folium review map like the Phase 2
   ground-truth map: each reviewed window's imagery, the true features from
@@ -58,15 +62,15 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from csnav.data.ground_truth.rasterize import GroundTruthBuilder  # noqa: E402
-from csnav.data.street_topology import StreetRules  # noqa: E402
-from csnav.segmentation.config import load_params  # noqa: E402
-from csnav.segmentation.feature_calibration import (  # noqa: E402
+from csnav.data.ground_truth.labels import PanopticClass
+from csnav.data.ground_truth.rasterize import GroundTruthBuilder
+from csnav.data.street_topology import StreetRules
+from csnav.segmentation.config import load_params
+from csnav.segmentation.feature_calibration import (
     CalibrationConfig,
     TileMeta,
     WidthRecordWriter,
@@ -74,28 +78,35 @@ from csnav.segmentation.feature_calibration import (  # noqa: E402
     label_width_records,
     prediction_width_records,
 )
-from csnav.segmentation.feature_errors import (  # noqa: E402
+from csnav.segmentation.feature_errors import (
     ErrorWriter,
     FeatureErrorSummary,
     IntersectionError,
     RoadError,
     compare_to_reference,
+    match_predictions,
 )
-from csnav.segmentation.features import FeatureConfig, match_instances  # noqa: E402
-from csnav.segmentation.windows import (  # noqa: E402
-    StitchedPrediction,
+from csnav.segmentation.features import (
+    FeatureConfig,
+)
+from csnav.segmentation.window_prediction import (
+    native_tile_shape,
+    predict_window,
+)
+from csnav.segmentation.windows import (
     WindowGroundTruth,
     blank_uncovered,
+    count_seam_breaks,
     iter_window_tiles,
     select_windows,
     stitch_tiles,
 )
-from csnav.viz.feature_map import (  # noqa: E402
+from csnav.viz.feature_map import (
     FeatureMapBuilder,
     PredictionInput,
     save_feature_map,
 )
-from csnav.viz.feature_view import write_calibration_report  # noqa: E402
+from csnav.viz.feature_view import write_calibration_report
 
 logger = logging.getLogger("calibrate_features")
 
@@ -173,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             if result is None:
                 counts["skipped_incomplete"] += 1
                 continue
-            meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored = result
+            meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored, seams = result
+            counts.update(seams)
             for road_errors, junction_errors in scored:
                 road_writer.write(road_errors)
                 junction_writer.write(junction_errors)
@@ -201,6 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     info["features"] = errors.to_dict()
     info["window_margin_cells"] = cal_cfg.window_margin_cells
     info["predictions"] = model is not None
+    if model is not None:
+        info["tile_seams"] = {
+            "tile_overlap": cal_cfg.tile_overlap,
+            **{f"{kind}_break_rate": counts[f"{kind}_breaks"] / max(counts[f"{kind}_crossings"], 1)
+               for kind in ("seam", "inside")},
+            **{key: counts[key] for key in ("seam_crossings", "inside_crossings")},
+        }  # fmt: skip
     info["map_windows"] = feature_map.windows
     (out_dir / "width_summary.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     write_calibration_report(summary, out_dir / "width_calibration.html")
@@ -223,10 +242,11 @@ def main(argv: list[str] | None = None) -> int:
 def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
     """Stitch one window, run Stage A on its GT (and prediction); ``None`` when its imagery is incomplete."""
     spec = seg.vintages[window.vintage]
-    tiles = list(iter_window_tiles(window, spec.imagery_dir))  # this window's tiles only (~100 at 6 cm/px)
+    # This window's tiles only: ~100 at 6 cm/px.
+    tiles = [(rgb, transform) for _, rgb, transform in iter_window_tiles(window, spec.imagery_dir)]
     if not tiles:
         return None
-    grid, image, covered = stitch_tiles(window.bounds, [(rgb, transform) for _, rgb, transform in tiles])
+    grid, image, covered = stitch_tiles(window.bounds, tiles)
     coverage = float(covered.mean())
     if coverage < cal_cfg.min_window_coverage:
         logger.warning("skipping %s: imagery covers %.1f%% < min_window_coverage %.1f%%",
@@ -241,27 +261,26 @@ def _process_window(window, seg, level, model, ground_truth, feat_cfg, cal_cfg):
 
     scored = [compare_to_reference(meta.key, meta.vintage, "gt", gt_frame, reference, label.transform)]
 
-    prediction = None
+    prediction, seams = None, {}
     if model is not None:
-        stitched = StitchedPrediction(grid)
-        batch = max(1, seg.eval.batch_size)
-        for i in range(0, len(tiles), batch):
-            chunk = tiles[i : i + batch]
-            preds = model.infer([rgb for _, rgb, _ in chunk], seg.eval.score_thresh, seg.eval.mask_thresh,
-                                seg.eval.overlap_thresh)  # fmt: skip
-            for (_, _, transform), pred in zip(chunk, preds):
-                stitched.add(transform, pred.semantic, pred.instance, dict(pred.scores or {}))
-        semantic, instance, scores = stitched.finish()
-        semantic = np.where(covered, semantic, 0).astype(semantic.dtype)
-        instance = np.where(covered, instance, 0).astype(instance.dtype)
+        masks = predict_window(model, grid, image, covered, tiles, seg.eval, cal_cfg.tile_overlap, cal_cfg.min_vote)
+        semantic, instance, scores = masks.semantic, masks.instance, masks.scores
         pred_frame, pred_records = prediction_width_records(
             meta, label, semantic, instance, scores, feat_cfg, seg.eval.iou_thresh
         )
         pred_frame, _ = drop_cut_intersections(pred_frame, label.transform, reference)
-        matches = {pid: gid for pid, (gid, _) in match_instances(label.instance, instance, seg.eval.iou_thresh).items()}
-        scored.append(compare_to_reference(meta.key, meta.vintage, "pred", pred_frame, reference, label.transform, matches))
-        prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores)
-    return meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored
+        matches, pieces = match_predictions(
+            label.instance, instance, [r.instance_id for r in reference.roads], [r.instance_id for r in pred_frame.roads],
+            seg.eval.iou_thresh, cal_cfg.piece_min_inside,
+        )  # fmt: skip
+        scored.append(compare_to_reference(meta.key, meta.vintage, "pred", pred_frame, reference, label.transform, matches,
+                                           pieces))  # fmt: skip
+        prediction = PredictionInput(semantic, instance, pred_frame, pred_records, scores, pieces)
+        road = int(PanopticClass.ROAD)
+        tile_shape = native_tile_shape(grid, tiles[0])
+        spacing = tuple(n / max(round(n / size), 1) for n, size in zip(grid.shape, tile_shape))  # exact, not whole pixels
+        seams = count_seam_breaks(label.semantic == road, semantic == road, spacing)
+    return meta, label, image, gt_frame, gt_records, prediction, reference, n_cut, scored, seams
 
 
 if __name__ == "__main__":

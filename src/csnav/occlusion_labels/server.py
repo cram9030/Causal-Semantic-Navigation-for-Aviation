@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 from shapely.geometry import mapping
 from shapely.geometry.base import BaseGeometry
 
+from csnav.data.imagery import read_tile
 from csnav.geometry import shapes
 from csnav.geometry.local_frame import LocalFrame
 from csnav.occlusion_labels.config import STATES, WIDTH_CLASSES, Block, width_class
@@ -40,7 +41,7 @@ from csnav.occlusion_labels.storage import (
     WindowLabel,
 )
 from csnav.occlusion_labels.tiles import WindowTiles
-from csnav.segmentation.windows import read_tile, stitch_tiles
+from csnav.segmentation.windows import stitch_tiles
 
 logger = logging.getLogger(__name__)
 

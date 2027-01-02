@@ -80,8 +80,12 @@ the catalogue of labelled imagery years.
 | `visualize_segmentation` | review views | `out/segmentation/viz/{report.html, split_map.html, block_iou_map.html, gallery/}` |
 
 Upstream, the ground-truth stages (`fetch_imagery`, `fetch_streets`,
-`build_ground_truth@<vintage>`, `check_ground_truth@<vintage>`) produce one
-label directory per imagery vintage under `data/ground_truth/<vintage>/`.
+`build_ground_truth@<label set>`, `check_ground_truth@<label set>`) produce one
+label directory per street snapshot and tile level under
+`data/ground_truth/<label set>/`. Vintages with the same streets and level share
+it: `ground_truth.vintages.<vintage>.label_set` in `params.yaml` names it.
+Labels cover the whole AOI, so a tile a vintage has no imagery for appears in
+the split manifest as `excluded` / `no_imagery`.
 
 ## Requirements
 
@@ -247,14 +251,21 @@ widened is mislabelled. How this is handled:
   vintage's streets source;
 - if the streets layer supports archiving (`archivingInfo`),
   `scripts/fetch_csj_streets.py --historic-moment` can fetch a matching
-  network; point that vintage's `streets_geojson` at the result. See
+  network; add it to `ground_truth.label_sets` and point that vintage's
+  `label_set` at it. See
   [the ground-truth doc](phase2_ground_truth_rasterization.md#pairing-imagery-vintages-with-a-matching-street-network).
 
 ### Storage and versioning
 
+Imagery is read through `csnav.data.imagery`: native JPEG/PNG tiles are
+reprojected on load, onto the grid the labels were built on. That costs about
+13 ms of CPU per tile, in the DataLoader workers, against 1.2 ms for a stored
+GeoTIFF ([measured](phase0_arcgis_tile_client.md#stored-as-served-reprojected-on-read)).
+
 | Artifact | Path | Tracked by |
 |---|---|---|
-| Labels, per vintage | `data/ground_truth/<vintage>/` | DVC (`build_ground_truth@<vintage>`) |
+| Imagery, as served | `data/raw/dpw_imagery_native/<service>/` | DVC (`fetch_imagery`) |
+| Labels, per street snapshot and level | `data/ground_truth/<label set>/` | DVC (`build_ground_truth@<label set>`) |
 | Split manifest (JSON lines, one `TileRecord` per tile) | `data/segmentation/splits.jsonl` | DVC out |
 | Split stats | `data/segmentation/split_stats.json` | DVC out |
 | Checkpoints | `models/mask2former/{best,last}.pt` | DVC out, `persist: true` |

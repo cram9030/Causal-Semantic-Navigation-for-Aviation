@@ -21,6 +21,7 @@ from csnav.segmentation.feature_calibration import (
 from csnav.viz.feature_map import (
     FALSE_POSITIVE_COLOR,
     MISSED_COLOR,
+    PIECE_COLOR,
     TICK_COLOR,
     WIDTH_ERROR_BANDS,
     FeatureMapBuilder,
@@ -111,6 +112,19 @@ def test_prediction_layer_marks_false_positives_and_missed_roads():
     assert widened["properties"]["color"] != GREEN  # the widened road reads as a width error
     counts = builder._vintages["v2026"].counts
     assert counts["false_positive_roads"] == 1 and counts["missed_roads"] == 1
+
+
+def test_a_piece_of_a_true_road_is_drawn_apart_from_false_positives():
+    meta, label, frame, records = _tile_inputs()
+    pred, roads = _prediction(meta, label)
+    pred.pieces = {99: roads[-1]}
+    builder = FeatureMapBuilder(max_windows=5, imagery_px=0)
+    builder.add_window(meta, label, frame, records, prediction=pred)
+    lines = [f["properties"] for f in _features(builder, "v2026", "pred_features") if f["geometry"]["type"] == "LineString"]
+    piece = [p for p in lines if p["color"] == PIECE_COLOR]
+    assert len(piece) == 1 and f"PIECE of GT road {roads[-1]}" in piece[0]["info"]
+    assert not [p for p in lines if p["color"] == FALSE_POSITIVE_COLOR]
+    assert "0 FP, 1 missed, 1 pieces)" in builder.build().get_root().render()
 
 
 def test_cap_is_per_vintage_and_map_renders_grouped_layers():

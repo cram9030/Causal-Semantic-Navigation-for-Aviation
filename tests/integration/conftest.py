@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 import yaml
@@ -14,20 +12,14 @@ import yaml
 from csnav.data.arcgis.models import Extent
 from csnav.segmentation.config import SplitConfig
 from csnav.segmentation.splits import block_split
+from tests.helpers import ROOT, load_script
 
-ROOT = Path(__file__).resolve().parents[2]
 IMAGERY = ROOT / "tests" / "fixtures" / "san_jose_imagery"
 VINTAGES = {"v2025": 2025, "v2026": 2026}  # trained on, held out
+LABEL_SET = "streets_current_l21"  # one set of labels for both
 #: Level-21 cells of the fixture: 10 x 10, i.e. 2 x 2 blocks of 4 cells and a one-cell ring.
 ROWS, COLS = range(813815, 813825), range(338511, 338521)
 BLOCK_TILES = 4
-
-
-def load_script(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def run_script(monkeypatch: pytest.MonkeyPatch, name: str, *argv: object) -> None:
@@ -78,13 +70,14 @@ def review_dir(tmp_path_factory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def real_project(tmp_path_factory) -> Path:
+def real_project(tmp_path_factory, window_bounds) -> Path:
     """The repository's own ``params.yaml``, cut down to the fixture, with labels built by the pipeline's script."""
     root = tmp_path_factory.mktemp("real_project")
     params = yaml.safe_load((ROOT / "params.yaml").read_text(encoding="utf-8"))
     streets = str(IMAGERY / "streets.geojson")
+    params["ground_truth"]["label_sets"] = {LABEL_SET: {"streets_geojson": streets, "level": 21}}
     params["ground_truth"]["vintages"] = {
-        key: {"imagery_dir": str(IMAGERY / key), "streets_geojson": streets, "year": year}
+        key: {"imagery_dir": str(IMAGERY / key), "label_set": LABEL_SET, "year": year}
         for key, year in VINTAGES.items()
     }
     params["streets"]["output"] = streets
@@ -96,17 +89,19 @@ def real_project(tmp_path_factory) -> Path:
     seg["bootstrap"]["n"] = 50
     cm = params["causal_model"]
     cm["calibration"].update(map_windows_per_vintage=1, map_imagery_px=512)
-    cm["sim"].update(scenario="scenario.yaml", n_tracks=1, dt_s=0.5)
+    cm["sim"].update(scenario="scenario.yaml", n_tracks=3, dt_s=0.5)
     cm["sim"]["wander"].update(cross_track_sigma_m=3.0, vertical_sigma_m=1.0)
     cm["slice_view"].update(tracks=[0], every_n_slices=1, max_slices=4, imagery_dir=str(IMAGERY / "v2026"))
-    cm["output"] = {"features_dir": "features", "sim_dir": "sim"}
+    cm["noise_sets"]["measured"] = str(ROOT / cm["noise_sets"]["measured"])
+    cm["solve_slices"].update(compare_modes=True, tracks=[0, 1, 2], every_n_slices=1, max_slices=12, imagery_dir=str(IMAGERY / "v2026"))
+    cm["output"] = {"features_dir": "features", "sim_dir": "sim", "flight_masks_dir": "flight_masks"}
     (root / "params.yaml").write_text(yaml.safe_dump(params), encoding="utf-8")
     _scenario(root)
     gt = params["ground_truth"]
+    b, inset = window_bounds, 1e-7  # degrees (~1 cm): the window's edges also touch the tiles around it
     with pytest.MonkeyPatch.context() as mp:
-        for key in VINTAGES:
-            run_script(mp, "build_ground_truth", "--imagery-dir", IMAGERY / key, "--streets-geojson", streets,
-                       "--output-dir", root / gt["output_dir"] / key, "--default-width-m", gt["default_width_m"],
-                       "--intersection-radius-m", gt["intersection_radius_m"],
-                       "--intersection-snap-m", gt["intersection_snap_m"])  # fmt: skip
+        run_script(mp, "build_ground_truth", "--bbox", b.xmin + inset, b.ymin + inset, b.xmax - inset, b.ymax - inset,
+                   "--level", 21, "--streets-geojson", streets, "--output-dir", root / gt["output_dir"] / LABEL_SET,
+                   "--default-width-m", gt["default_width_m"], "--intersection-radius-m", gt["intersection_radius_m"],
+                   "--intersection-snap-m", gt["intersection_snap_m"])  # fmt: skip
     return root

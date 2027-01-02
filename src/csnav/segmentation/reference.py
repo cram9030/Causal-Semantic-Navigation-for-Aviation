@@ -55,6 +55,16 @@ TANGENT_HALF_SPAN_M = 0.5
 
 
 @dataclass(frozen=True)
+class ReferenceRow:
+    """One CSJ row of a road run (ENU meters): ``in_window`` and ``measurable`` as in `ReferenceRoad`."""
+
+    segment_id: str
+    centerline: BaseGeometry
+    in_window: BaseGeometry
+    measurable: BaseGeometry
+
+
+@dataclass(frozen=True)
 class ReferenceRoad:
     """One road run's truth (ENU meters).
 
@@ -63,7 +73,8 @@ class ReferenceRoad:
     ``measurable`` further excludes junction circles, i.e. where the label
     shows this road's own full band. ``edges_in_view_m`` is how much of its left
     and right edge the label shows against background; with one side near
-    zero no extractor can measure a width. ``width_m`` is the width the label was
+    zero no extractor can measure a width. ``rows`` are the CSJ rows the run is
+    made of, one or more. ``width_m`` is the width the label was
     drawn with (``default_width_used`` when CSJ records none).
     """
 
@@ -72,6 +83,7 @@ class ReferenceRoad:
     in_window: BaseGeometry
     measurable: BaseGeometry
     edges_in_view_m: tuple[float, float] = (0.0, 0.0)
+    rows: tuple[ReferenceRow, ...] = ()
 
     @property
     def instance_id(self) -> int:
@@ -256,6 +268,11 @@ def build_reference(
                 in_window=inside,
                 measurable=inside.difference(covered),
                 edges_in_view_m=(edge_in_view(shape.info, 1.0), edge_in_view(shape.info, -1.0)),
+                rows=tuple(
+                    ReferenceRow(sid, lines[sid], lines[sid].intersection(window),
+                                 lines[sid].intersection(window).difference(covered))
+                    for sid in shape.info.segment_ids
+                ),  # fmt: skip
             )
         )
     return WindowReference(frame, window, tuple(reference_roads), tuple(junctions))

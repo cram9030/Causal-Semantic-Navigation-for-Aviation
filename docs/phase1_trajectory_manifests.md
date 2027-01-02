@@ -50,7 +50,7 @@ package, not a split source tree (see §6's "Implementation note").
 path length in a local ENU frame anchored at the trajectory's first waypoint.
 This is CLAUDE.md core decision 5: arc length is what decides which window's
 manifest applies, and it is what the deterministic `Predict x(t)` mechanism
-will advance in Phase 3. It is *not* re-derived from lat/lon on each use.
+reads the planned velocity from. It is *not* re-derived from lat/lon on each use.
 
 Being a 3D path length, a leg flown at 300 m is ~9 cm longer over 2 km than its
 ground track — small, but it is the distance actually flown, which is what a

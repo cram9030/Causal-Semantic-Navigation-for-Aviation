@@ -63,8 +63,8 @@ in sync" section for the full sequence this fits into.
 Example (whole label set)::
 
     uv run python scripts/visualize_ground_truth.py \\
-        --labels-dir data/ground_truth/current \\
-        --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \\
+        --labels-dir data/ground_truth/streets_current_l21 \\
+        --imagery-dir data/raw/dpw_imagery_native/DPW_ImageryCached2025 \\
         --map out/viz/ground_truth_map.html \\
         --gallery-dir out/viz/ground_truth_gallery
 
@@ -72,8 +72,8 @@ Example (a representative 50-tile sample only, e.g. for a quick check or a
 memory-constrained environment)::
 
     uv run python scripts/visualize_ground_truth.py \\
-        --labels-dir data/ground_truth/current \\
-        --imagery-dir data/raw/dpw_imagery/DPW_ImageryCached2025 \\
+        --labels-dir data/ground_truth/streets_current_l21 \\
+        --imagery-dir data/raw/dpw_imagery_native/DPW_ImageryCached2025 \\
         --sample 50 \\
         --map out/viz/ground_truth_map_sample.html \\
         --gallery-dir out/viz/ground_truth_gallery_sample
@@ -91,6 +91,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from csnav.data.ground_truth.labels import PanopticLabel  # noqa: E402
+from csnav.data.imagery import find_tile  # noqa: E402
 
 logger = logging.getLogger("visualize_ground_truth")
 
@@ -138,7 +139,7 @@ def _paths_with_imagery(paths: list[Path], imagery_dir: Path) -> list[Path]:
     had matching imagery" even though plenty of renderable tiles exist elsewhere in the set -
     a real incident, see docs/phase2_ground_truth_rasterization.md.
     """
-    return [path for path in paths if (imagery_dir / f"{path.stem}.tif").exists()]
+    return [path for path in paths if find_tile(imagery_dir, path.stem) is not None]
 
 
 def _select(paths: list[Path], limit: int | None, sample: int | None) -> list[Path]:
@@ -178,9 +179,9 @@ def _iter_gallery_pairs(
     other way without giving up its laziness.
     """
     for label in _iter_labels(paths):
-        imagery_path = imagery_dir / f"{label.stem}.tif"
-        if not imagery_path.exists():
-            logger.warning("no imagery for tile %s at %s - skipping in gallery", label.stem, imagery_path)
+        imagery_path = find_tile(imagery_dir, label.stem)
+        if imagery_path is None:
+            logger.warning("no imagery for tile %s in %s - skipping in gallery", label.stem, imagery_dir)
             counts["missing"] += 1
             continue
         counts["matched"] += 1

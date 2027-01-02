@@ -13,7 +13,8 @@ Full architecture and rationale: see `docs/INTEGRATION_PLAN.md` in this repo —
 of truth for design decisions and should be read before making structural changes. It includes
 the status of each phase and the UML class diagrams. Phase 3 (the slice SCM, in progress) is
 specified in `docs/phase3_feature_extraction_plan.md`: node equations, build order, and the choices
-still pending confirmation (§12). Update both when a step is finished.
+still pending confirmation (§12). Update both when a step is finished. The formulas the solver
+evaluates today are in `docs/phase3_n4_math.md`; a change to the solver changes them in the same commit.
 The UML (§7) is kept in step with the code: a new class or module, a new shared rule (a row in
 §7.0 and an arrow from each user to the `<<module>>` that owns it) or a moved responsibility
 updates it in the same commit.
@@ -22,6 +23,21 @@ updates it in the same commit.
 loop.** Most "why is it built this way" questions are answered there, not in code comments.
 
 ## Core design decisions (do not silently relitigate these)
+
+**A departure from a planned method needs the user's explicit decision.** If a planned library, model or
+algorithm does not fit, stop and say so: what was planned, why it does not fit, the alternatives (other
+libraries included) and a recommendation. Do not build a substitute and mention it in a design note. Never
+add a front end (a diagram, a setting, a config file) that the code behind it does not use.
+
+**What the causal model is for:** to allocate the protection level, and any loss of integrity, to causes (features or systems), so
+that the output shows which one is growing and how fast. It gives each landmark's uncertainty in existence, ID and location; the factor
+graph propagates that into the position's uncertainty and protection level; an alert is raised above the alert limit. Judge every
+design choice and library against this (`docs/phase3_scm_plan.md` §4.1). If only localization is wanted, the
+multi-hypothesis solver is enough.
+
+**Assumptions are explicit in the graph,** noise inputs included. Removing an edge leaves a node its remaining inputs.
+
+**Words:** a road and a street are the same thing. One mapped piece of it is a *CSJ ID* ("row" in the code). In text for the user, say CSJ ID.
 
 1. **Estimation target:** the causal model estimates the aircraft's current state
    `x_t = (lat_t, lon_t, height_t)`. Roads and intersections are **evidence/measurement-model
@@ -40,17 +56,25 @@ loop.** Most "why is it built this way" questions are answered there, not in cod
 4. **Tube radius is a configurable input, not a constant.** It will be swept across CONOPS/
    altitude scenarios. Never hardcode a radius value inside the manifest builder or containment
    check — it must be a parameter passed in from trajectory/CONOPS configuration.
-5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. The first
-   implementation selects a valid point along the active trajectory (or transition path) toward
-   the next waypoint under a constant-velocity assumption. Track arc-length progress along the
-   trajectory as an explicit value (not just derived from lat/lon) — it's what decides which
-   trajectory window's precomputed manifest applies next.
+5. **`Predict x(t)` is a deterministic mechanism**, not a fitted/statistical one. It is
+   simple kinematics: the previous estimate plus the velocity planned on the active trajectory (or
+   transition path) times the elapsed time. Its purpose is to let the direction we should be flying
+   inform where the FoV is projected. Any point inside the tube is a valid state, so an offset from
+   the route is kept: the prediction moves parallel to the route, and is never snapped onto it or
+   aimed at the next waypoint. Track arc-length progress along the trajectory as an explicit value (not just
+   derived from lat/lon) — it's what decides which trajectory window's precomputed manifest applies
+   next.
 6. **DoWhy-GCM fits mechanisms within a slice; it does not chain slices itself.** The
    slice-to-slice filter loop (`causal_model/filter_loop.py`) is custom code that feeds the
-   previous posterior in as evidence and reads the new one back out. Don't try to make
+   previous posterior (position, and the state of each street and row) in as evidence and reads the new one
+   back out. Don't try to make
    GCM hold the whole flight's DAG at once. Within a slice (N1 Predict, N2 Possible roads,
    N3 Features, N4 Match, N5 Posterior) only N4, landmark identity, is fitted; N5 computes the MAP
    state and the integrity outputs deterministically from N4's hypotheses.
+   **The library is open; the structural causal model is not.** A causal solver is built from the graph
+   file (`configs/slice_graphs/`) and nothing else: remove an edge and its answers change. ChiRho and bnlearn
+   are candidates for solving it (`docs/phase3_scm_plan.md`). `solve_slices` still runs the multi-hypothesis
+   solver, which stays as the localization-only comparison and must never be presented as the causal model.
 7. **Transitions are generated, never authored.** A transition is not known before flight: it may
    initiate at any arc length along the route being flown, not only at a waypoint. A scenario
    declares a `TransitionRule` (which hand-offs are permitted, and optionally where they may
@@ -78,24 +102,33 @@ tree, class diagrams and current status are in `docs/INTEGRATION_PLAN.md` §6-§
 ```
 src/csnav/
   data/arcgis/          San Jose imagery tiles, CSJ Streets and intersections clients - output in EPSG:4326
-  data/imagery.py       the one reader of imagery pixels (training, evaluation, simulation, review pages)
+  data/imagery.py       the one reader of imagery pixels, native tiles or GeoTIFFs (training, evaluation, simulation,
+                        review pages)
   data/lidar.py         USGS 3DEP elevation (NAVD88); convert with geometry/vertical.py before use
   data/street_topology.py  junctions, disc radius and legs between CSJ centerlines; StreetRules (their settings)
-  data/ground_truth/    CSJ street geometry + widths -> panoptic training labels
+  data/ground_truth/    CSJ street geometry + widths -> panoptic training labels, built without imagery: one set
+                        per street snapshot and tile level, shared by vintages (params.yaml label_sets)
   geometry/             the only place for frame conversions: WGS84 <-> local ENU, camera and raster
-                        pixels -> ground, NAVD88 -> WGS84 ellipsoidal heights
+                        pixels -> ground, tile address -> pixel grid, NAVD88 -> WGS84 ellipsoidal heights
   trajectory/           trajectories, tube model, generated transitions, scenario config, offline manifests
   segmentation/         Mask2Former training and evaluation, noise priors; feature extraction from masks
                         (N3 Stage A) and its scoring against CSJ geometry
   occlusion_labels/     hand-labeled road occlusion on held-out windows; evaluation data, never training
                         data (docs/occlusion_labeling.md; page: scripts/label_occlusion.py)
-  sim/                  offline only: simulated tracks, camera frames, segmentation sources
+  sim/                  offline only: simulated tracks, camera frames, the trained network's masks over a flight
+                        (held-out imagery only), synthetic masks, scoring of solved slices; toy_slice.py, a small made-up slice
   scene_graph/          per-slice evidence: N1 predict, N2 lookup, N3 Stage B, expected candidate features
-  causal_model/         (planned) N4 match with DoWhy-GCM, N5 localization and integrity, filter loop
+  causal_model/         N4 CSJ IDs and the hidden states of streets and rows, N5 position (a one-slice stand-in; a
+                        factor graph is next); association.py solve_slice, jointly or in two stages
+                        (params.yaml causal_model.solver). filter_loop.py chains slices;
+                        scm/ the causal model built from a graph file, and its engines (ChiRho, bnlearn); solvers.py
+                        one interface over every solver (not yet used by solve_slices);
+                        noise values come in named sets (noise_sets). (planned) DoWhy-GCM fits, integrity
   viz/                  folium maps, Plotly figures, review pages
   baseline_slam/        (planned) modified SLAM baseline, RANSAC removed
   eval/                 (planned) Integrity Risk / Time-to-Alert / Availability comparison
 annotations/occlusion/  hand-made occlusion labels, one JSON file per window; tracked by git, not DVC
+configs/slice_graphs/   the slice's causal graph and its variants, read by the causal solvers
 configs/scenarios/      versioned trajectory sets and CONOPS (tube radius, camera, integrity limits)
 docs/                   integration plan, Phase 3 plan, one design note per phase
 tests/                  mirrors src/csnav/; tests/fixtures holds real San Jose windows. tests/integration runs
@@ -130,9 +163,13 @@ declared in each stage's `params:`. Never let a script fall back to the code def
 
 ## Data sources (pilot AOI: City of San José, CA)
 
-- **Imagery:** `DPW_ImageryCached2025` — ArcGIS cached tile service, native EPSG:3857
-  (reproject to 4326 at fetch time; the projection is datum-free, just a formula), ~1.9 cm/px
-  at max zoom.
+- **Imagery:** `DPW_ImageryCached2025` — ArcGIS cached tile service, native EPSG:3857, ~1.9 cm/px
+  at max zoom. Tiles are stored as the server's own JPEG/PNG bytes in `data/raw/dpw_imagery_native/`
+  and reprojected to 4326 in memory by `data/imagery.py`, the only reader (the projection is
+  datum-free, just a formula). Never build a tile path or open a tile elsewhere: use its `find_tile`
+  and `read_tile`. `data/raw/dpw_imagery/` is a frozen archive of reprojected GeoTIFFs that only
+  occlusion labeling reads (`occlusion_labels.geotiff_dir`); label fingerprints hash its bytes, so
+  never write to it, convert it or delete it.
 - **Streets:** CSJ `Streets` FeatureServer/Hub dataset — centerlines with width/lane attributes,
   refreshed weekly. Manifests built from this are pinned per flight-planning cycle and are not
   rebuilt mid-cycle on the weekly refresh.

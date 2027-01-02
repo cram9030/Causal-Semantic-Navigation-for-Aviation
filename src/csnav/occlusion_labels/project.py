@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -18,6 +19,7 @@ from csnav.occlusion_labels.sampler import PlannedWindow, Sampler, plan_windows
 from csnav.occlusion_labels.storage import LabeledWindow, LabelStore, WindowLabel, new_label, streets_fingerprint
 from csnav.occlusion_labels.tiles import LabelImagery, vintage_client
 from csnav.segmentation.config import SplitConfig, load_params
+from csnav.segmentation.windows import CalibrationWindow
 
 
 class NotReadyError(ValueError):
@@ -57,8 +59,9 @@ class LabelingProject:
                                 "are fixed before labeling, from scripts/count_occlusion_groups.py's output")  # fmt: skip
         imagery = {}
         for vintage in seg.plan.holdout:
-            existing = root / seg.vintages[vintage].imagery_dir
-            imagery[vintage] = LabelImagery(existing, root / config.imagery_dir / existing.name, seg.split.canonical_level)
+            service = seg.vintages[vintage].imagery_dir.name  # folders are named after the tile service everywhere
+            imagery[vintage] = LabelImagery(root / config.geotiff_dir / service, root / config.imagery_dir / service,
+                                            seg.split.canonical_level)  # fmt: skip
         return cls(
             config=config,
             split=seg.split,
@@ -101,6 +104,25 @@ class LabelingProject:
             if block in self.windows and first is not None and first.done and second is not None and second.done:
                 pairs.append((first, second))
         return pairs
+
+    def finished(self, need_imagery: bool = True) -> Iterator[tuple[CalibrationWindow, WindowLabel]]:
+        """Every finished window whose streets and imagery are as they were when it was labeled, one at a time.
+
+        With ``need_imagery``, raises `NotReadyError` when a window's tiles are not on this machine: going on
+        without it would change the sample without anyone noticing.
+        """
+        for vintage, imagery in self.imagery.items():
+            for block in self.store.blocks(vintage):
+                label, planned = self.store.load(vintage, block), self.windows.get(block)
+                if planned is None or label is None or not label.done:
+                    continue
+                site = planned.site
+                if need_imagery and imagery.window(site).unfetched:
+                    raise NotReadyError(f"the imagery of labeled window {vintage}/block_{block[0]}_{block[1]} is not on this "
+                                        "machine: run scripts/fetch_occlusion_imagery.py")  # fmt: skip
+                if self.changes(label):
+                    continue
+                yield CalibrationWindow(vintage, block, site.cells, site.bounds, site.rank), label
 
     def unavailable(self) -> dict[str, set[Block]]:
         """Per vintage, the blocks known to lack usable imagery: recorded with the labels, or found on this machine."""

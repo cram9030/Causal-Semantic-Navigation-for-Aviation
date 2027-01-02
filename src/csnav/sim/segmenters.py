@@ -11,9 +11,9 @@ the ideal label (`CameraFrameLabel`) it came from (0 = false positive):
   per-road width noise as whole-pixel erosion/dilation of the mask. Fast and
   needs no model, so the N4 mechanisms can be fitted and tested before real
   imagery frames exist.
-* `Mask2FormerSource` - the fine-tuned checkpoint on the rendered imagery
-  frame; identities come from IoU matching against the ideal label. Imports
-  torch only when constructed.
+
+* `SavedMasks` - the trained network's masks, from the files of
+  `csnav.sim.flight_masks`.
 
 Pixel conventions match `csnav.sim.frames`; widths are in pixels.
 """
@@ -28,8 +28,9 @@ import numpy as np
 from scipy import ndimage
 
 from csnav.data.ground_truth.labels import PanopticClass
-from csnav.segmentation.features import match_instances
+from csnav.segmentation.feature_errors import match_predictions
 from csnav.segmentation.noise_priors import DetectionParameters, NoisePriors
+from csnav.sim.flight_masks import FrameMasks
 from csnav.sim.frames import CameraFrameLabel
 
 CLASS_IDS = {"road": int(PanopticClass.ROAD), "intersection": int(PanopticClass.INTERSECTION)}
@@ -201,28 +202,26 @@ class NoisyOracleSource:
         return out
 
 
-class Mask2FormerSource:
-    """The fine-tuned Mask2Former on the rendered imagery frame (torch imported on construction).
+@dataclass(frozen=True)
+class SavedMasks:
+    """The network's saved masks of one slice, as a `SegmentationSource`.
 
-    ``eval_cfg`` is `csnav.segmentation.config.EvalConfig` (thresholds and
-    the IoU used to attach each prediction to a true instance).
+    A predicted instance's true identity is the one `match_predictions` finds,
+    whole or as a piece, else 0: a false positive.
     """
 
-    name = "mask2former"
-
-    def __init__(self, checkpoint: str, eval_cfg, device: str | None = None) -> None:
-        from csnav.segmentation.model import Mask2FormerModel
-
-        self.model, _ = Mask2FormerModel.load(checkpoint, device=device)
-        self.eval_cfg = eval_cfg
+    masks: FrameMasks
+    iou_thresh: float = 0.5
+    piece_min_inside: float | None = 0.5
+    name: str = "mask2former"
 
     def segment(self, label: CameraFrameLabel, image: np.ndarray | None = None) -> Segmentation:
-        if image is None:
-            raise ValueError("Mask2FormerSource needs the rendered imagery frame")
-        cfg = self.eval_cfg
-        (pred,) = self.model.infer([image], cfg.score_thresh, cfg.mask_thresh, cfg.overlap_thresh)
-        matches = match_instances(label.instance, pred.instance, max(cfg.iou_thresh, 0.5))
-        ids = sorted(set(np.unique(pred.instance).tolist()) - {0})
-        truth = {i: matches[i][0] if i in matches else 0 for i in ids}
-        return Segmentation(pred.semantic.astype(np.uint32), pred.instance.astype(np.uint32), dict(pred.scores),
-                            truth, self.name)  # fmt: skip
+        """The saved masks, with each instance's identity in ``label``."""
+        semantic, instance = self.masks.semantic.astype(np.uint32), self.masks.instance.astype(np.uint32)
+        road = int(PanopticClass.ROAD)
+        matches, pieces = match_predictions(
+            label.instance, instance, [s.instance_id for s in label.segments if s.class_id == road],
+            np.unique(instance[semantic == road]).tolist(), self.iou_thresh, self.piece_min_inside,
+        )  # fmt: skip
+        truth = dict.fromkeys(self.masks.scores, 0) | pieces | matches
+        return Segmentation(semantic, instance, dict(self.masks.scores), truth, self.name)

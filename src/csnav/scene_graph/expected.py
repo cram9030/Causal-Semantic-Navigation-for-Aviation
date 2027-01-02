@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from csnav.data.street_topology import merge_key
 from csnav.geometry.polyline import aligned_offset, line_foot
 from csnav.scene_graph.slice_pose import SlicePose
 from csnav.trajectory.manifest import ManifestIntersection, ManifestLandmark
@@ -61,6 +62,12 @@ class ExpectedRoad:
         """The manifest segment id."""
         return self.landmark.segment_id
 
+    @property
+    def street(self) -> str:
+        """The street this row is part of: its CSJ ``STREETMASTERID``, else its name, else the row alone."""
+        key = merge_key(self.landmark.attributes)
+        return str(key[0]) if key is not None else self.landmark.name or f"row {self.segment_id}"
+
     def offset_along(self, reference_normal_enu: np.ndarray) -> float:
         """``offset_m`` with its sign taken along ``reference_normal_enu``, meters."""
         return aligned_offset(self.offset_m, self.normal_enu, reference_normal_enu)
@@ -82,13 +89,18 @@ class ExpectedIntersection:
     """Candidate intersection ``j`` seen from x̂_t, slice frame.
 
     ``position_enu`` is ``q_j`` (meters), ``legs`` is ``L_j``, ``distance_m``
-    the distance from nadir(x̂_t).
+    the distance from nadir(x̂_t). `SliceBuilder.lookup_candidates` fills in
+    ``radius_m``, the disc's radius, and ``covered_share``, the share of the
+    disc under other candidates' discs on the map (0 unless several streets
+    cross within a few meters).
     """
 
     junction: ManifestIntersection
     position_enu: np.ndarray
     legs: int
     distance_m: float
+    radius_m: float = math.nan
+    covered_share: float = 0.0
 
     @property
     def segment_ids(self) -> tuple[str, ...]:
@@ -128,9 +140,7 @@ class ExpectedFeatures:
         manifest built before legs were recorded: rebuild it.
         """
         if junction.legs is None:
-            raise ValueError(
-                f"manifest junction {junction.segment_ids} has no leg count; rebuild the manifest"
-            )
+            raise ValueError(f"manifest junction {junction.segment_ids} has no leg count; rebuild the manifest")
         q = pose.from_wgs84(np.array([[junction.lon, junction.lat]]))[0]
         return ExpectedIntersection(
             junction=junction,

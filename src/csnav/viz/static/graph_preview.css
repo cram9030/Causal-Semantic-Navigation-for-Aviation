@@ -1,0 +1,5 @@
+.nodebox.evidence rect{fill:var(--computed)}.nodebox.seen rect{fill:var(--state)}.nodebox.book rect{stroke-dasharray:2 3}
+.nodebox.gone rect{fill:none;stroke:var(--bad);stroke-dasharray:6 4;stroke-width:1.5}.nodebox.gone text{fill:var(--ink2);text-decoration:line-through}
+.nodebox.new rect,.nodebox.changed rect{stroke:var(--good);stroke-width:2.5}.nodebox.on rect{stroke:var(--pick);stroke-width:3}
+.edge{opacity:.45}.edge.dim{opacity:.1}.edge.gone{stroke:var(--bad);stroke-dasharray:6 4;stroke-width:2;opacity:1}.edge.new{stroke:var(--good);stroke-width:2;opacity:1}.edge.gone.dim,.edge.new.dim{opacity:.3}
+aside ul{margin:4px 0;padding-left:18px}#node{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}

@@ -16,7 +16,7 @@ particular moves fast enough that an unpinned install can silently jump to
 a much larger/newer CUDA stack between one setup and the next).
 
 ```bash
-uv sync --extra dev --extra viz --extra dvc --extra causal
+uv sync --extra dev --extra viz --extra dvc --extra causal --extra scm
 uv run pyproj sync --file us_noaa_g2018u0   # GEOID18 grid, see below
 ```
 
@@ -57,7 +57,7 @@ that case.
 Open the repo in VS Code and choose **Dev Containers: Reopen in Container**,
 or run `devcontainer up` from the [Dev Containers CLI](https://github.com/devcontainers/cli).
 On first build, `.devcontainer/post-create.sh` installs the project
-(`uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal`, from `uv.lock`)
+(`uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm`, from `uv.lock`)
 and prints whether a GPU is visible.
 It also raises `/dev/shm` to 8 GB (`runArgs: --shm-size=8g`): Docker's 64 MB
 default is too small for PyTorch DataLoader workers and crashes training with
@@ -102,7 +102,7 @@ outside the pinned AOI/config, or while developing a script itself - each
 phase doc linked below documents that path too.
 
 ```bash
-uv sync --extra dev --extra dvc --extra viz --extra causal
+uv sync --extra dev --extra dvc --extra viz --extra causal --extra scm
 uv run dvc repro          # (re)run every stage whose script/deps/params changed
 uv run dvc dag             # show the pipeline graph
 uv run dvc repro <stage>   # (re)run just one stage and its unmet dependencies
@@ -131,14 +131,12 @@ commitment, not a config tweak.
 before you run `fetch_imagery` at that scale**: per "Why `dvc repro`
 doesn't go stale" below, DVC reconciles a stage's output directory to
 *exactly* what that run produced - every time. `fetch_imagery` treats
-`data/raw/dpw_imagery` as one output it fully owns; if a run discovers
+`data/raw/dpw_imagery_native` as one output it fully owns; if a run discovers
 fewer vintages than a previous run did (a narrower `--name-contains`, a
 vintage the live catalog stopped serving, or simply killing the run before
 it reaches every vintage), the next time DVC checks out that stage's
 outputs, anything from the earlier, more complete run that this run didn't
-rewrite is removed - not merged with it. There is also, as of this writing,
-no committed `dvc.lock` entry for `fetch_imagery` in this repo (see below),
-so there is no record to recover a lost run from either. **Commit
+rewrite is removed - not merged with it. **Commit
 `dvc.lock` after any `fetch_imagery` run whose output you want to be able
 to get back to** (`git add dvc.lock && git commit`) - DVC's run-cache
 (`.dvc/cache/runs`) can sometimes substitute for this after the fact, but
@@ -147,10 +145,21 @@ it only reliably works when nothing dvc.yaml declares as that stage's
 require.
 
 ```
-fetch_imagery -+                                      fetch_lidar    visualize_trajectories
-                +-> build_ground_truth@<vintage> -+
-fetch_streets -+-> build_manifests                +-> check_ground_truth@<vintage>
-                                                    +-> visualize_ground_truth@<vintage>
+fetch_lidar    visualize_trajectories
+
+fetch_streets -+-> build_manifests
+               +-> build_ground_truth@<label set> -+-> check_ground_truth@<label set>
+                                                   +-> visualize_ground_truth@<vintage>
+fetch_imagery -------------------------------------+
+
+build_ground_truth, fetch_imagery -> make_splits -> train_segmentation -> evaluate_segmentation
+                                                                       -> build_noise_priors -> visualize_segmentation
+
+train_segmentation -+-> calibrate_features
+                    +-> predict_labeled_windows -> measure_noise -> fit_noise -+
+                    +-> predict_flight_masks ----------------------------------+-> solve_slices
+simulate_flights, build_sim_manifests -+---------------------------------------+
+                                       +-> visualize_slices
 ```
 
 **Disk footprint.** Three settings keep the pilot AOI from needing several
@@ -167,10 +176,14 @@ AOI's measured per-tile sizes):
   tracked file, run `uv run dvc unprotect <path>` first. After cloning or
   changing `cache.type`, `uv run dvc checkout --relink` converts existing
   copies to links.
-- **Rasters are written as lossless DEFLATE-compressed GeoTIFFs**
-  (imagery ~2.2x smaller, label rasters ~140x smaller, bit-identical on
-  read). Tiles fetched before this change stay uncompressed until
-  re-fetched/rebuilt; both read the same.
+- **Imagery is stored as the server's own JPEG/PNG bytes** and reprojected
+  when read (`csnav.data.imagery`), smaller than the GeoTIFFs used before.
+  Those stay in `data/raw/dpw_imagery` as a frozen archive for
+  the occlusion labels; see
+  [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md).
+- **Labels are built once per street snapshot and tile level**, not per
+  vintage, as lossless DEFLATE-compressed GeoTIFFs (~140x smaller than
+  uncompressed).
 - **`visualize_ground_truth` renders a bounded sample**
   (`ground_truth.viz_sample`, default 500 tiles per vintage) rather than
   every tile - unbounded, its gallery alone is ~35 GB and ~770k files per
@@ -178,19 +191,25 @@ AOI's measured per-tile sizes):
 
 | Stage | What it does | Details |
 | --- | --- | --- |
-| `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
+| `fetch_imagery` | Pull historic San Jose aerial imagery tiles for the AOI, stored as the server sends them. | [`docs/phase0_arcgis_tile_client.md`](docs/phase0_arcgis_tile_client.md) |
 | `fetch_streets` | Pull CSJ Streets centerlines for the AOI. | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `fetch_lidar` | Pull a ground-elevation raster for the AOI (USGS 3DEP). | [`docs/phase0_csj_streets_lidar.md`](docs/phase0_csj_streets_lidar.md) |
 | `visualize_trajectories` | Render the trajectory set's structural/spatial review maps. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
 | `build_manifests` | Build and pin the per-window landmark manifests. | [`docs/phase1_trajectory_manifests.md`](docs/phase1_trajectory_manifests.md) |
-| `build_ground_truth@<vintage>` | Rasterize panoptic ground-truth labels for one imagery vintage. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `check_ground_truth@<vintage>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
-| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `build_ground_truth@<label set>` | Rasterize panoptic ground-truth labels from one street snapshot at one tile level. Reads no imagery: vintages with the same streets and level share the set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `check_ground_truth@<label set>` | Run automated structural/statistical checks over that label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
+| `visualize_ground_truth@<vintage>` | Render a review map and QA gallery over a bounded sample (`ground_truth.viz_sample`) of one vintage's imagery and its label set. | [`docs/phase2_ground_truth_rasterization.md`](docs/phase2_ground_truth_rasterization.md) |
 | `make_splits` | Assign every labeled tile to train, val, test or hold-out, by place and vintage. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `train_segmentation` | Fine-tune Mask2Former (GPU). | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `evaluate_segmentation`, `build_noise_priors`, `visualize_segmentation` | Score the model on the hold-outs, fit the noise priors, render the report and gallery. | [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) |
 | `calibrate_features` | Measure road features on held-out windows against CSJ geometry; writes `feature_map.html`. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
+| `predict_labeled_windows` | Run the segmenter over the hand-labeled windows and save its masks. Needs a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
+| `measure_noise` | Measure those masks against CSJ geometry and the labels, for the slice model's noise values. No GPU; git tracks `out/phase3/noise/`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.4 |
+| `fit_noise` | Turn those measurements into the `measured` noise set, to compare with `expert`. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §4.5 |
+| `predict_flight_masks` | Run the segmenter over the ground the simulated flights see. Best on a GPU. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §6 |
+| `solve_slices` | Solve the simulated slices with the causal model; writes the slice inspector. | [`docs/phase3_n4_design.md`](docs/phase3_n4_design.md) §6 |
 | `summarize_occlusion` | Rates from the hand-made occlusion labels, and their layer for `feature_map.html`. | [`docs/occlusion_labeling.md`](docs/occlusion_labeling.md) |
+| `check_causal_solvers` | Time, memory and agreement of the causal solvers on the fullest slice (needs `--extra scm`). | [`docs/phase3_scm_plan.md`](docs/phase3_scm_plan.md) §5 |
 | `simulate_flights`, `build_sim_manifests`, `visualize_slices` | Simulated flights, their manifests, and the review page of their slices. | [`docs/phase3_feature_extraction_plan.md`](docs/phase3_feature_extraction_plan.md) |
 
 ### Why `dvc repro` doesn't go stale the way a manual script sequence can
@@ -237,11 +256,12 @@ CSJ Streets layer) so the manifest it builds is reproducible from the exact
 street geometry it was built against - the live layer refreshes weekly and
 would not reproduce it (see `docs/INTEGRATION_PLAN.md` §3.3 "Pinning").
 `visualize_trajectories` only needs the scenario config, so it has no such
-dependency and can run standalone. `build_ground_truth`,
-`check_ground_truth`, and `visualize_ground_truth` are each a `foreach` over
-`params.yaml`'s `ground_truth.vintages` map, one entry per (imagery vintage
-directory, matching street-network snapshot) pairing - adding another
-vintage to the training set is a `params.yaml` edit, not a new stage.
+dependency and can run standalone. `build_ground_truth` and
+`check_ground_truth` are a `foreach` over `params.yaml`'s
+`ground_truth.label_sets` map, one entry per (street-network snapshot, tile
+level). `visualize_ground_truth` is a `foreach` over `ground_truth.vintages`,
+which pairs each imagery directory with the label set for it - adding another
+vintage or street snapshot is a `params.yaml` edit, not a new stage.
 
 Stage parameters (AOI bbox, service URLs and the pinned CSJ Streets
 layer/filter, output paths, and - the swept CONOPS/altitude parameter
@@ -284,10 +304,7 @@ uv run dvc remote add -d storage s3://<bucket>/csnav-dvc     # or gs://, azure:/
 (and add the matching extra - `dvc[s3]`, `dvc[gs]`, `dvc[azure]` - to
 `pyproject.toml`'s `dvc` group in place of the plain `dvc` pin.)
 
-Unimplemented past Phase 2's ground-truth builder (see
-`docs/INTEGRATION_PLAN.md` §6): once `segmentation/` lands, stages for
-Mask2Former training/checkpoints (fed by `build_ground_truth`'s output); and,
-once `eval/` lands, `dvc.yaml` `metrics:`/`plots:` entries for the Phase 4
+Not there yet (see `docs/INTEGRATION_PLAN.md` §6): once `eval/` lands, `dvc.yaml` `metrics:`/`plots:` entries for the Phase 4
 Integrity Risk / Time-to-Alert / Availability comparison, so a
 `manifest.tube_radius_m` sweep produces a directly comparable leaderboard
 across radii via `dvc exp show`.
@@ -336,7 +353,7 @@ stages after `build_ground_truth`; training needs a GPU and a one-time
 pretrained-weights download:
 
 ```bash
-uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal
+uv sync --extra dev --extra viz --extra ml --extra dvc --extra causal --extra scm
 uv run dvc repro visualize_segmentation   # splits -> train -> evaluate -> priors -> report
 uv run dvc metrics show                   # split / train / eval headline numbers
 uv run dvc plots show                     # per-epoch training curves
@@ -347,6 +364,189 @@ Open `out/segmentation/viz/report.html` for the one-page run summary and
 `out/segmentation/viz/gallery/index.html` for flaggable prediction spot
 checks. See [`docs/phase2_segmentation.md`](docs/phase2_segmentation.md) -
 including its "Status" section for the run order on a GPU machine.
+
+### Phase 3: the slice causal model (in progress)
+
+Each camera frame is one time slice. The model below says how the true position,
+the mapped roads and what hides them cause what the segmenter shows; solving it
+gives the CSJ rows in view, how occluded each one is, and the updated position.
+Each box has one copy of its nodes per street, per CSJ row or per intersection; rows reach
+each other through the street they are part of and the intersections where they meet. The formulas are in
+[`docs/phase3_n4_math.md`](docs/phase3_n4_math.md).
+
+<!-- slice-dag -->
+```mermaid
+flowchart TD
+  prev(["x̂<sub>t-1|t-1</sub><br>Updated State"])
+  pred(["x̂<sub>t|t-1</sub><br>Predicted State"])
+  noise_x["w<sub>t</sub><br>Motion Noise"]
+  xprev("x<sub>t-1</sub><br>True State")
+  x("x<sub>t</sub><br>True State")
+  attitude("a<sub>t</sub><br>Attitude, ground")
+  FoV("F<sub>t</sub><br>FoV")
+  Image("Image")
+  noise_L["ε<sub>L,t</sub><br>Label Noise"]
+  Label(["D<sub>t</sub><br>Label"])
+  hat_FoV(["F̂<sub>t</sub><br>FoV Estimate"])
+  upd(["x̂<sub>t|t</sub><br>Updated State"])
+  subgraph plate_street["for each street g"]
+  street("g<br>Street")
+  street_state("V<sub>g</sub><br>Street Condition")
+  street_hat_prev(["V̂<sub>g,t-1</sub><br>Street State"])
+  street_hat(["V̂<sub>g,t</sub><br>Street State"])
+  end
+  subgraph plate_row["for each CSJ row k"]
+  segment("k<br>CSJ Row")
+  occ_prev("O<sub>k,t-1</sub><br>Row Occlusion")
+  noise_O["c<sub>k,t</sub><br>Occlusion Change"]
+  occ("O<sub>k,t</sub><br>Row Occlusion")
+  occ_hat_prev(["Ô<sub>k,t-1</sub><br>Row State"])
+  occ_hat(["Ô<sub>k,t</sub><br>Row State"])
+  presence(["κ<sub>k,t</sub><br>Object Presence"])
+  loc("C<sub>k</sub><br>Centerline")
+  FoC("W<sub>k</sub><br>Face of Curb Distance")
+  bearing("β<sub>k</sub><br>Bearing")
+  noise_loc["ε<sub>o,k</sub><br>Localization Noise"]
+  noise_FoC["ε<sub>W,k</sub><br>FoC Noise"]
+  noise_bearing["ε<sub>β,k</sub><br>Bearing Noise"]
+  loc_hat(["Ĉ<sub>k,t</sub><br>Centerline Estimate"])
+  FoC_hat(["Ŵ<sub>k,t</sub><br>FoC Estimate"])
+  bearing_hat(["β̂<sub>k,t</sub><br>Bearing Estimate"])
+  end
+  subgraph plate_junction["for each intersection j"]
+  inter("j<br>Intersection")
+  occ_j("O<sub>j,t</sub><br>Intersection Occlusion")
+  occ_j_hat(["Ô<sub>j,t</sub><br>Intersection State"])
+  presence_j(["κ<sub>j,t</sub><br>Intersection Presence"])
+  center("q<sub>j</sub><br>Center")
+  legs("L<sub>j</sub><br>Number of Legs")
+  radius("r<sub>j</sub><br>Radius")
+  noise_center["ε<sub>q,j</sub><br>Center Noise"]
+  noise_legs["ε<sub>L,j</sub><br>Legs Noise"]
+  noise_radius["ε<sub>r,j</sub><br>Radius Noise"]
+  center_hat(["q̂<sub>j,t</sub><br>Center Estimate"])
+  legs_hat(["L̂<sub>j,t</sub><br>Legs Estimate"])
+  radius_hat(["r̂<sub>j,t</sub><br>Radius Estimate"])
+  end
+  prev --> pred
+  xprev --> x
+  noise_x --> x
+  x --> FoV
+  attitude --> FoV
+  FoV --> Image
+  segment --> Image
+  inter --> Image
+  street --> segment
+  street --> street_state
+  street_state --> occ
+  street_hat_prev --> street_hat
+  street --> street_hat
+  street_hat --> occ_hat
+  occ_prev --> occ
+  noise_O --> occ
+  segment --> occ
+  occ --> Image
+  segment --> inter
+  occ --> occ_j
+  inter --> occ_j
+  occ_j --> Image
+  Image --> Label
+  noise_L --> Label
+  pred --> hat_FoV
+  attitude --> hat_FoV
+  occ_hat_prev --> occ_hat
+  segment --> occ_hat
+  hat_FoV --> occ_hat
+  occ_hat --> occ_j_hat
+  inter --> occ_j_hat
+  hat_FoV --> occ_j_hat
+  hat_FoV --> presence
+  segment --> presence
+  Label --> presence
+  occ_hat --> presence
+  hat_FoV --> presence_j
+  inter --> presence_j
+  Label --> presence_j
+  occ_j_hat --> presence_j
+  presence_j --> presence
+  segment --> loc
+  segment --> FoC
+  segment --> bearing
+  FoC --> radius
+  inter --> radius
+  inter --> legs
+  inter --> center
+  loc --> loc_hat
+  FoC --> FoC_hat
+  bearing --> bearing_hat
+  center --> center_hat
+  radius --> radius_hat
+  legs --> legs_hat
+  noise_loc --> loc_hat
+  noise_FoC --> FoC_hat
+  noise_bearing --> bearing_hat
+  noise_center --> center_hat
+  noise_radius --> radius_hat
+  noise_legs --> legs_hat
+  loc_hat --> upd
+  center_hat --> upd
+  FoC_hat --> upd
+  presence --> upd
+  presence_j --> upd
+  pred --> upd
+  meas0{{"for each estimate: Label, Object Presence, Predicted State"}}
+  Label & presence & pred --> meas0
+  meas0 --> loc_hat & FoC_hat & bearing_hat
+  meas1{{"for each estimate: Label, Intersection Presence, Predicted State"}}
+  Label & presence_j & pred --> meas1
+  meas1 --> center_hat & legs_hat & radius_hat
+  classDef noise fill:#eeeeee,stroke:#777777,color:#000
+  class noise_x,noise_L,noise_O,noise_loc,noise_FoC,noise_bearing,noise_center,noise_legs,noise_radius noise
+  classDef state fill:#dff0d8,stroke:#3c763d,color:#000
+  class prev,pred,upd state
+  classDef hidden fill:#fff3cd,stroke:#997404,color:#000
+  class x,street_state,occ,occ_j hidden
+```
+
+The diagram is generated from `csnav.causal_model.slice_dag_spec`. To see it filled
+in with the values of real or simulated slices:
+
+```bash
+uv run dvc repro solve_slices   # then open out/phase3/slices/inspector.html
+```
+
+This first runs the trained network over the ground the camera sees (`predict_flight_masks`, best on a
+GPU), on hold-out imagery (2026). Changing the solver or its noise values afterwards does not rerun
+the network.
+
+The page shows the distribution of the position error before and after the update,
+for each set of noise values. The slices form a chain, each starting from the previous
+answer, and the page lets you follow it from slice to slice. Pick a slice, street, CSJ row or
+intersection from the lists above the frame to see the frame, the slices around it, how its rows are
+connected through streets and intersections, and its causal diagram with every node's value. Clicking a node
+shows its conditional probability tables. Below are what each partial detection changed and the
+competing sets of CSJ rows.
+`causal_model.solve_slices` in `params.yaml` picks the slices and the masks: `mask2former`, or `oracle`
+for synthetic masks drawn from the street map, which test the solver on its own; `causal_model.noise_sets` holds the noise values, `expert` (by hand) and
+`measured`, and which of them to compare. Design: `docs/phase3_n4_design.md`.
+
+### Phase 3: causal questions on a toy slice
+
+`scripts/toy_causal_models.py` needs no data. It solves a small made-up slice with every solver
+(`multi_hypothesis`, `chirho`, `bnlearn`), compares graph files from `configs/slice_graphs/`, shows how uncertain each CSJ ID is, and asks causal
+questions: what if the last estimate was 50 m off, or CSJ ID X is not there or covered.
+
+```
+uv run python scripts/toy_causal_models.py
+```
+
+To see the graph files themselves, and how each differs from the base, draw them and open `out/phase3/graphs.html`:
+
+```
+uv run python scripts/preview_graphs.py
+```
+
+See [`docs/phase3_scm_plan.md`](docs/phase3_scm_plan.md) §3-§4.
 
 ### Phase 3: hand-labeled road occlusion
 

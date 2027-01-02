@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header><h1>{{TITLE}}</h1>{{NOTES}}</header>
+<div class="filters">
+  <label>Noise values <select id="noise"></select></label>
+  <label>Solver <select id="mode"></select></label>
+  <label>Track <select id="track"></select></label>
+  <label>Error <select id="measure">
+    <option value="horizontal_m">Horizontal</option><option value="along_m">Along track</option>
+    <option value="cross_m">Cross track</option><option value="height_m">Height</option></select></label>
+</div>
+<section id="tiles" class="tiles" aria-label="Summary"></section>
+<section class="charts">
+  <figure><figcaption><b>Every slice, by error</b><span>One dot per slice. Click a dot to open it below.</span></figcaption>
+    <div id="legend-dots" class="legend"></div><svg id="dots" role="img" aria-label="Distribution of slice errors"></svg></figure>
+  <figure><figcaption><b>Share of slices within an error</b><span>Further left is better. Size of the error, log scale.</span></figcaption>
+    <div id="legend-cdf" class="legend"></div><svg id="cdf" role="img" aria-label="Cumulative error by source"></svg></figure>
+  <figure class="wide"><figcaption><b>Error along the flight</b><span>Click a slice to open it. The shaded slices are the ones in the chain below.</span></figcaption>
+    <svg id="flight" role="img" aria-label="Error by slice"></svg></figure>
+</section>
+<details class="table"><summary>Noise values, side by side</summary><div id="values"></div></details>
+<details class="table"><summary>All slices as a table</summary><div id="all"></div></details>
+
+<section id="slice">
+  <div class="slicebar">
+    <button id="back" type="button">Previous</button>
+    <label>Slice <select id="pick-slice"></select></label>
+    <button id="next" type="button">Next</button>
+    <label>Street <select id="pick-street"></select></label>
+    <label>CSJ row <select id="pick-row"></select></label>
+    <label>Intersection <select id="pick-junction"></select></label>
+  </div>
+  <h2 id="which"></h2><p id="facts"></p>
+  <div class="pair">
+    <div>
+      <div class="toggles" id="layers"></div>
+      <div class="zoom"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-all" type="button">Whole frame</button><span id="zoom-at" aria-live="polite"></span><span>Scroll, pinch or double-click to zoom, drag to move.</span></div>
+      <div id="frame"></div>
+      <div class="legend" id="legend-frame"></div>
+    </div>
+    <div>
+      <h3>CSJ rows in this slice</h3>
+      <p class="hint">Pick a row to put its values on the diagram.</p>
+      <div id="rows" class="scroll"></div>
+    </div>
+  </div>
+  <h3>Where this slice sits in the chain</h3>
+  <p class="hint">Each slice hands its updated state and what it knows of every street and row to the next. Click a slice to put it in the diagram.</p>
+  <div id="chainview" class="scroll"></div>
+  <h3>How the rows are connected</h3>
+  <p class="hint">Detections on the left, CSJ rows in the middle under the street they are part of, the intersections where they meet on the right. A thicker line is a higher probability. Click a row or an intersection to put it in the diagram.</p>
+  <div class="legend" id="legend-graph"></div>
+  <div id="graph" class="scroll"></div>
+  <h3>What the street adds to rows that were not detected</h3>
+  <p class="hint">"Alone" is what this frame and the slices before say about the row itself. "With its street" adds what they say about the street's other rows. Seeing one raises the confidence that this row is there; seeing none lowers it.</p>
+  <div id="streets" class="scroll"></div>
+  <h3>Causal diagram <span id="dagfor"></span></h3>
+  <p class="hint">Click a node for its probability tables, mechanism, causes and values. Values marked "truth" come from the simulator; the solver never sees them.</p>
+  <div class="legend" id="legend-dag"></div>
+  <div class="dagwrap"><div id="dag" class="scroll"></div><aside id="node"></aside></div>
+  <h3>What the partial detections changed</h3>
+  <p class="hint" id="influence-note"></p>
+  <div id="influence" class="scroll"></div>
+  <h3>Competing sets of IDs</h3>
+  <p class="hint">The columns after the first three are the parts of each set's log probability. They add up.</p>
+  <div id="sets" class="scroll"></div>
+  <h3>Road detections</h3>
+  <div id="detections" class="scroll"></div>
+</section>
+<div id="tip" role="status" hidden></div>
+<script id="data" type="application/json">{{DATA}}</script>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

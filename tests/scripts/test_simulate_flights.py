@@ -2,39 +2,19 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
 
+from csnav.sim import setup
 from csnav.sim.track_io import read_tracks
 from csnav.sim.tracks import WanderConfig, sample_track
 from csnav.trajectory.config import load_scenario
+from tests.helpers import ROOT, ShiftConverter, load_script
 
-ROOT = Path(__file__).resolve().parents[2]
 SCENARIO = ROOT / "configs" / "scenarios" / "san_jose_dev_block.yaml"
-
-
-def _script():
-    spec = importlib.util.spec_from_file_location("simulate_flights", ROOT / "scripts" / "simulate_flights.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-class _ShiftConverter:
-    """Stands in for Navd88ToWgs84 (no GEOID18 grid needed): ellipsoidal = NAVD88 - 33 m."""
-
-    target_name = "test ellipsoid"
-
-    def __init__(self, config=None):
-        self.config = config
-
-    def ellipsoidal_height(self, lon, lat, h):
-        return h - 33.0
 
 
 def _write_dem(path, bbox, value=25.0):
@@ -65,8 +45,8 @@ def test_simulate_flights_round_trip(tmp_path, monkeypatch):
     params = _params(tmp_path, (-121.895, 37.335, -121.885, 37.342))
     out = tmp_path / "sim" / "tracks.parquet"
     summary = tmp_path / "sim" / "summary.json"
-    script = _script()
-    monkeypatch.setattr(script, "Navd88ToWgs84", _ShiftConverter)
+    script = load_script("simulate_flights")
+    monkeypatch.setattr(setup, "Navd88ToWgs84", ShiftConverter)
     assert script.main(["--params", str(params), "--output", str(out), "--summary", str(summary)]) == 0
 
     info = json.loads(summary.read_text())
@@ -93,8 +73,8 @@ def test_simulate_flights_round_trip(tmp_path, monkeypatch):
 
 def test_a_slice_outside_the_dem_fails_loudly(tmp_path, monkeypatch):
     params = _params(tmp_path, (-121.895, 37.335, -121.890, 37.342))  # west half only
-    script = _script()
-    monkeypatch.setattr(script, "Navd88ToWgs84", _ShiftConverter)
+    script = load_script("simulate_flights")
+    monkeypatch.setattr(setup, "Navd88ToWgs84", ShiftConverter)
     with pytest.raises(ValueError, match="no ground elevation"):
         script.main(["--params", str(params), "--output", str(tmp_path / "t.parquet")])
 
@@ -102,4 +82,4 @@ def test_a_slice_outside_the_dem_fails_loudly(tmp_path, monkeypatch):
 def test_unknown_sim_keys_are_rejected(tmp_path):
     (tmp_path / "params.yaml").write_text(yaml.safe_dump({"causal_model": {"sim": {"scenario": "x", "bogus": 1}}}))
     with pytest.raises(ValueError):
-        _script().main(["--params", str(tmp_path / "params.yaml"), "--output", str(tmp_path / "t.parquet")])
+        load_script("simulate_flights").main(["--params", str(tmp_path / "params.yaml"), "--output", str(tmp_path / "t.parquet")])

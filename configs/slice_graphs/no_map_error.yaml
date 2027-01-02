@@ -1,0 +1,3 @@
+# The map error is not a property of the landmark: every detection of it draws its error anew.
+extends: base
+remove_nodes: [map_noise, row_map_error, disc_map_error]
