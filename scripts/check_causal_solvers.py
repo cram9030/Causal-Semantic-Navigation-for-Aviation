@@ -97,9 +97,8 @@ def slices(params_path: Path, noise: str) -> Iterator[SavedSlice]:
         yield SavedSlice(stored.track, stored.truth.index, evidence, mechanisms, config)
 
 
-def _solve(pipe: Any, path: str, solver: str, graph: str | None, grid: GridSettings, limit_gb: float) -> None:
+def _solve(pipe: Any, path: str, solver: str, graph: str | None, grid: GridSettings) -> None:
     """In a process of its own: sends ``{"seconds", "peak_gb", "answer"}`` or ``{"error"}``."""
-    resource.setrlimit(resource.RLIMIT_AS, (int(limit_gb * 2**30),) * 2)
     try:
         if solver != MULTI_HYPOTHESIS:
             __import__({"bnlearn": "bnlearn", "chirho": "chirho.counterfactual.handlers"}[solver])
@@ -109,8 +108,6 @@ def _solve(pipe: Any, path: str, solver: str, graph: str | None, grid: GridSetti
         answer = make_solver(solver, s.mechanisms, s.config, graph, grid).localize(s.evidence)
         seconds = time.perf_counter() - start
         pipe.send({"seconds": seconds, "peak_gb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, "answer": answer})
-    except MemoryError:
-        pipe.send({"error": f"needs more than {limit_gb:g} GB"})
     except Exception as e:  # a library's own out-of-memory error, or a slice the model cannot take: reported, not hidden
         pipe.send({"error": f"{type(e).__name__}: {str(e)[:300]}"})
 
@@ -122,15 +119,32 @@ def _record(report: Path, result: dict[str, Any]) -> None:
     report.write_text(json.dumps(so_far, indent=2), encoding="utf-8")
 
 
+def _used_gb(pid: int) -> float:
+    """Memory process ``pid`` holds now (GB), 0 if it has ended. Not what it has reserved, which grows with the number of CPU threads."""
+    try:
+        return int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**30
+    except (FileNotFoundError, ProcessLookupError, IndexError):
+        return 0.0
+
+
 def run(path: Path, solver: str, graph: str | None, grid: GridSettings, limit_gb: float, limit_s: float | None) -> dict[str, Any]:
     """One solver on the saved slice, stopped after ``limit_s`` seconds if given."""
     context = multiprocessing.get_context("spawn")
     receive, send = context.Pipe(duplex=False)
-    process = context.Process(target=_solve, args=(send, str(path), solver, graph, grid, limit_gb))
+    process = context.Process(target=_solve, args=(send, str(path), solver, graph, grid))
     process.start()
     send.close()
+    start = time.perf_counter()
     try:
-        out = receive.recv() if receive.poll(limit_s) else {"error": f"stopped after {limit_s:g} s"}
+        while not receive.poll(0.1):
+            if _used_gb(process.pid) > limit_gb:
+                out = {"error": f"needs more than {limit_gb:.3g} GB"}
+                break
+            if limit_s is not None and time.perf_counter() - start > limit_s:
+                out = {"error": f"stopped after {limit_s:g} s"}
+                break
+        else:
+            out = receive.recv()
     except EOFError:
         out = {"error": "the process was killed, probably for lack of memory"}
     if process.is_alive() and "error" in out:

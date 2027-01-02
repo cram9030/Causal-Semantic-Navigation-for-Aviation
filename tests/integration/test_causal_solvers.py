@@ -108,7 +108,7 @@ def test_stage_b_script(params, tmp_path):
     """The whole run on the fixture. Time and memory depend on the machine, so here only that they are reported."""
     graphs = [BASE, BASE.with_name("no_occlusion.yaml")]
     subprocess.run([sys.executable, ROOT / "scripts/check_causal_solvers.py", "--params", params, "--out-dir", tmp_path, "--timeout-s", "30",
-                    "--memory-gb", "4", "--graphs", *graphs], check=True, timeout=400)  # fmt: skip
+                    "--memory-gb", "2", "--graphs", *graphs], check=True, timeout=400)  # fmt: skip
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["size"]["csj_ids"] >= 4 and (tmp_path / "slice.pkl").stat().st_size > 0
     solved = next(r for r in report["runs"] if (r["solver"], r["graph"]) == ("bnlearn", "base"))
